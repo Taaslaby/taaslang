@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use taas_bytecode::value::Value;
@@ -6,19 +7,6 @@ use taas_vm::{compile, Vm, TIME_GLOBAL};
 
 /// Сколько инструкций ВМ может выполнить за один запуск в студии.
 const STEP_LIMIT: u64 = 30_000_000;
-
-/// Встроенный в код виджет (идея DolDoc Терри Дэвиса):
-/// `баар a = слайдер(1.5, 0.2, 6.0)`
-#[derive(Clone, Debug)]
-pub struct CodeSlider {
-    pub name: String,
-    pub value: f64,
-    pub min: f64,
-    pub max: f64,
-    /// Диапазон байтов первого аргумента (`1.5`) прямо в строке кода
-    pub val_start: usize,
-    pub val_end: usize,
-}
 
 pub enum RenderData {
     Curves(Vec<Vec<f64>>),
@@ -43,6 +31,7 @@ pub struct InlineValue {
 }
 
 const INLINE_MAX_CHARS: usize = 40;
+const SPARK_POINTS: usize = 64;
 
 fn format_num(f: f64) -> String {
     if f.fract() == 0.0 && f.abs() < 1e15 {
@@ -69,7 +58,9 @@ fn inline_value(line: usize, value: &Value, count: u64) -> InlineValue {
                 let (lo, hi) = nums
                     .iter()
                     .fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)));
-                spark = Some(nums);
+                // Для спарклайна хватит ~64 точек, даже если в массиве секунды звука
+                let stride = nums.len().div_ceil(SPARK_POINTS);
+                spark = Some(nums.iter().step_by(stride).copied().collect());
                 format!("[{}] {}…{}", items.len(), format_num(lo), format_num(hi))
             } else {
                 drop(items);
@@ -111,6 +102,8 @@ pub struct EvalResult {
     pub logs: Vec<String>,
     pub error: Option<String>,
     pub elapsed: Duration,
+    /// Сигнал из `иһит(...)` для воспроизведения
+    pub audio: Option<Arc<Vec<f32>>>,
 }
 
 impl EvalResult {
@@ -145,65 +138,6 @@ fn curve_names(code: &str) -> Vec<String> {
     }
 }
 
-/// Находит все вхождения `слайдер(val, min, max)` в исходном коде `.taas`.
-pub fn extract_sliders(code: &str) -> Vec<CodeSlider> {
-    let mut out = Vec::new();
-    let needle = "слайдер(";
-    let mut search_from = 0;
-
-    while let Some(rel) = code[search_from..].find(needle) {
-        let start = search_from + rel;
-        let args_start = start + needle.len();
-        let Some(close_rel) = code[args_start..].find(')') else {
-            break;
-        };
-        let args_end = args_start + close_rel;
-        let args_str = &code[args_start..args_end];
-        let parts: Vec<&str> = args_str.split(',').collect();
-        if parts.len() == 3 {
-            let p0 = parts[0].trim();
-            let p1 = parts[1].trim();
-            let p2 = parts[2].trim();
-            if let (Ok(val), Ok(min), Ok(max)) = (p0.parse::<f64>(), p1.parse::<f64>(), p2.parse::<f64>()) {
-                // Вычисляем точный байтовый диапазон первого аргумента
-                let leading_ws = parts[0].len() - parts[0].trim_start().len();
-                let val_start = args_start + leading_ws;
-                let val_end = val_start + p0.len();
-
-                // Извлекаем имя переменной из текущей строки (до '=')
-                let line_start = code[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
-                let prefix = &code[line_start..start];
-                let name = prefix
-                    .split('=')
-                    .next()
-                    .and_then(|lhs| lhs.split_whitespace().last())
-                    .unwrap_or("x")
-                    .to_string();
-
-                out.push(CodeSlider {
-                    name,
-                    value: val,
-                    min,
-                    max,
-                    val_start,
-                    val_end,
-                });
-            }
-        }
-        search_from = args_end + 1;
-    }
-
-    out
-}
-
-/// Обновляет значение слайдера прямо в исходном коде.
-pub fn update_slider_in_code(code: &mut String, sl: &CodeSlider, new_val: f64) {
-    if sl.val_start <= sl.val_end && sl.val_end <= code.len() {
-        let formatted = format!("{:.2}", new_val);
-        code.replace_range(sl.val_start..sl.val_end, &formatted);
-    }
-}
-
 /// Код живой, если в нём есть время `бириэмэ` — тогда студия перезапускает его каждый кадр.
 pub fn is_live(code: &str) -> bool {
     code.contains(TIME_GLOBAL)
@@ -224,6 +158,7 @@ fn failed(logs: Vec<String>, error: String) -> EvalResult {
         logs,
         error: Some(error),
         elapsed: Duration::ZERO,
+        audio: None,
     }
 }
 
@@ -242,10 +177,12 @@ fn eval_inner(code: &str, time: f64) -> EvalResult {
             // Значения, досчитанные до ошибки, тоже показываем
             let mut res = failed(vm.take_output(), e);
             res.inline = inline_values(vm.take_trace());
+            res.audio = vm.take_audio().map(Arc::new);
             return res;
         }
     };
     let inline = inline_values(vm.take_trace());
+    let audio = vm.take_audio().map(Arc::new);
     let logs = vm.take_output();
 
     let data = if let Value::Array(arr) = val {
@@ -285,6 +222,7 @@ fn eval_inner(code: &str, time: f64) -> EvalResult {
         logs,
         error: None,
         elapsed: Duration::ZERO,
+        audio,
     }
 }
 
@@ -356,3 +294,5 @@ pub const PRESET_ATTENTION: &str = r#"// Attention Heatmap: softmax(Q * K^T / te
 pub const PRESET_WAVE: &str = include_str!("../../../../examples/live_wave.taas");
 
 pub const PRESET_LIF: &str = include_str!("../../../../examples/lif_neurons.taas");
+
+pub const PRESET_SYNTH: &str = include_str!("../../../../examples/synth.taas");

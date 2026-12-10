@@ -1,3 +1,5 @@
+pub mod dsp;
+
 use std::collections::HashMap;
 use std::io::{self, Write};
 use std::sync::mpsc;
@@ -19,6 +21,8 @@ pub fn register_builtins(globals: &mut HashMap<String, Value>) {
 
     // Время живого кода в секундах: в консоли 0, в taas-studio растёт каждый кадр
     globals.insert(TIME_GLOBAL.to_string(), Value::Float(0.0));
+
+    dsp::register(globals);
 
     reg(globals, "уһуна", |args| {
         if args.len() != 1 {
@@ -193,6 +197,18 @@ pub fn register_builtins(globals: &mut HashMap<String, Value>) {
         args.first()
             .cloned()
             .ok_or_else(|| "слайдер(значение, мин, макс) аргумент эрэйэр".to_string())
+    });
+
+    // галочка(сөп) — переключатель; в студии это живая галочка
+    reg(globals, "галочка", |args| match args.first() {
+        Some(Value::Bool(b)) => Ok(Value::Bool(*b)),
+        _ => Err("галочка(сөп / сыыһа) аргумент эрэйэр".to_string()),
+    });
+
+    // талыы(номер, "вариант", ...) — выбор; возвращает номер варианта (с 0)
+    reg(globals, "талыы", |args| match args.first() {
+        Some(Value::Int(i)) if args.len() >= 2 => Ok(Value::Int((*i).clamp(0, args.len() as i64 - 2))),
+        _ => Err("талыы(номер, \"вариант\", ...) аргумент эрэйэр".to_string()),
     });
 }
 

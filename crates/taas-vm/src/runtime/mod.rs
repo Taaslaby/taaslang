@@ -7,6 +7,7 @@ use taas_bytecode::value::{
     ClassObj, ClosureObj, FunctionObj, InstanceObj, UpvalueObj, UpvalueRef, Value,
 };
 
+use crate::builtins::dsp::{to_samples, PLAY_FN};
 use crate::builtins::register_builtins;
 
 struct CallFrame {
@@ -26,6 +27,8 @@ pub struct Vm {
     steps: u64,
     /// строка -> (последнее значение, сколько раз записано)
     trace: Option<HashMap<usize, (Value, u64)>>,
+    /// Последний сигнал, переданный в `иһит`
+    audio: Option<Vec<f32>>,
 }
 
 impl Default for Vm {
@@ -46,6 +49,7 @@ impl Vm {
             step_limit: None,
             steps: 0,
             trace: None,
+            audio: None,
         };
         register_builtins(&mut vm.globals);
         vm
@@ -58,6 +62,11 @@ impl Vm {
     /// Ограничивает число инструкций за один `run` (защита от вечных циклов в студии).
     pub fn set_step_limit(&mut self, limit: Option<u64>) {
         self.step_limit = limit;
+    }
+
+    /// Сигнал из последнего `иһит(...)`, если он был.
+    pub fn take_audio(&mut self) -> Option<Vec<f32>> {
+        self.audio.take()
     }
 
     /// Задаёт глобальное слово до запуска (например, время живого кода).
@@ -533,6 +542,10 @@ impl Vm {
                                 self.stack.push(Value::Nil);
                             } else {
                                 let res = func(&args)?;
+                                if name == PLAY_FN {
+                                    let samples = to_samples(&args[0], PLAY_FN)?;
+                                    self.audio = Some(samples.into_iter().map(|x| x as f32).collect());
+                                }
                                 self.stack.push(res);
                             }
                         }

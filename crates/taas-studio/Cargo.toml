@@ -14,3 +14,5 @@ taas-vm.workspace = true
 eframe = "0.31"
 egui_plot = "0.31.0"
 taas-frontend.workspace = true
+cpal = "0.18.2"
+taas-dsp.workspace = true

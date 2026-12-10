@@ -1,3 +1,4 @@
+mod audio;
 mod editor;
 mod plot;
 mod runner;
@@ -9,10 +10,12 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily};
+use audio::AudioOut;
 use runner::Runner;
+use scenes::widgets;
 use scenes::doldoc::{
-    extract_sliders, is_live, update_slider_in_code, EvalResult, RenderData, PRESET_ACTIVATIONS,
-    PRESET_ATTENTION, PRESET_LIF, PRESET_WAVE,
+    is_live, EvalResult, RenderData, PRESET_ACTIVATIONS,
+    PRESET_ATTENTION, PRESET_LIF, PRESET_SYNTH, PRESET_WAVE,
 };
 
 /// Часы живого кода: идут, пока не нажата пауза.
@@ -59,6 +62,7 @@ struct StudioApp {
     builtins: HashSet<String>,
     auto_run: bool,
     clock: LiveClock,
+    audio: AudioOut,
 }
 
 impl StudioApp {
@@ -81,16 +85,48 @@ impl StudioApp {
                 logs: Vec::new(),
                 error: None,
                 elapsed: Duration::ZERO,
+                audio: None,
             },
             runner,
             builtins: taas_vm::builtin_names().into_iter().collect(),
             auto_run: true,
             clock: LiveClock::new(),
+            audio: AudioOut::new(),
         }
     }
 
     fn run_now(&mut self) {
         self.runner.submit(&self.code, self.clock.now());
+    }
+
+    fn sound_controls(&mut self, ui: &mut egui::Ui) {
+        if let Some(err) = &self.audio.error {
+            ui.label(egui::RichText::new("дорҕоон суох").color(Color32::from_rgb(255, 100, 100)))
+                .on_hover_text(err);
+            ui.separator();
+            return;
+        }
+        if !self.audio.has_sound() {
+            return;
+        }
+        let mut on = self.audio.enabled();
+        if ui.checkbox(&mut on, "Дорҕоон").changed() {
+            self.audio.set_enabled(on);
+        }
+        let mut vol = self.audio.volume();
+        if ui
+            .add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false))
+            .on_hover_text("Күүһэ (громкость)")
+            .changed()
+        {
+            self.audio.set_volume(vol);
+        }
+        ui.add(
+            egui::ProgressBar::new(self.audio.progress())
+                .desired_width(70.0)
+                .desired_height(6.0),
+        );
+        ui.separator();
     }
 
     fn load(&mut self, code: &str) {
@@ -127,7 +163,14 @@ fn install_sakha_fonts(ctx: &egui::Context) {
 impl eframe::App for StudioApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if let Some(res) = self.runner.poll() {
+            // Пока код с ошибкой (например, набирается), прежний звук продолжает играть
+            if res.error.is_none() {
+                self.audio.set_buffer(res.audio.clone());
+            }
             self.result = res;
+        }
+        if self.audio.has_sound() && self.audio.enabled() {
+            ctx.request_repaint_after(Duration::from_millis(50));
         }
         let live = is_live(&self.code);
         if live && self.clock.playing {
@@ -168,12 +211,14 @@ impl eframe::App for StudioApp {
                     );
                 }
                 ui.separator();
+                self.sound_controls(ui);
                 ui.label("Пресеттар:");
                 for (label, preset) in [
                     ("Активациялар", PRESET_ACTIVATIONS),
                     ("Attention", PRESET_ATTENTION),
                     ("Синус-долгун", PRESET_WAVE),
                     ("Спайк нейроннар", PRESET_LIF),
+                    ("Дорҕоон", PRESET_SYNTH),
                 ] {
                     if ui.button(label).clicked() {
                         self.load(preset);
@@ -207,35 +252,7 @@ impl eframe::App for StudioApp {
             .default_width(640.0)
             .min_width(300.0)
             .show(ctx, |ui| {
-                let sliders = extract_sliders(&self.code);
-                if !sliders.is_empty() {
-                    egui::Frame::group(ui.style())
-                        .fill(Color32::from_rgb(24, 28, 40))
-                        .show(ui, |ui| {
-                            ui.label(
-                                egui::RichText::new("Код иһинээҕи слайдердар (DolDoc)").strong(),
-                            );
-                            for sl in &sliders {
-                                let mut val = sl.value;
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        egui::RichText::new(&sl.name)
-                                            .monospace()
-                                            .color(Color32::from_rgb(120, 210, 255)),
-                                    );
-                                    let resp = ui.add(
-                                        egui::Slider::new(&mut val, sl.min..=sl.max)
-                                            .fixed_decimals(2),
-                                    );
-                                    if resp.changed() {
-                                        update_slider_in_code(&mut self.code, sl, val);
-                                        changed = true;
-                                    }
-                                });
-                            }
-                        });
-                    ui.add_space(6.0);
-                }
+                changed |= widgets::widget_panel(ui, &mut self.code);
 
                 changed |= editor::sakha_letter_bar(ui, &mut self.code);
                 ui.add_space(2.0);

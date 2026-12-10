@@ -7,3 +7,4 @@ description = "Multithreaded stack VM and standard builtins for TaasLang"
 [dependencies]
 taas-frontend.workspace = true
 taas-bytecode.workspace = true
+taas-dsp.workspace = true

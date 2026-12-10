@@ -303,6 +303,27 @@ mod tests {
     }
 
     #[test]
+    fn test_dsp_builtins_and_play() {
+        let code = r#"
+            баар тон = (0, (69)нота, 0.1)долгун
+            тон = (тон, 0, 2000, 0.7)сиидэ
+            тон = (тон, 0.01, 0.02, 0.5, 0.03)адср
+            баар икки = (тон, тон)ситим
+            баар спектр_ = (икки, 1024)спектр
+            ((икки, 0.5)күүһүрт)иһит
+            суруй(уһуна(тон), уһуна(икки), уһуна(спектр_), дискрет)
+        "#;
+        let mut vm = Vm::new(true);
+        vm.run(compile(code).unwrap()).unwrap();
+        assert_eq!(vm.take_output(), vec!["4410 8820 512 44100"]);
+        let audio = vm.take_audio().expect("иһит сигнал биэриэхтээх");
+        assert_eq!(audio.len(), 8820);
+        assert!(audio.iter().all(|x| x.abs() <= 0.5));
+        let err = run_capture("(1, 2)иһит").unwrap_err();
+        assert!(err.contains("иһит"), "{err}");
+    }
+
+    #[test]
     fn test_step_limit_stops_infinite_loop() {
         let mut vm = Vm::new(true);
         vm.set_step_limit(Some(10_000));
