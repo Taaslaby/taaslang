@@ -6,6 +6,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use taas_bytecode::value::{ChannelObj, NativeFn, Value};
 
+/// Имя глобального времени живого кода.
+pub const TIME_GLOBAL: &str = "бириэмэ";
+
 fn reg(globals: &mut HashMap<String, Value>, name: &'static str, func: NativeFn) {
     globals.insert(name.to_string(), Value::Native { name, func });
 }
@@ -13,6 +16,9 @@ fn reg(globals: &mut HashMap<String, Value>, name: &'static str, func: NativeFn)
 pub fn register_builtins(globals: &mut HashMap<String, Value>) {
     // Сам вывод делает ВМ (ей нужен буфер вывода); здесь только имя, которое можно переопределить
     reg(globals, "суруй", |_| Ok(Value::Nil));
+
+    // Время живого кода в секундах: в консоли 0, в taas-studio растёт каждый кадр
+    globals.insert(TIME_GLOBAL.to_string(), Value::Float(0.0));
 
     reg(globals, "уһуна", |args| {
         if args.len() != 1 {
@@ -188,4 +194,11 @@ pub fn register_builtins(globals: &mut HashMap<String, Value>) {
             .cloned()
             .ok_or_else(|| "слайдер(значение, мин, макс) аргумент эрэйэр".to_string())
     });
+}
+
+/// Имена встроенных функций (для подсветки и подсказок в редакторе).
+pub fn builtin_names() -> Vec<String> {
+    let mut globals = HashMap::new();
+    register_builtins(&mut globals);
+    globals.into_keys().collect()
 }

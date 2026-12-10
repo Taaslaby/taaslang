@@ -52,18 +52,23 @@ pub enum OpCode {
     Force,
     Spawn(usize),
     Return,
+    /// Записать значение на вершине стека для показа в редакторе (стек не меняется)
+    Trace,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Chunk {
     pub code: Vec<OpCode>,
     pub constants: Vec<Value>,
+    /// Строка исходника для каждой инструкции (0 — неизвестна)
+    pub lines: Vec<usize>,
 }
 
 impl Chunk {
-    pub fn emit(&mut self, op: OpCode) -> usize {
+    pub fn emit(&mut self, op: OpCode, line: usize) -> usize {
         let idx = self.code.len();
         self.code.push(op);
+        self.lines.push(line);
         idx
     }
 
@@ -76,11 +81,15 @@ impl Chunk {
     pub fn disassemble(&self, title: &str) -> String {
         let mut out = format!("=== {} ===\n", title);
         for (i, op) in self.code.iter().enumerate() {
+            let line = self.lines.get(i).copied().unwrap_or(0);
             match op {
                 OpCode::Const(idx) => {
-                    out.push_str(&format!("{:04} CONST {} ({})\n", i, idx, self.constants[*idx]));
+                    out.push_str(&format!(
+                        "{:04} {:>4} CONST {} ({})\n",
+                        i, line, idx, self.constants[*idx]
+                    ));
                 }
-                _ => out.push_str(&format!("{:04} {:?}\n", i, op)),
+                _ => out.push_str(&format!("{:04} {:>4} {:?}\n", i, line, op)),
             }
         }
         out

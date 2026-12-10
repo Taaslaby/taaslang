@@ -1,3 +1,4 @@
+pub mod highlight;
 pub mod morph;
 pub mod token;
 
@@ -10,6 +11,10 @@ pub struct Lexer<'a> {
     line: usize,
     col: usize,
     _src: &'a str,
+    /// Начало последнего токена (индекс символа) — для подсветки
+    tok_start: usize,
+    /// Диапазоны комментариев (индексы символов) — для подсветки
+    comments: Vec<(usize, usize)>,
 }
 
 impl<'a> Lexer<'a> {
@@ -20,6 +25,8 @@ impl<'a> Lexer<'a> {
             line: 1,
             col: 1,
             _src: src,
+            tok_start: 0,
+            comments: Vec::new(),
         }
     }
 
@@ -53,12 +60,14 @@ impl<'a> Lexer<'a> {
                 }
             }
             if self.peek() == Some('/') && self.peek_next() == Some('/') {
+                let start = self.pos;
                 while let Some(c) = self.peek() {
-                    self.advance();
                     if c == '\n' {
                         break;
                     }
+                    self.advance();
                 }
+                self.comments.push((start, self.pos));
             } else {
                 break;
             }
@@ -68,17 +77,32 @@ impl<'a> Lexer<'a> {
     pub fn tokenize(&mut self) -> Result<Vec<Token>, String> {
         let mut tokens = Vec::new();
         loop {
+            let tok = self.next_token()?;
+            let eof = matches!(tok.kind, TokenKind::Eof);
+            tokens.push(tok);
+            if eof {
+                return Ok(tokens);
+            }
+        }
+    }
+
+    /// Читает один токен. После ошибки лексер можно продолжать: плохой символ уже пропущен.
+    fn next_token(&mut self) -> Result<Token, String> {
+        {
+            let before = self.pos;
             self.skip_whitespace_and_comments();
+            let spaced = self.pos > before;
+            self.tok_start = self.pos;
             let span = Span {
                 line: self.line,
                 col: self.col,
             };
             let Some(ch) = self.advance() else {
-                tokens.push(Token {
+                return Ok(Token {
                     kind: TokenKind::Eof,
                     span,
+                    spaced,
                 });
-                break;
             };
 
             let kind = match ch {
@@ -155,9 +179,8 @@ impl<'a> Lexer<'a> {
                 }
             };
 
-            tokens.push(Token { kind, span });
+            Ok(Token { kind, span, spaced })
         }
-        Ok(tokens)
     }
 
     fn read_string(&mut self, span: Span) -> Result<TokenKind, String> {

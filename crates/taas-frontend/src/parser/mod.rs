@@ -64,11 +64,18 @@ impl Parser {
         }
     }
 
+    /// Утверждение вместе с маркером его строки.
+    fn push_stmt(&mut self, stmts: &mut Vec<Stmt>) -> Result<(), String> {
+        stmts.push(Stmt::Line(self.peek().span.line));
+        stmts.push(self.parse_stmt()?);
+        Ok(())
+    }
+
     pub fn parse(&mut self) -> Result<Vec<Stmt>, String> {
         let mut stmts = Vec::new();
         self.skip_semicolons();
         while !self.is_eof() {
-            stmts.push(self.parse_stmt()?);
+            self.push_stmt(&mut stmts)?;
             self.skip_semicolons();
         }
         Ok(stmts)
@@ -79,7 +86,7 @@ impl Parser {
         let mut stmts = Vec::new();
         self.skip_semicolons();
         while !matches!(self.peek().kind, TokenKind::RBrace | TokenKind::Eof) {
-            stmts.push(self.parse_stmt()?);
+            self.push_stmt(&mut stmts)?;
             self.skip_semicolons();
         }
         self.consume(&TokenKind::RBrace, "'}' күүтүллэр")?;
@@ -90,7 +97,9 @@ impl Parser {
         if matches!(self.peek().kind, TokenKind::LBrace) {
             self.parse_block()
         } else {
-            Ok(vec![self.parse_stmt()?])
+            let mut stmts = Vec::new();
+            self.push_stmt(&mut stmts)?;
+            Ok(stmts)
         }
     }
 
@@ -273,6 +282,18 @@ impl Parser {
             }
             _ => {
                 let expr = self.parse_expr()?;
+                if matches!(self.peek().kind, TokenKind::Tuhary) {
+                    // SOV-цикл: k < k_end тухары { ... }
+                    self.advance();
+                    let body = self.parse_block()?;
+                    return Ok(Stmt::While { cond: expr, body });
+                }
+                if matches!(self.peek().kind, TokenKind::Tuhary) {
+                    // SOV-цикл: условие тухары { ... }
+                    self.advance();
+                    let body = self.parse_block()?;
+                    return Ok(Stmt::While { cond: expr, body });
+                }
                 if matches!(self.peek().kind, TokenKind::Tenge) {
                     self.advance();
                     if let Expr::Call { callee, args } = expr {
@@ -422,7 +443,8 @@ impl Parser {
     }
 
     fn has_sov_cmp_ahead(&self) -> bool {
-        let line = self.peek().span.line;
+        // Вторая часть сравнения должна стоять на той же строке, что и первая
+        let line = self.tokens[self.pos.saturating_sub(1)].span.line;
         for tok in self.tokens[self.pos..].iter().take(6) {
             if tok.span.line != line {
                 return false;
@@ -451,10 +473,22 @@ impl Parser {
         Ok(left)
     }
 
+    /// `z -12.0 кыра`: минус с пробелом слева и вплотную к числу справа — знак числа
+    /// во второй части SOV-сравнения, а не вычитание.
+    fn is_sov_negative(&self) -> bool {
+        let t = self.peek();
+        t.spaced
+            && self
+                .peek_next()
+                .is_some_and(|n| !n.spaced && n.span.line == t.span.line)
+            && self.has_sov_cmp_ahead()
+    }
+
     fn parse_term(&mut self) -> Result<Expr, String> {
         let mut left = self.parse_factor()?;
         loop {
             let op = match self.peek().kind {
+                TokenKind::Minus if self.is_sov_negative() => break,
                 TokenKind::Plus => BinaryOp::Add,
                 TokenKind::Minus => BinaryOp::Sub,
                 _ => break,

@@ -3,6 +3,8 @@ pub mod error;
 pub mod lexer;
 pub mod parser;
 
+pub use lexer::highlight::{highlight, HlKind, HlSpan};
+
 use ast::Stmt;
 use lexer::Lexer;
 use parser::Parser;

@@ -83,4 +83,6 @@ pub enum TokenKind {
 pub struct Token {
     pub kind: TokenKind,
     pub span: Span,
+    /// Перед токеном был пробел, перевод строки или комментарий
+    pub spaced: bool,
 }

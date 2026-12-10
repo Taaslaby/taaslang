@@ -41,12 +41,14 @@ impl FnState {
 
 pub struct Compiler {
     states: Vec<FnState>,
+    line: usize,
 }
 
 impl Compiler {
     pub fn compile_program(stmts: &[Stmt]) -> Result<FunctionObj, String> {
         let mut compiler = Self {
             states: vec![FnState::new(&[], false)],
+            line: 0,
         };
         for stmt in stmts {
             compiler.compile_stmt(stmt)?;
@@ -66,7 +68,8 @@ impl Compiler {
     }
 
     fn emit(&mut self, op: OpCode) -> usize {
-        self.cur().chunk.emit(op)
+        let line = self.line;
+        self.cur().chunk.emit(op, line)
     }
 
     fn code_len(&mut self) -> usize {
@@ -183,12 +186,15 @@ impl Compiler {
 
     fn compile_stmt(&mut self, stmt: &Stmt) -> Result<(), String> {
         match stmt {
+            Stmt::Line(line) => self.line = *line,
             Stmt::Let { name, value } => {
                 self.compile_expr(value)?;
+                self.emit(OpCode::Trace);
                 self.define_var(name);
             }
             Stmt::Assign { name, value } => {
                 self.compile_expr(value)?;
+                self.emit(OpCode::Trace);
                 let level = self.states.len() - 1;
                 if let Some(slot) = self.resolve_local(level, name) {
                     self.emit(OpCode::SetLocal(slot));

@@ -1,5 +1,11 @@
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
 use taas_bytecode::value::Value;
-use taas_vm::{compile, Vm};
+use taas_vm::{compile, Vm, TIME_GLOBAL};
+
+/// Сколько инструкций ВМ может выполнить за один запуск в студии.
+const STEP_LIMIT: u64 = 30_000_000;
 
 /// Встроенный в код виджет (идея DolDoc Терри Дэвиса):
 /// `баар a = слайдер(1.5, 0.2, 6.0)`
@@ -20,10 +26,123 @@ pub enum RenderData {
     Empty,
 }
 
+/// Время значения — как в языке: готовое (`-быт`) или обещание (`-ыа`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ValueTense {
+    Completed,
+    Intent,
+}
+
+/// Значение, показанное справа от строки кода.
+pub struct InlineValue {
+    pub line: usize,
+    pub text: String,
+    pub count: u64,
+    pub tense: ValueTense,
+    pub spark: Option<Vec<f64>>,
+}
+
+const INLINE_MAX_CHARS: usize = 40;
+
+fn format_num(f: f64) -> String {
+    if f.fract() == 0.0 && f.abs() < 1e15 {
+        return format!("{}", f as i64);
+    }
+    let s = format!("{:.4}", f);
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn inline_value(line: usize, value: &Value, count: u64) -> InlineValue {
+    let mut tense = ValueTense::Completed;
+    let mut spark = None;
+    let text = match value {
+        Value::Float(f) => format_num(*f),
+        Value::Str(s) => format!("\"{}\"", s),
+        Value::Thunk { func, .. } => {
+            tense = ValueTense::Intent;
+            format!("{}-ыа · обещание", func.func.name)
+        }
+        Value::Array(arr) => {
+            let items = arr.lock().unwrap();
+            let nums: Vec<f64> = items.iter().filter_map(Value::as_f64).collect();
+            if nums.len() >= 3 && nums.len() == items.len() {
+                let (lo, hi) = nums
+                    .iter()
+                    .fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+                spark = Some(nums);
+                format!("[{}] {}…{}", items.len(), format_num(lo), format_num(hi))
+            } else {
+                drop(items);
+                value.to_string()
+            }
+        }
+        other => other.to_string(),
+    };
+    let text = if text.chars().count() > INLINE_MAX_CHARS {
+        text.chars().take(INLINE_MAX_CHARS).collect::<String>() + "…"
+    } else {
+        text
+    };
+    InlineValue {
+        line,
+        text,
+        count,
+        tense,
+        spark,
+    }
+}
+
+fn inline_values(trace: HashMap<usize, (Value, u64)>) -> Vec<InlineValue> {
+    let mut out: Vec<InlineValue> = trace
+        .iter()
+        .filter(|(&line, _)| line > 0)
+        .map(|(&line, (v, count))| inline_value(line, v, *count))
+        .collect();
+    out.sort_by_key(|v| v.line);
+    out
+}
+
 pub struct EvalResult {
     pub data: RenderData,
+    /// Значения переменных по строкам
+    pub inline: Vec<InlineValue>,
+    /// Имена кривых из `биэр [a, b, c]` (для легенды)
+    pub names: Vec<String>,
     pub logs: Vec<String>,
     pub error: Option<String>,
+    pub elapsed: Duration,
+}
+
+impl EvalResult {
+    /// Строка (с 1) из сообщения вида `Сыыһа (12:5): ...` или `Толоруу сыыһата (12): ...`
+    pub fn error_line(&self) -> Option<usize> {
+        let err = self.error.as_deref()?;
+        let open = err.find('(')?;
+        let rest = &err[open + 1..];
+        let end = rest.find([':', ')'])?;
+        rest[..end].parse().ok()
+    }
+}
+
+/// Достаёт имена из последнего `биэр [a, b, c]` или `биэр a`.
+fn curve_names(code: &str) -> Vec<String> {
+    let Some(pos) = code.rfind("биэр") else {
+        return Vec::new();
+    };
+    let rest = code[pos + "биэр".len()..].lines().next().unwrap_or("").trim();
+    let inner = rest
+        .strip_prefix('[')
+        .and_then(|r| r.split(']').next())
+        .unwrap_or(rest);
+    let names: Vec<String> = inner.split(',').map(|n| n.trim().to_string()).collect();
+    let simple = names
+        .iter()
+        .all(|n| !n.is_empty() && n.chars().all(|c| c.is_alphanumeric() || c == '_'));
+    if simple {
+        names
+    } else {
+        Vec::new()
+    }
 }
 
 /// Находит все вхождения `слайдер(val, min, max)` в исходном коде `.taas`.
@@ -85,28 +204,48 @@ pub fn update_slider_in_code(code: &mut String, sl: &CodeSlider, new_val: f64) {
     }
 }
 
-pub fn eval_code(code: &str) -> EvalResult {
+/// Код живой, если в нём есть время `бириэмэ` — тогда студия перезапускает его каждый кадр.
+pub fn is_live(code: &str) -> bool {
+    code.contains(TIME_GLOBAL)
+}
+
+pub fn eval_code(code: &str, time: f64) -> EvalResult {
+    let started = Instant::now();
+    let mut res = eval_inner(code, time);
+    res.elapsed = started.elapsed();
+    res
+}
+
+fn failed(logs: Vec<String>, error: String) -> EvalResult {
+    EvalResult {
+        data: RenderData::Empty,
+        inline: Vec::new(),
+        names: Vec::new(),
+        logs,
+        error: Some(error),
+        elapsed: Duration::ZERO,
+    }
+}
+
+fn eval_inner(code: &str, time: f64) -> EvalResult {
     let func = match compile(code) {
         Ok(f) => f,
-        Err(e) => {
-            return EvalResult {
-                data: RenderData::Empty,
-                logs: Vec::new(),
-                error: Some(e),
-            }
-        }
+        Err(e) => return failed(Vec::new(), e),
     };
     let mut vm = Vm::new(true);
+    vm.set_global(TIME_GLOBAL, Value::Float(time));
+    vm.set_step_limit(Some(STEP_LIMIT));
+    vm.enable_trace();
     let val = match vm.run(func) {
         Ok(v) => v,
         Err(e) => {
-            return EvalResult {
-                data: RenderData::Empty,
-                logs: vm.take_output(),
-                error: Some(e),
-            }
+            // Значения, досчитанные до ошибки, тоже показываем
+            let mut res = failed(vm.take_output(), e);
+            res.inline = inline_values(vm.take_trace());
+            return res;
         }
     };
+    let inline = inline_values(vm.take_trace());
     let logs = vm.take_output();
 
     let data = if let Value::Array(arr) = val {
@@ -141,8 +280,11 @@ pub fn eval_code(code: &str) -> EvalResult {
 
     EvalResult {
         data,
+        inline,
+        names: curve_names(code),
         logs,
         error: None,
+        elapsed: Duration::ZERO,
     }
 }
 
@@ -211,22 +353,6 @@ pub const PRESET_ATTENTION: &str = r#"// Attention Heatmap: softmax(Q * K^T / te
 биэр mat
 "#;
 
-pub const PRESET_WAVE: &str = r#"// Синус и косинус в реальном времени
-баар freq = слайдер(2.00, 0.5, 8.0)
-баар amp = слайдер(0.80, 0.1, 1.5)
-баар phase = слайдер(0.00, -3.14, 3.14)
+pub const PRESET_WAVE: &str = include_str!("../../../../examples/live_wave.taas");
 
-баар n = 160
-баар y1 = []
-баар y2 = []
-
-баар i = 0
-тухары i < n {
-    баар x = -3.14 + (6.28 * i) / (n - 1)
-    (y1, amp * (x * freq + phase)синус)эп
-    (y2, amp * (x * freq + phase)косинус)эп
-    i = i + 1
-}
-
-биэр [y1, y2]
-"#;
+pub const PRESET_LIF: &str = include_str!("../../../../examples/lif_neurons.taas");

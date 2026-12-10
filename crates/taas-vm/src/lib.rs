@@ -1,6 +1,7 @@
 pub mod builtins;
 pub mod runtime;
 
+pub use builtins::{builtin_names, TIME_GLOBAL};
 pub use runtime::Vm;
 pub use taas_bytecode::compile_source as compile;
 use taas_bytecode::value::Value;
@@ -240,6 +241,75 @@ mod tests {
         let val = vm.run(compile(code).unwrap()).unwrap();
         assert_eq!(val.to_string(), "[5]");
         assert!(vm.take_output().is_empty());
+    }
+
+    #[test]
+    fn test_sov_compare_with_negative_number() {
+        let code = r#"
+            баар z = -20.0
+            арай z -12.0 кыра буоллаҕына z = -12.0
+            баар a = 5
+            арай a - 3 2 тэҥ буоллаҕына суруй("тэҥ")
+            суруй(z, a -1)
+        "#;
+        let out = run_capture(code).unwrap();
+        assert_eq!(out, vec!["тэҥ", "-12 4"]);
+    }
+
+    #[test]
+    fn test_runtime_error_has_line() {
+        let err = run_capture("баар a = 1\n\nсуруй(a / 0)").unwrap_err();
+        assert!(err.starts_with("Толоруу сыыһата (3):"), "{err}");
+    }
+
+    #[test]
+    fn test_trace_records_last_value_and_count() {
+        let code = "баар i = 0\nтухары i < 5 {\n    i = i + 1\n}\nүлэ f(x) { биэр x }\nбаар p = (2)f-ыа";
+        let mut vm = Vm::new(true);
+        vm.enable_trace();
+        vm.run(compile(code).unwrap()).unwrap();
+        let trace = vm.take_trace();
+        assert_eq!(trace[&1].0.to_string(), "0");
+        assert_eq!((trace[&3].0.to_string(), trace[&3].1), ("5".to_string(), 5));
+        assert!(matches!(trace[&6].0, Value::Thunk { .. }));
+    }
+
+    #[test]
+    fn test_sov_while_loop() {
+        let code = r#"
+            баар i = 0
+            баар n = 4
+            баар сумма = 0
+            i < n тухары {
+                сумма = сумма + i
+                i = i + 1
+            }
+            баар k = 3
+            k 0 улахан тухары { k = k - 1 }
+            тухары k < 2 { k = k + 1 }
+            суруй(сумма, i, k)
+        "#;
+        let out = run_capture(code).unwrap();
+        assert_eq!(out, vec!["6 4 2"]);
+    }
+
+    #[test]
+    fn test_time_global_for_live_code() {
+        assert_eq!(run_capture("суруй(бириэмэ)").unwrap(), vec!["0"]);
+        let mut vm = Vm::new(true);
+        vm.set_global(TIME_GLOBAL, Value::Float(2.5));
+        vm.run(compile("суруй(бириэмэ * 2)").unwrap()).unwrap();
+        assert_eq!(vm.take_output(), vec!["5"]);
+    }
+
+    #[test]
+    fn test_step_limit_stops_infinite_loop() {
+        let mut vm = Vm::new(true);
+        vm.set_step_limit(Some(10_000));
+        let err = vm.run(compile("тухары сөп { }").unwrap()).unwrap_err();
+        assert!(err.contains("[тыын]"), "{err}");
+        vm.run(compile("суруй(1)").unwrap()).unwrap();
+        assert_eq!(vm.take_output(), vec!["1"]);
     }
 
     #[test]

@@ -22,6 +22,10 @@ pub struct Vm {
     open_upvalues: Vec<UpvalueRef>,
     output: Arc<Mutex<Vec<String>>>,
     capture_output: bool,
+    step_limit: Option<u64>,
+    steps: u64,
+    /// строка -> (последнее значение, сколько раз записано)
+    trace: Option<HashMap<usize, (Value, u64)>>,
 }
 
 impl Default for Vm {
@@ -39,6 +43,9 @@ impl Vm {
             open_upvalues: Vec::new(),
             output: Arc::new(Mutex::new(Vec::new())),
             capture_output,
+            step_limit: None,
+            steps: 0,
+            trace: None,
         };
         register_builtins(&mut vm.globals);
         vm
@@ -48,7 +55,35 @@ impl Vm {
         std::mem::take(&mut *self.output.lock().unwrap())
     }
 
+    /// Ограничивает число инструкций за один `run` (защита от вечных циклов в студии).
+    pub fn set_step_limit(&mut self, limit: Option<u64>) {
+        self.step_limit = limit;
+    }
+
+    /// Задаёт глобальное слово до запуска (например, время живого кода).
+    pub fn set_global(&mut self, name: &str, value: Value) {
+        self.globals.insert(name.to_string(), value);
+    }
+
+    /// Включает запись значений `баар`/`=` по строкам (для показа в редакторе).
+    pub fn enable_trace(&mut self) {
+        self.trace = Some(HashMap::new());
+    }
+
+    pub fn take_trace(&mut self) -> HashMap<usize, (Value, u64)> {
+        self.trace.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// Строка исходника инструкции, на которой остановился верхний кадр.
+    fn current_line(&self) -> usize {
+        self.frames
+            .last()
+            .and_then(|f| f.closure.func.chunk.lines.get(f.ip.saturating_sub(1)).copied())
+            .unwrap_or(0)
+    }
+
     pub fn run(&mut self, main_fn: FunctionObj) -> Result<Value, String> {
+        self.steps = 0;
         self.frames.push(CallFrame {
             closure: Arc::new(ClosureObj {
                 func: Arc::new(main_fn),
@@ -57,7 +92,10 @@ impl Vm {
             ip: 0,
             slot_base: 0,
         });
-        let res = self.run_existing_frame();
+        let res = self.run_existing_frame().map_err(|e| match self.current_line() {
+            0 => e,
+            line => format!("Толоруу сыыһата ({}): {}", line, e),
+        });
         if res.is_err() {
             // После ошибки ВМ должна остаться пригодной (REPL)
             self.stack.clear();
@@ -109,6 +147,15 @@ impl Vm {
 
     fn run_until_depth(&mut self, target_depth: usize) -> Result<Value, String> {
         loop {
+            if let Some(limit) = self.step_limit {
+                self.steps += 1;
+                if self.steps > limit {
+                    return Err(format!(
+                        "[тыын] Программа {} хамсаныыттан ордук этэр — бүппэт цикл буолуон сөп",
+                        limit
+                    ));
+                }
+            }
             let frame = self.frames.last_mut().ok_or("ВМ стега кураанах")?;
             let op = frame.closure.func.chunk.code[frame.ip].clone();
             frame.ip += 1;
@@ -186,11 +233,11 @@ impl Vm {
                 }
                 OpCode::SetGlobal(name) => {
                     let v = self.stack.last().cloned().ok_or("Стек кураанах")?;
-                    if self.globals.contains_key(&name) {
-                        self.globals.insert(name, v);
-                    } else {
-                        return Err(format!("Биллибэт переменнай: '{}'", name));
-                    }
+                    let slot = self
+                        .globals
+                        .get_mut(&name)
+                        .ok_or_else(|| format!("Биллибэт переменнай: '{}'", name))?;
+                    *slot = v;
                 }
                 OpCode::Add => {
                     let b = self.stack.pop().ok_or("Стек кураанах")?;
@@ -557,10 +604,12 @@ impl Vm {
                             let globals_clone = self.globals.clone();
                             let output = self.output.clone();
                             let capture_output = self.capture_output;
+                            let step_limit = self.step_limit;
                             thread::spawn(move || {
                                 let mut child_vm = Vm::new(capture_output);
                                 child_vm.globals = globals_clone;
                                 child_vm.output = output;
+                                child_vm.step_limit = step_limit;
                                 child_vm.stack.push(Value::Closure(func.clone()));
                                 for a in args {
                                     child_vm.stack.push(a);
@@ -574,6 +623,15 @@ impl Vm {
                             });
                         }
                         other => return Err(format!("Тэҥҥэ ыытыллыбат объект: {}", other)),
+                    }
+                }
+                OpCode::Trace => {
+                    if let Some(trace) = self.trace.as_mut() {
+                        let line = frame.closure.func.chunk.lines[frame.ip - 1];
+                        let v = self.stack.last().cloned().unwrap_or(Value::Nil);
+                        let entry = trace.entry(line).or_insert((Value::Nil, 0));
+                        entry.0 = v;
+                        entry.1 += 1;
                     }
                 }
                 OpCode::Return => {
