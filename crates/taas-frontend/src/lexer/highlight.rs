@@ -101,7 +101,7 @@ fn classify(kind: &TokenKind) -> HlKind {
         Ident(_) => HlKind::Ident,
         Kyrdyk | Symyia | Suoh | Billibet => HlKind::Constant,
         Plus | Minus | Star | Slash | Percent | Eq | EqEq | BangEq | Lt | LtEq | Gt | GtEq
-        | FromCase | Uonna | Ebeter | Buolbatah => HlKind::Operator,
+        | FatArrow | FromCase | Uonna | Ebeter | Buolbatah => HlKind::Operator,
         LParen | RParen | LBrace | RBrace | LBracket | RBracket | Comma | Semicolon | Colon
         | Dot => HlKind::Punct,
         _ => HlKind::Keyword,

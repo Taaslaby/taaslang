@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use taas_frontend::ast::{BinaryOp, Expr, Stmt, UnaryOp};
+use taas_frontend::ast::{BinaryOp, Expr, MatchArm, Stmt, UnaryOp};
 use crate::chunk::{Chunk, OpCode};
 use crate::value::{FunctionObj, Value};
 
@@ -187,6 +187,11 @@ impl Compiler {
     fn compile_stmt(&mut self, stmt: &Stmt) -> Result<(), String> {
         match stmt {
             Stmt::Line(line) => self.line = *line,
+            Stmt::Match {
+                subject,
+                arms,
+                default,
+            } => self.compile_match(subject, arms, default.as_deref())?,
             Stmt::Let { name, value } => {
                 self.compile_expr(value)?;
                 self.emit(OpCode::Trace);
@@ -312,6 +317,62 @@ impl Compiler {
                 self.emit(OpCode::Pop);
             }
         }
+        Ok(())
+    }
+
+    /// `тал`: значение вычисляется один раз в скрытое местное слово, затем ветки
+    /// проверяются по порядку; срабатывает первая подходящая, иначе `атын`.
+    fn compile_match(
+        &mut self,
+        subject: &Expr,
+        arms: &[MatchArm],
+        default: Option<&[Stmt]>,
+    ) -> Result<(), String> {
+        self.begin_scope();
+        self.compile_expr(subject)?;
+        // Пробел в имени: из кода к этому слову не обратиться
+        self.add_local(" тал");
+        let slot = self.cur().locals.len() - 1;
+
+        let mut to_end = Vec::new();
+        for arm in arms {
+            let mut to_body = Vec::new();
+            let mut to_next_arm = 0;
+            for (k, pattern) in arm.patterns.iter().enumerate() {
+                self.emit(OpCode::GetLocal(slot));
+                self.compile_expr(pattern)?;
+                let test = if matches!(pattern, Expr::Range { .. }) {
+                    OpCode::In
+                } else {
+                    OpCode::Eq
+                };
+                self.emit(test);
+                if k + 1 == arm.patterns.len() {
+                    to_next_arm = self.emit(OpCode::JumpIfFalse(0));
+                } else {
+                    let skip = self.emit(OpCode::JumpIfFalse(0));
+                    to_body.push(self.emit(OpCode::Jump(0)));
+                    let next_pattern = self.code_len();
+                    self.patch(skip, OpCode::JumpIfFalse(next_pattern));
+                }
+            }
+            let body_start = self.code_len();
+            for j in to_body {
+                self.patch(j, OpCode::Jump(body_start));
+            }
+            self.compile_block(&arm.body)?;
+            to_end.push(self.emit(OpCode::Jump(0)));
+            let next_arm = self.code_len();
+            self.patch(to_next_arm, OpCode::JumpIfFalse(next_arm));
+        }
+        if let Some(stmts) = default {
+            self.compile_block(stmts)?;
+        }
+        let end = self.code_len();
+        for j in to_end {
+            self.patch(j, OpCode::Jump(end));
+        }
+        self.end_scope();
         Ok(())
     }
 

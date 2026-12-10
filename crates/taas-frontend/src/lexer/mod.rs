@@ -137,6 +137,9 @@ impl<'a> Lexer<'a> {
                     if self.peek() == Some('=') {
                         self.advance();
                         TokenKind::EqEq
+                    } else if self.peek() == Some('>') {
+                        self.advance();
+                        TokenKind::FatArrow
                     } else {
                         TokenKind::Eq
                     }
@@ -305,6 +308,7 @@ impl<'a> Lexer<'a> {
             "тэн" => TokenKind::Ten,
             "дылы" | "диэри" => TokenKind::Dyly,
             "иһигэр" => TokenKind::Ihiger,
+            "тал" => TokenKind::Tal,
             // Словесные операторы v1.0
             "эбии" => TokenKind::Plus,
             "көҕүрэт" => TokenKind::Minus,

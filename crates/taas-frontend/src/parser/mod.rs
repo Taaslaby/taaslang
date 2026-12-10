@@ -1,4 +1,4 @@
-use crate::ast::{BinaryOp, Expr, Stmt, UnaryOp, Visibility};
+use crate::ast::{BinaryOp, Expr, MatchArm, Stmt, UnaryOp, Visibility};
 use crate::lexer::morph::Tense;
 use crate::lexer::token::{Token, TokenKind};
 
@@ -171,6 +171,7 @@ impl Parser {
                     else_branch,
                 })
             }
+            TokenKind::Tal => self.parse_match(),
             TokenKind::Tuhary => {
                 self.advance();
                 let cond = self.parse_expr()?;
@@ -331,6 +332,39 @@ impl Parser {
                 Ok(Stmt::Expr(expr))
             }
         }
+    }
+
+    /// `тал значение { образец, образец => утверждение-или-блок ... атын => ... }`
+    fn parse_match(&mut self) -> Result<Stmt, String> {
+        self.advance(); // тал
+        let subject = self.parse_expr()?;
+        self.consume(&TokenKind::LBrace, "'{' күүтүллэр (тал значение { ... })")?;
+        let mut arms = Vec::new();
+        let mut default = None;
+        self.skip_semicolons();
+        while !matches!(self.peek().kind, TokenKind::RBrace | TokenKind::Eof) {
+            if matches!(self.peek().kind, TokenKind::Atynnyk) {
+                self.advance();
+                self.consume(&TokenKind::FatArrow, "'атын' кэнниттэн '=>' күүтүллэр")?;
+                default = Some(self.parse_block_or_stmt()?);
+            } else {
+                let mut patterns = vec![self.parse_expr()?];
+                while matches!(self.peek().kind, TokenKind::Comma) {
+                    self.advance();
+                    patterns.push(self.parse_expr()?);
+                }
+                self.consume(&TokenKind::FatArrow, "образец кэнниттэн '=>' күүтүллэр")?;
+                let body = self.parse_block_or_stmt()?;
+                arms.push(MatchArm { patterns, body });
+            }
+            self.skip_semicolons();
+        }
+        self.consume(&TokenKind::RBrace, "'}' күүтүллэр (тал бүтүүтэ)")?;
+        Ok(Stmt::Match {
+            subject,
+            arms,
+            default,
+        })
     }
 
     fn parse_expr(&mut self) -> Result<Expr, String> {

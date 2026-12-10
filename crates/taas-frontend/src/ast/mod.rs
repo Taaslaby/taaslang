@@ -72,6 +72,14 @@ pub enum BinaryOp {
     In,
 }
 
+/// Ветка `тал`: срабатывает, если значение равно одному из образцов
+/// (или попадает в диапазон `a тэн b дылы`).
+#[derive(Debug, Clone)]
+pub struct MatchArm {
+    pub patterns: Vec<Expr>,
+    pub body: Vec<Stmt>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Stmt {
     Let {
@@ -121,4 +129,10 @@ pub enum Stmt {
     Expr(Expr),
     /// Маркер: следующие инструкции относятся к этой строке исходника
     Line(usize),
+    /// `тал значение { образец, ... => ...  атын => ... }`
+    Match {
+        subject: Expr,
+        arms: Vec<MatchArm>,
+        default: Option<Vec<Stmt>>,
+    },
 }

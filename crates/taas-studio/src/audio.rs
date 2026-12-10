@@ -75,14 +75,15 @@ impl AudioOut {
         self.shared.lock().unwrap().enabled = on;
     }
 
-    /// Позиция воспроизведения 0..1 (для индикатора).
-    pub fn progress(&self) -> f32 {
+    /// `n` отсчётов от текущей позиции с шагом `stride` — для «голоса» на экране.
+    pub fn snapshot(&self, n: usize, stride: usize) -> Vec<f32> {
         let s = self.shared.lock().unwrap();
-        if s.buf.is_empty() {
-            0.0
-        } else {
-            (s.pos / s.buf.len() as f64) as f32
+        let len = s.buf.len();
+        if len == 0 || !s.enabled {
+            return vec![0.0; n];
         }
+        let start = s.pos as usize;
+        (0..n).map(|i| s.buf[(start + i * stride) % len]).collect()
     }
 }
 

@@ -7,8 +7,10 @@
 
 use std::ops::Range;
 
-use eframe::egui::{self, Color32};
+use eframe::egui;
 use taas_frontend::{highlight, HlKind};
+
+use crate::theme;
 
 pub enum WidgetKind {
     Slider { value: f64, min: f64, max: f64 },
@@ -142,10 +144,16 @@ pub fn widget_panel(ui: &mut egui::Ui, code: &mut String) -> bool {
     // Правки применяются после отрисовки, с конца, чтобы диапазоны не сдвигались
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
 
-    egui::Frame::group(ui.style())
-        .fill(Color32::from_rgb(24, 28, 40))
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(14, 10))
         .show(ui, |ui| {
-            ui.label(egui::RichText::new("Код иһинээҕи виджеттэр (DolDoc)").strong());
+            ui.label(
+                egui::RichText::new("ВИДЖЕТТЭР")
+                    .font(theme::display_font(11.0))
+                    .extra_letter_spacing(1.6)
+                    .color(theme::DIM),
+            );
+            ui.add_space(2.0);
             egui::Grid::new("code_widgets")
                 .num_columns(2)
                 .spacing([10.0, 6.0])
@@ -154,7 +162,7 @@ pub fn widget_panel(ui: &mut egui::Ui, code: &mut String) -> bool {
                         ui.label(
                             egui::RichText::new(&w.name)
                                 .monospace()
-                                .color(Color32::from_rgb(120, 210, 255)),
+                                .color(theme::FROST),
                         );
                         let new_text = match &w.kind {
                             WidgetKind::Slider { value, min, max } => {

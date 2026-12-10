@@ -338,6 +338,7 @@ impl Vm {
                     let item = self.stack.pop().ok_or("Стек кураанах")?;
                     let found = match (&item, &container) {
                         (Value::Int(x), Value::Range(lo, hi)) => *x >= *lo && *x <= *hi,
+                        (Value::Float(x), Value::Range(lo, hi)) => *x >= *lo as f64 && *x <= *hi as f64,
                         (v, Value::Array(arr)) => arr.lock().unwrap().iter().any(|e| e.eq_val(v)),
                         _ => return Err("'иһигэр' диапазон эбэтэр тиһик эрэйэр".to_string()),
                     };

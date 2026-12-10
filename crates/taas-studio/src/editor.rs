@@ -5,26 +5,27 @@ use eframe::egui::{self, text::LayoutJob, Color32, FontId, Stroke, TextFormat};
 use taas_frontend::{highlight, HlKind};
 
 use crate::scenes::doldoc::{InlineValue, ValueTense};
+use crate::theme;
 
 pub const FONT_SIZE: f32 = 14.0;
-const ERROR_BG: Color32 = Color32::from_rgb(70, 24, 32);
-const ERROR_FG: Color32 = Color32::from_rgb(255, 100, 100);
+const ERROR_BG: Color32 = Color32::from_rgba_premultiplied(58, 26, 30, 200);
+const ERROR_FG: Color32 = theme::EMBER;
 
 fn format_for(kind: Option<HlKind>, is_builtin: bool) -> TextFormat {
     let (color, italics) = match kind {
-        None => (Color32::from_rgb(220, 223, 228), false),
-        Some(HlKind::Ident) if is_builtin => (Color32::from_rgb(97, 175, 239), false),
-        Some(HlKind::Ident) => (Color32::from_rgb(220, 223, 228), false),
-        Some(HlKind::Keyword) => (Color32::from_rgb(198, 120, 221), false),
-        Some(HlKind::Operator) => (Color32::from_rgb(86, 182, 194), false),
-        Some(HlKind::Constant) => (Color32::from_rgb(229, 192, 123), false),
-        Some(HlKind::Number) => (Color32::from_rgb(209, 154, 102), false),
-        Some(HlKind::Str) => (Color32::from_rgb(152, 195, 121), false),
-        Some(HlKind::Comment) => (Color32::from_rgb(92, 99, 112), true),
-        Some(HlKind::Punct) => (Color32::from_rgb(150, 156, 170), false),
-        Some(HlKind::Completed) => (Color32::from_rgb(0, 255, 140), false),
-        Some(HlKind::Intent) => (Color32::from_rgb(130, 140, 165), true),
-        Some(HlKind::Honorific) => (Color32::from_rgb(250, 204, 21), false),
+        None => (theme::ICE, false),
+        Some(HlKind::Ident) if is_builtin => (theme::SKY, false),
+        Some(HlKind::Ident) => (theme::ICE, false),
+        Some(HlKind::Keyword) => (theme::GLACIER, false),
+        Some(HlKind::Operator) => (Color32::from_rgb(0x6F, 0x86, 0xB8), false),
+        Some(HlKind::Constant) => (theme::LILAC, false),
+        Some(HlKind::Number) => (theme::PEACH, false),
+        Some(HlKind::Str) => (theme::TEAL, false),
+        Some(HlKind::Comment) => (theme::DIM, true),
+        Some(HlKind::Punct) => (Color32::from_rgb(0x5F, 0x6B, 0x88), false),
+        Some(HlKind::Completed) => (theme::HEARTH, false),
+        Some(HlKind::Intent) => (theme::FROST, true),
+        Some(HlKind::Honorific) => (Color32::from_rgb(0xE6, 0xC0, 0x7B), false),
         Some(HlKind::Error) => (ERROR_FG, false),
     };
     TextFormat {
@@ -106,7 +107,7 @@ fn gutter_job(lines: usize, error_line: Option<usize>) -> LayoutJob {
                 color: if is_err {
                     ERROR_FG
                 } else {
-                    Color32::from_rgb(80, 88, 108)
+                    Color32::from_rgb(0x3A, 0x45, 0x63)
                 },
                 ..Default::default()
             },
@@ -202,15 +203,22 @@ pub fn sakha_letter_bar(ui: &mut egui::Ui, code: &mut String) -> bool {
     let mut inserted = false;
     ui.horizontal(|ui| {
         ui.label(
-            egui::RichText::new("Сахалыы:")
-                .small()
-                .color(Color32::from_rgb(130, 140, 165)),
+            egui::RichText::new("САХАЛЫЫ")
+                .font(theme::display_font(11.0))
+                .extra_letter_spacing(1.6)
+                .color(theme::DIM),
         );
         let shift = ui.input(|i| i.modifiers.shift);
         for (lower, upper, key) in SAKHA_LETTERS {
             let letter = if shift { upper } else { lower };
-            let btn = egui::Button::new(egui::RichText::new(letter).monospace().size(FONT_SIZE + 1.0))
-                .min_size(egui::vec2(26.0, 22.0));
+            let btn = egui::Button::new(
+                egui::RichText::new(letter)
+                    .monospace()
+                    .size(FONT_SIZE + 1.0)
+                    .color(theme::FROST),
+            )
+            .frame(false)
+            .min_size(egui::vec2(24.0, 22.0));
             let hint = format!("Alt+{:?} → {lower}   Alt+Shift+{:?} → {upper}", key, key);
             if ui.add(btn).on_hover_text(hint).clicked() {
                 insert_at_cursor(ui.ctx(), code, letter);
@@ -226,9 +234,9 @@ pub fn tense_legend(ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         for (sample, color, italics, meaning) in [
-            ("-бит", Color32::from_rgb(0, 255, 140), false, "готово"),
-            ("-ыа", Color32::from_rgb(130, 140, 165), true, "обещание"),
-            ("-ҥ", Color32::from_rgb(250, 204, 21), false, "уважительно"),
+            ("-бит", theme::HEARTH, false, "готово"),
+            ("-ыа", theme::FROST, true, "обещание"),
+            ("-ҥ", Color32::from_rgb(0xE6, 0xC0, 0x7B), false, "уважительно"),
         ] {
             let mut text = egui::RichText::new(sample).monospace().color(color);
             if italics {
@@ -238,7 +246,7 @@ pub fn tense_legend(ui: &mut egui::Ui) {
             ui.label(
                 egui::RichText::new(meaning)
                     .small()
-                    .color(Color32::from_rgb(110, 118, 138)),
+                    .color(theme::DIM),
             );
         }
     });
@@ -260,8 +268,8 @@ fn paint_inline_values(ui: &egui::Ui, galley: &egui::Galley, origin: egui::Pos2,
         let y = rect.center().y;
 
         let (color, prefix) = match v.tense {
-            ValueTense::Completed => (Color32::from_rgb(120, 200, 160), "= "),
-            ValueTense::Intent => (Color32::from_rgb(110, 118, 138), "⋯ "),
+            ValueTense::Completed => (Color32::from_rgb(0x8F, 0xA3, 0xC7), "= "),
+            ValueTense::Intent => (theme::DIM, "⋯ "),
         };
         let text_rect = painter.text(
             egui::pos2(x, y),
@@ -289,7 +297,7 @@ fn paint_inline_values(ui: &egui::Ui, galley: &egui::Galley, origin: egui::Pos2,
                     )
                 })
                 .collect();
-            painter.add(egui::Shape::line(pts, Stroke::new(1.5_f32, Color32::from_rgb(56, 189, 248))));
+            painter.add(egui::Shape::line(pts, Stroke::new(1.5_f32, theme::HEARTH.gamma_multiply(0.8))));
             x += SPARK_W + 8.0;
         }
 
@@ -299,7 +307,7 @@ fn paint_inline_values(ui: &egui::Ui, galley: &egui::Galley, origin: egui::Pos2,
                 egui::Align2::LEFT_CENTER,
                 format!("×{}", v.count),
                 font.clone(),
-                Color32::from_rgb(80, 88, 108),
+                theme::DIM,
             );
         }
     }
