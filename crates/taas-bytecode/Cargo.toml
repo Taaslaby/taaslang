@@ -1,0 +1,8 @@
+[package]
+name = "taas-bytecode"
+version.workspace = true
+edition.workspace = true
+description = "Value representation, bytecode chunks, and AST-to-bytecode compiler for TaasLang"
+
+[dependencies]
+taas-frontend.workspace = true

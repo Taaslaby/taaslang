@@ -1,0 +1,7 @@
+[package]
+name = "taas-frontend"
+version.workspace = true
+edition.workspace = true
+description = "Lexer, AST, and parser for TaasLang (.taas)"
+
+[dependencies]

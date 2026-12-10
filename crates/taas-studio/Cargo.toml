@@ -1,0 +1,14 @@
+[package]
+name = "taas-studio"
+version.workspace = true
+edition.workspace = true
+description = "Interactive real-time Desmos/DolDoc visual IDE for TaasLang"
+
+[[bin]]
+name = "taas-studio"
+path = "src/main.rs"
+
+[dependencies]
+taas-bytecode.workspace = true
+taas-vm.workspace = true
+eframe = "0.31"

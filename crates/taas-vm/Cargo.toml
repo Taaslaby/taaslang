@@ -1,0 +1,9 @@
+[package]
+name = "taas-vm"
+version.workspace = true
+edition.workspace = true
+description = "Multithreaded stack VM and standard builtins for TaasLang"
+
+[dependencies]
+taas-frontend.workspace = true
+taas-bytecode.workspace = true

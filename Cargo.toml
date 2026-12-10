@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/taas-frontend",
+    "crates/taas-bytecode",
+    "crates/taas-vm",
+    "crates/taas-cli",
+    "crates/taas-studio",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+description = "Taas (.taas) — Sakha programming language with bytecode compiler and stack VM"
+
+[workspace.dependencies]
+taas-frontend = { path = "crates/taas-frontend" }
+taas-bytecode = { path = "crates/taas-bytecode" }
+taas-vm = { path = "crates/taas-vm" }

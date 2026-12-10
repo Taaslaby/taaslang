@@ -1,0 +1,20 @@
+// Живой график для Taas Studio!
+// Запуск: cargo run -p taas-studio -- examples/live_plot.taas
+
+баар freq = 2.0 // slider 0.5..8.0
+баар amp = 0.8 // slider 0.1..1.5
+баар phase = 0.0 // slider -3.14..3.14
+
+баар n = 160
+баар y1 = []
+баар y2 = []
+
+баар i = 0
+тухары i < n {
+    баар x = -3.14 + (6.28 * i) / (n - 1)
+    (y1, amp * (x * freq + phase)синус)эп
+    (y2, amp * (x * freq + phase)косинус)эп
+    i = i + 1
+}
+
+биэр [y1, y2]
