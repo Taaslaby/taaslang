@@ -6,7 +6,7 @@ use taas_bytecode::{chunk::OpCode, value::Value};
 use taas_vm::Vm;
 
 pub(super) fn finish(vm: &Vm, scene: &mut Scene) {
-    if scene.explicit_level {
+    if scene.explicit_level || scene.scoped() {
         return;
     }
     let Some(tick) = callback(vm) else { return };

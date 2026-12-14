@@ -76,7 +76,10 @@ test('Палитра и генератор совпадают с описани�
   t.after(() => ws.dispose());
   const generator = createTaasGenerator();
   const palette = TOOLBOX.contents.flatMap(category => category.contents.map(c => c.type));
-  assert.equal(api.exports.length, 34);
+  assert.equal(api.exports.length, 36);
+  assert.ok(api.exports.some(c => c.block.id === 'taas_game_blank' && c.name === 'босхо'));
+  assert.ok(api.exports.some(c => c.block.id === 'taas_sprite_frame' && c.name === 'кадр'
+    && c.args[1].type === 'callback' && c.args[1].arity === 1));
   assert.ok(api.exports.some(c => c.block.id === 'taas_game_costume' && c.name === 'ойуу_эп'));
   assert.ok(api.exports.some(c => c.block.id === 'taas_sprite_wear' && c.name === 'ойуу_тал'));
   assert.ok(api.exports.some(c => c.block.id === 'taas_sprite_next_costume' && c.name === 'кэлэр_ойуу'));

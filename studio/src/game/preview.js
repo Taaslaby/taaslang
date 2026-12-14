@@ -34,7 +34,7 @@ export function layout(state) {
   const starts = tops.filter(b => b.type === 'taas_on_start');
   if (starts.length !== 1) return null;
   const start = starts[0];
-  const frame = frameSetup(tops);
+  let neutral = false;
   let hero, look, background;
   let explicitLevel = false, gravitySet = false;
   let world = SCREEN, view = SCREEN, x = 50, y = 150;
@@ -51,6 +51,10 @@ export function layout(state) {
     const position = { x: value('X'), y: value('Y') };
     const size = { width: value('WIDTH'), height: value('HEIGHT') };
     switch (b.type) {
+      case 'taas_game_blank':
+        if (neutral || explicitLevel || hero || look || gravitySet || objects.size || coins.length) return null;
+        neutral = true;
+        break;
       case 'taas_game_scene':
       case 'taas_game_world':
         world = b.type === 'taas_game_scene' ? SCREEN : size;
@@ -112,9 +116,11 @@ export function layout(state) {
     }
   }
 
-  const owned = tops.some(b => ['taas_sprite_start', 'taas_sprite_click', 'taas_sprite_receive']
+  const scoped = neutral || (!explicitLevel && tops.some(b => b.type === 'taas_sprite_frame'));
+  const frame = scoped ? { player: false, classic: false } : frameSetup(tops);
+  const owned = tops.some(b => ['taas_sprite_start', 'taas_sprite_frame', 'taas_sprite_click', 'taas_sprite_receive']
     .includes(b.type) && Number(b.fields?.OWNER) === 0);
-  const hasPlayer = !!(hero || look || gravitySet || owned || wardrobes.has(0) || frame.player);
+  const hasPlayer = !!(hero || look || (!scoped && gravitySet) || owned || wardrobes.has(0) || frame.player);
   if (!explicitLevel && !coins.length && frame.classic) coins = [...DEFAULT_COINS];
   const actors = hasPlayer ? {} : { 0: { hidden: true } };
   const camera = {

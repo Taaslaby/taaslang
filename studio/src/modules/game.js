@@ -120,7 +120,8 @@ export function installGameGenerator(generator, order) {
       const code = 'о.' + cmd.name + '(' + args.join(', ') + ')';
       if (handler) {
         const body = g.statementToCode(block, 'BODY');
-        return 'үлэ ' + name + '() {\n' + body + '}\n' + code + '\n';
+        const params = cmd.args.some(a => a.type === 'callback' && a.arity === 1) ? 'dt' : '';
+        return 'үлэ ' + name + '(' + params + ') {\n' + body + '}\n' + code + '\n';
       }
       return cmd.result === 'void' ? code + '\n' : [code, order.ATOMIC];
     };

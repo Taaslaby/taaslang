@@ -16,6 +16,7 @@ pub enum Kind {
     Integer,
     Boolean,
     Callback,
+    FrameCallback,
     Void,
 }
 
@@ -26,8 +27,16 @@ impl Kind {
             Self::Text => "text",
             Self::Integer => "integer",
             Self::Boolean => "boolean",
-            Self::Callback => "callback",
+            Self::Callback | Self::FrameCallback => "callback",
             Self::Void => "void",
+        }
+    }
+
+    pub fn callback_arity(self) -> Option<usize> {
+        match self {
+            Self::Callback => Some(0),
+            Self::FrameCallback => Some(1),
+            _ => None,
         }
     }
 
@@ -37,7 +46,9 @@ impl Kind {
             Self::Text => matches!(value, Value::Str(_)),
             Self::Integer => matches!(value, Value::Int(_)),
             Self::Boolean => matches!(value, Value::Bool(_)),
-            Self::Callback => matches!(value, Value::Closure(c) if c.func.arity == 0),
+            Self::Callback | Self::FrameCallback => {
+                matches!(value, Value::Closure(c) if self.callback_arity() == Some(c.func.arity as usize))
+            }
             Self::Void => matches!(value, Value::Nil),
         }
     }
@@ -111,7 +122,7 @@ pub const COMMANDS: &[Command] = &[
         sah: "туора %1 туруору %2 хамсат",
         ru: "Сместить на %1 по X и %2 по Y",
         block: Some(("taas_game_move", "motion")),
-        handler: super::move_player,
+        handler: super::move_actor,
     },
     Command {
         name: "ахсаан",
@@ -145,6 +156,17 @@ pub const COMMANDS: &[Command] = &[
         ru: "Выбрать фон из изображений проекта",
         block: Some(("taas_game_background", "motion")),
         handler: super::set_background,
+    },
+    Command {
+        name: "босхо",
+        legacy: "пустая_сцена",
+        hidden: &[],
+        args: &[],
+        result: Kind::Void,
+        sah: "Кураанах сцена",
+        ru: "В начале настройки: пустая сцена. Без автоматического героя и монет. Перемещайте объекты в их событиях",
+        block: Some(("taas_game_blank", "motion")),
+        handler: super::blank_scene,
     },
     Command {
         name: "сцена",
@@ -258,6 +280,17 @@ pub const COMMANDS: &[Command] = &[
         ru: "При запуске игры один раз выполнить команды этого спрайта",
         block: Some(("taas_sprite_start", "events")),
         handler: super::handlers::on_start,
+    },
+    Command {
+        name: "кадр",
+        legacy: "каждый_кадр",
+        hidden: &[],
+        args: &[OWNER, Param { kind: Kind::FrameCallback, ..BODY }],
+        result: Kind::Void,
+        sah: "%1 · хас кадр аайы (dt)",
+        ru: "Каждый кадр этого спрайта. dt — секунды. Во время паузы эта стопка не запускается повторно",
+        block: Some(("taas_sprite_frame", "events")),
+        handler: super::handlers::on_frame,
     },
     Command {
         name: "баттаа",
@@ -542,8 +575,12 @@ pub fn describe() -> String {
             .args
             .iter()
             .map(|arg| {
+                let arity = match arg.kind.callback_arity() {
+                    Some(n) if n != 0 => format!(r#","arity":{n}"#),
+                    _ => String::new(),
+                };
                 format!(
-                    r#"{{"slot":{},"type":{},"default":{}}}"#,
+                    r#"{{"slot":{},"type":{},"default":{}{arity}}}"#,
                     json_str(arg.slot),
                     json_str(arg.kind.name()),
                     json_str(arg.default)

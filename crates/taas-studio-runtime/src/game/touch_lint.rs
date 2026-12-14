@@ -1,4 +1,4 @@
-//! Conservative advice about literal contact targets. Both Studio and
+//! Conservative advice about actor context and literal contacts. Both Studio and
 //! check --game pass their existing AST. No parsing of generated names,
 //! loading of modules, code execution or changes to the runtime result.
 use super::descriptor;
@@ -37,6 +37,8 @@ struct Survey<'a> {
     placed: BTreeSet<i64>,
     dynamic_scene: bool,
     queries: Vec<Query<'a>>,
+    actor_calls: Vec<(&'a str, Owner<'a>, Span, bool)>,
+    places_level: bool,
 }
 
 fn literal(expr: &Expr) -> Option<i64> {
@@ -79,15 +81,68 @@ pub fn warnings(statements: &[Stmt]) -> Vec<Warning> {
         .modules
         .keys()
         .any(|name| scene.uses.contains_key(name) || scene.bindings.get(name) != Some(&1));
-    scene
-        .queries
-        .iter()
-        .filter_map(|q| scene.warning(q))
+    let (neutral, frames) = scene.declarations(statements);
+    let diagnostics = scene.actor_calls.iter().filter_map(|&(module, owner, at, always)| {
+        if scene.bindings.get(module) != Some(&1) {
+            return None;
+        }
+        let missing = match owner {
+            Owner::Hero => always || neutral,
+            Owner::Function(name) if matches!(name, "саҕырат" | "саҥарт" | "обновить")
+                && scene.owner(owner) == Some(0) =>
+                always || neutral || (frames && !scene.places_level),
+            _ => false,
+        };
+        missing.then(|| Warning {
+            at,
+            hint: "actorScope",
+            message: "У команды нет владельца. Перенесите её в событие нужного спрайта, например «Каждый кадр».".into(),
+        })
+    });
+    diagnostics
+        .chain(scene.queries.iter().filter_map(|q| scene.warning(q)))
         .take(16)
         .collect()
 }
 
 impl<'a> Survey<'a> {
+    // Only unconditional declarations with a unique import count. A helper
+    // called from several handlers is never assigned an owner by guessing.
+    fn declarations(&self, statements: &[Stmt]) -> (bool, bool) {
+        let (mut neutral, mut frames) = (false, false);
+        for stmt in statements {
+            let Stmt::Expr(expr) = bare(stmt) else {
+                continue;
+            };
+            let Expr::Call { callee, args } = expr.unlocated() else {
+                continue;
+            };
+            let Expr::GetProp { target, name } = callee.unlocated() else {
+                continue;
+            };
+            let Expr::Var(alias) = target.unlocated() else {
+                continue;
+            };
+            if self.bindings.get(alias.as_str()) != Some(&1) {
+                continue;
+            }
+            let Some(cmd) = self
+                .modules
+                .get(alias.as_str())
+                .and_then(|module| descriptor::bindings(module))
+                .and_then(|mut items| items.find(|(method, _)| *method == name))
+                .map(|(_, cmd)| cmd)
+            else {
+                continue;
+            };
+            if cmd.args.len() == args.len() {
+                neutral |= cmd.name == "босхо";
+                frames |= cmd.name == "кадр";
+            }
+        }
+        (neutral, frames)
+    }
+
     fn owner(&self, owner: Owner<'a>) -> Option<i64> {
         match owner {
             Owner::Hero => Some(0),
@@ -154,7 +209,20 @@ impl<'a> Survey<'a> {
         };
         let module = *self.modules.get(alias.as_str())?;
         let (_, cmd) = descriptor::bindings(module)?.find(|(method, _)| *method == name)?;
-        if args.len() != cmd.args.len() || args.is_empty() {
+        if args.len() != cmd.args.len() {
+            return Some(());
+        }
+        self.places_level |= matches!(cmd.name, "сцена" | "эйгэ");
+        let actor_only = matches!(
+            cmd.name,
+            "көрдөр" | "кистээ" | "кистээ_мс" | "күүт" | "ойуу_тал" | "кэлэр_ойуу"
+        );
+        if actor_only || matches!(cmd.name, "хамсат" | "x" | "y" | "таарыйар") {
+            if let Expr::Located { span, .. } = callee {
+                self.actor_calls.push((alias, owner, *span, actor_only));
+            }
+        }
+        if args.is_empty() {
             return Some(());
         }
         match cmd.args[0].slot {

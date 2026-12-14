@@ -21,6 +21,37 @@ function load(t, state = PRESETS.coins) {
   return ws;
 }
 
+test('Две лисы: своя шапка с dt, два владельца, без зарезервированной цели 0', t => {
+  const ws = load(t, PRESETS.actors);
+  const state = spriteModel(B, ws).plan;
+  assert.deepEqual(state.items.map(o => [o.id, o.asset]), [[1, 'fox'], [2, 'snowfox']]);
+  assert.deepEqual(state.level.coins, []);
+  assert.ok(state.level.actors[0].hidden);
+  const frame = ensureScript(B, ws, 2, 'frame');
+  assert.equal(frame, findScript(ws, 2, 'frame'));
+  assert.equal(ws.getBlocksByType('taas_sprite_frame').length, 2);
+  const body = source(ws);
+  assert.match(body, /үлэ спрайт_1_кадр\(dt\)/);
+  assert.match(body, /о\.кадр\(2, спрайт_2_кадр\)/);
+  assert.ok(body.includes('о.босхо()') && !body.includes('саҕырат'));
+  const restored = load(t, readBundle(B, saveBundle(B, ws)));
+  assert.equal(source(restored), body);
+  assert.equal(findScript(restored, 2, 'frame').id, frame.id);
+});
+
+test('Общий сдвиг не добавляет игрока или монеты в новую сцену', t => {
+  const ws = load(t, PRESETS.actors);
+  const tick = ws.newBlock('taas_on_tick');
+  const move = ws.newBlock('taas_game_move');
+  tick.getInput('BODY').connection.connect(move.previousConnection);
+  for (const explicit of [true, false]) {
+    if (!explicit) ws.getBlocksByType('taas_game_blank')[0].dispose(true);
+    const plan = spriteModel(B, ws).plan;
+    assert.deepEqual(plan.items.map(o => o.id), [1, 2]);
+    assert.deepEqual(plan.level.coins, []);
+  }
+});
+
 test('Скрипты: отдельные функции, открытие без дубликата, общие блоки сохраняются', t => {
   const ws = load(t);
   const old = ws.getAllBlocks(false).map(b => b.id);

@@ -619,14 +619,23 @@ impl Analyzer<'_> {
                     Kind::Integer => {
                         matches!(actual, KnownType::Annotated(Type::Scalar(ScalarType::I64)))
                     }
-                    Kind::Callback => match arg {
-                        Info::TypedFunction(sig) => sig.params.is_empty(),
-                        Info::Function(arity) => arity.min == 0 && arity.max == Some(0),
-                        _ => false,
-                    },
+                    Kind::Callback | Kind::FrameCallback => {
+                        let n = param.kind.callback_arity().unwrap();
+                        match arg {
+                            Info::TypedFunction(sig) => sig.params.len() == n,
+                            Info::Function(arity) => arity.min == n && arity.max == Some(n),
+                            _ => false,
+                        }
+                    }
                     Kind::Void => false,
                 };
                 if !valid {
+                    if param.kind == Kind::FrameCallback {
+                        return Err(self.error(format!(
+                            "{}: у обработчика кадра нужен один параметр dt",
+                            cmd.name
+                        )));
+                    }
                     return Err(self.error(format!(
                         "{}: для {} ожидается тип {}, получено {actual}",
                         cmd.name,
@@ -640,7 +649,7 @@ impl Analyzer<'_> {
                 Kind::Boolean => Info::from_annotation(Type::Scalar(ScalarType::Bool)),
                 Kind::Text => Info::Value(KnownType::Other("строка")),
                 Kind::Void => Info::Value(KnownType::Other("пустое значение")),
-                Kind::Number | Kind::Callback => Info::Unknown,
+                Kind::Number | Kind::Callback | Kind::FrameCallback => Info::Unknown,
             });
         }
         if let Info::TypedFunction(signature) = info {

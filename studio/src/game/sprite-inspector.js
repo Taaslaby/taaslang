@@ -59,6 +59,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
       const labels = {
         taas_on_start: 'spriteStart', taas_on_tick: 'everyFrame', taas_sprite_start: 'spriteStart',
         taas_sprite_click: 'clickEvent', taas_sprite_receive: 'spriteReceive',
+        taas_sprite_frame: 'everyFrame',
       };
       const kind = labels[block.type];
       let label = kind ? t(kind) : block.getFieldValue('NAME') || block.toString(44);
@@ -102,6 +103,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   const actions = [
     { button: element('sprite-start'), event: 'start', label: 'spriteStart' },
     { button: element('sprite-click'), event: 'click', label: 'clickEvent' },
+    { button: element('sprite-frame'), event: 'frame', label: 'everyFrame' },
     { button: element('sprite-receive'), event: 'receive', label: 'spriteReceive' },
   ];
 
@@ -115,7 +117,8 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     owner.title = owner.textContent;
     for (const { button, event, label } of actions) {
       const exists = !!item && !!findScript(workspace, item.id, event);
-      button.textContent = (exists ? '↗ ' : '+ ') + (event === 'receive' ? '✉' : t(label));
+      const short = event === 'receive' ? '✉' : event === 'frame' ? t('shortFrame') : t(label);
+      button.textContent = (exists ? '↗ ' : '+ ') + short;
       button.dataset.existing = String(exists);
       button.title = t(exists ? 'spriteOpen' : 'spriteCreate') + ': ' + owner.textContent + ' · ' + t(label);
       button.setAttribute('aria-label', button.title);

@@ -126,6 +126,26 @@ export async function verifyDecor(browser, url, native = false) {
     await writeFile(join(out, 'Decor.taas'), text);
     await writeFile(join(out, 'Decor.taasbundle'), buffer);
   }
+  // Still the original empty sheet and one hand-connected tree: now give
+  // that tree its own frame, without opening a preset or adding a player.
+  await click('sprite-frame');
+  const mine = 'о.кадр(1, спрайт_1_кадр)';
+  await p.waitForFunction(text => document.querySelector('#code-view').textContent.includes(text), mine);
+  await click('sprite-frame');
+  assert.equal(await p.locator('.tree-scripts [data-tree-block]').count(), 1);
+  assert.ok((await p.locator('#code-view').textContent()).includes('о.хамсат(1, 0)'));
+  await treeOnly();
+  await click('btn-run');
+  await p.waitForFunction(() => {
+    const c = document.querySelector('#stage-canvas'), ctx = c.getContext('2d');
+    for (let x = 245; x < 410; x += 2) {
+      const px = ctx.getImageData(c.width * x / 420, c.height / 2, 1, 1).data;
+      if (px[0] === 149 && px[1] === 214 && px[2] === 111) return true;
+    }
+  });
+  assert.ok(await p.locator('#score-badge').isHidden());
+  await click('btn-stop');
+  await treeOnly();
   await p.close();
 
   p = await fresh();

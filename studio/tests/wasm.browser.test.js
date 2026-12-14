@@ -10,6 +10,7 @@ import { chromium } from 'playwright';
 import { verifyFirstSprite } from './first-sprite-helpers.js';
 import { verifyFiles } from './file-helpers.js';
 import { verifyDecor } from './decor-helpers.js';
+import { verifyActorFrames } from './actor-frame-helpers.js';
 import { verifyKit } from './ui-kit-helpers.js';
 import { verifySignals } from './signal-helpers.js';
 import { verifyCostumes } from './costume-helpers.js';
@@ -616,6 +617,16 @@ test('Studio WASM: декор и фон без неявного героя и п
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyDecor(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: две лисы, независимые кадры, проект и контекст', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyActorFrames(browser, studio.url);
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);
 });

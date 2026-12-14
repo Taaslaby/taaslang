@@ -1,4 +1,4 @@
-//! Cooperative zero-argument callbacks. Only the guest execution stack
+//! Cooperative callbacks with zero or one argument. Only the guest execution stack
 //! moves; globals, modules, host callbacks and output stay on the same VM.
 //! The caller owns the schedule and the meaning of the opaque pause tag.
 use super::{CallFrame, UpvalueObj, UpvalueRef, Value, Vm};
@@ -25,6 +25,7 @@ pub struct Continuation {
 
 pub enum Callback {
     Start(Value),
+    StartWith(Value, Value),
     Resume(Continuation),
 }
 
@@ -80,6 +81,18 @@ impl Vm {
                 });
             }
             Callback::Start(_) => return Err("Событию нужна функция без аргументов.".into()),
+            Callback::StartWith(Value::Closure(closure), arg) if closure.func.arity == 1 => {
+                self.stack.push(Value::Closure(closure.clone()));
+                self.stack.push(arg);
+                self.frames.push(CallFrame {
+                    closure,
+                    ip: 0,
+                    slot_base: 1,
+                });
+            }
+            Callback::StartWith(_, _) => {
+                return Err("Событию нужна функция с одним аргументом.".into())
+            }
             Callback::Resume(saved) => {
                 if !Arc::ptr_eq(&self.callback.owner, &saved.owner) {
                     return Err("Эта стопка принадлежит другому запуску.".into());

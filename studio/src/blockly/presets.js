@@ -106,7 +106,36 @@ function worldPreset() {
   ] } };
 }
 
+// Two ordinary sprites, no player slot or built-in pickups. The first
+// covers pixels per second. The second pauses between discrete steps.
+function actorsPreset() {
+  const sprite = (id, asset, x, y) => ({
+    ...block('taas_game_sprite', point({ x, y })), fields: { INDEX: String(id), ASSET: asset },
+  });
+  const setup = stack({ type: 'taas_game_blank' },
+    sprite(1, 'fox', 62, 108), sprite(2, 'snowfox', 322, 56));
+  const move = (DX, DY) => block('taas_game_move', { DX, DY });
+  const wrap = (coordinate, threshold, reset) => block('taas_if', {
+    COND: { block: { type: 'taas_compare', fields: { OP: '>' },
+      inputs: { A: { block: { type: coordinate } }, B: num(threshold) } } },
+    THEN: { block: reset },
+  });
+  const speed = { block: { type: 'taas_arith', fields: { OP: '*' },
+    inputs: { A: num(80), B: { block: { type: 'taas_dt' } } } } };
+  const horizontal = stack(move(speed, num(0)),
+    wrap('taas_game_x', 342, move(num(-280), num(0))));
+  const vertical = stack(move(num(0), num(16)), block('taas_sprite_wait', { SECONDS: num(0.25) }),
+    wrap('taas_game_y', 220, move(num(0), num(-176))));
+  const frame = (OWNER, body, x) => ({ type: 'taas_sprite_frame', fields: { OWNER },
+    x, y: 272, inputs: { BODY: { block: body } } });
+  return { blocks: { languageVersion: 0, blocks: [
+    { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: setup } } },
+    frame('1', horizontal, 24), frame('2', vertical, 552),
+  ] } };
+}
+
 export const PRESETS = {
+  actors: actorsPreset(),
   story: alaasPreset(),
   world: worldPreset(),
   jump: jumpPreset(),

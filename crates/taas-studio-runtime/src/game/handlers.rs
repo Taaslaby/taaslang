@@ -1,5 +1,9 @@
-//! Bounded, per-game event table. Callbacks are ordinary zero-argument
-//! Taas closures. The simulation owns visibility time, not browser timers.
+//! Per-actor handlers are ordinary Taas closures. Frame handlers receive dt;
+//! other handlers take no arguments. All use the same cooperative scheduler.
+#[cfg(test)]
+#[path = "frame_tests.rs"]
+mod frame_tests;
+
 use super::{number, tasks, Scene};
 use std::sync::{Arc, Mutex};
 use taas_bytecode::value::Value;
@@ -8,10 +12,17 @@ use taas_vm::Vm;
 const SLOTS: usize = 17; // 0 = player; 1..16 = numbered sprites
 const LOCK: &str = "Сцена недоступна";
 
+enum Event {
+    Start,
+    Click,
+    Frame,
+}
+
 #[derive(Default)]
 struct Entry {
     start: Option<Value>,
     click: Option<Value>,
+    frame: Option<Value>,
     hidden: bool,
     blink_us: u32,
 }
@@ -34,7 +45,7 @@ impl Handlers {
             || self
                 .slots
                 .iter()
-                .any(|e| e.click.is_some() || e.blink_us > 0)
+                .any(|e| e.frame.is_some() || e.click.is_some() || e.blink_us > 0)
     }
 
     pub(crate) fn is_visible(&self, id: u8) -> bool {
@@ -46,7 +57,11 @@ impl Handlers {
             .is_some_and(|e| !e.hidden && e.blink_us == 0)
     }
 
-    fn register(&mut self, args: &[Value], click: bool) -> Result<Value, String> {
+    pub(super) fn has_frames(&self) -> bool {
+        self.slots.iter().any(|e| e.frame.is_some())
+    }
+
+    fn register(&mut self, args: &[Value], event: Event) -> Result<Value, String> {
         if self.sealed {
             return Err("Объявите события спрайтов при настройке игры".into());
         }
@@ -54,10 +69,10 @@ impl Handlers {
             return Err("Событие: 0 — герой, 1…16 — номер спрайта".into());
         };
         let entry = &mut self.slots[id as usize];
-        let handler = if click {
-            &mut entry.click
-        } else {
-            &mut entry.start
+        let handler = match event {
+            Event::Start => &mut entry.start,
+            Event::Click => &mut entry.click,
+            Event::Frame => &mut entry.frame,
         };
         if handler.is_some() {
             return Err(format!(
@@ -109,10 +124,13 @@ impl Handlers {
 }
 
 pub(super) fn on_start(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    scene.events.register(args, false)
+    scene.events.register(args, Event::Start)
 }
 pub(super) fn on_click(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    scene.events.register(args, true)
+    scene.events.register(args, Event::Click)
+}
+pub(super) fn on_frame(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    scene.events.register(args, Event::Frame)
 }
 pub(super) fn show(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
     scene.events.visibility(false, 0)
@@ -138,20 +156,30 @@ pub(super) fn invoke(
     id: u8,
     callback: Value,
 ) -> Result<(), String> {
-    tasks::run(vm, scene, id, taas_vm::runtime::Callback::Start(callback))
+    tasks::run(
+        vm,
+        scene,
+        id,
+        false,
+        taas_vm::runtime::Callback::Start(callback),
+    )
 }
 
 pub(crate) fn begin(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) -> Result<(), String> {
     let mut start = Vec::new();
     {
         let mut scene = scene.lock().map_err(|_| LOCK)?;
+        if scene.unowned_setup_move {
+            scene.actor()?;
+        }
         super::setup::finish(vm, &mut scene);
         super::costumes::finish(&mut scene)?;
         scene.events.sealed = true;
         scene.events.tasks.advance(0);
         for id in 0..SLOTS {
             let entry = &scene.events.slots[id];
-            let has_event = entry.start.is_some()
+            let has_event = entry.frame.is_some()
+                || entry.start.is_some()
                 || entry.click.is_some()
                 || scene.events.inbox.has_listener(id as u8);
             if id == 0 && has_event {
@@ -178,7 +206,7 @@ pub(super) fn advance(
     dt: f64,
     click: Option<u8>,
 ) -> Result<(), String> {
-    let action = {
+    let (action, frames) = {
         let mut scene = scene.lock().map_err(|_| LOCK)?;
         let action = click.and_then(|id| {
             let e = scene.events.slots.get(id as usize)?;
@@ -192,11 +220,26 @@ pub(super) fn advance(
         for e in &mut scene.events.slots {
             e.blink_us = e.blink_us.saturating_sub(elapsed);
         }
-        action
+        // Select ready scripts once, before resuming earlier slices. A wait
+        // inside a click or message does not stall this actor's frame script.
+        let mut frames = Vec::new();
+        for (index, entry) in scene.events.slots.iter().enumerate() {
+            if let Some(handler) = &entry.frame {
+                let id = index as u8;
+                if !scene.events.tasks.frame_busy(id) {
+                    frames.push((id, handler.clone()));
+                }
+            }
+        }
+        (action, frames)
     };
     tasks::resume(vm, scene)?;
     if let Some((id, callback)) = action {
         invoke(vm, scene, id, callback)?;
+    }
+    for (id, handler) in frames {
+        let event = taas_vm::runtime::Callback::StartWith(handler, Value::Float(dt));
+        tasks::run(vm, scene, id, true, event)?;
     }
     Ok(())
 }

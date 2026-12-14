@@ -1,6 +1,9 @@
 // Sprite scripts are ordinary top-level hats on the existing workspace.
 // Opening an existing script only navigates; it never replaces blocks.
-const types = { start: 'taas_sprite_start', click: 'taas_sprite_click', receive: 'taas_sprite_receive' };
+const types = {
+  start: 'taas_sprite_start', frame: 'taas_sprite_frame',
+  click: 'taas_sprite_click', receive: 'taas_sprite_receive',
+};
 
 export function findScript(workspace, owner, event, afterId) {
   const hats = workspace.getBlocksByType(types[event], true)
@@ -40,6 +43,10 @@ export function ensureScript(B, workspace, owner, event, afterId, emptyClick = f
     if (send) fields.SIGNAL = send.getFieldValue('SIGNAL');
   } else if (event === 'start') {
     block = { type: 'taas_sprite_show' };
+  } else if (event === 'frame') {
+    // An editable first step. Opening an existing script does not add a move.
+    const number = NUM => ({ shadow: { type: 'taas_number', fields: { NUM } } });
+    block = { type: 'taas_game_move', inputs: { DX: number(1), DY: number(0) } };
   } else if (!emptyClick) {
     block = { type: 'taas_sprite_blink', inputs: {
       MS: { shadow: { type: 'taas_number', fields: { NUM: 360 } } },

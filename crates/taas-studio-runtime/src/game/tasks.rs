@@ -16,6 +16,7 @@ const STEP_BUDGET: u64 = 200_000;
 struct Sleeping {
     until: u64,
     owner: u8,
+    is_frame: bool,
     stack: Continuation,
 }
 
@@ -33,6 +34,14 @@ impl Tasks {
         !self.pending.is_empty()
     }
 
+    // Snapshot before resume. Even if this tick finishes a sleeping frame,
+    // a new invocation must wait for the next input tick.
+    pub(super) fn frame_busy(&self, id: u8) -> bool {
+        self.pending
+            .iter()
+            .any(|entry| entry.is_frame && entry.owner == id)
+    }
+
     pub(super) fn advance(&mut self, elapsed_us: u32) {
         self.clock_us = self.clock_us.saturating_add(elapsed_us.into());
         self.budget = STEP_BUDGET;
@@ -45,7 +54,7 @@ impl Tasks {
 
 pub(super) fn wait(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     if scene.events.active.is_none() {
-        return Err("Пауза работает в событиях спрайта: старт, клик или сообщение. Не ставьте её в настройку игры или каждый кадр.".into());
+        return Err("Пауза работает в событиях спрайта: старт, клик или сообщение, а также кадр спрайта. Не ставьте её в настройку или общий кадр.".into());
     }
     let seconds = number(&args[0])?;
     if !(0.001..=60.0).contains(&seconds) {
@@ -59,6 +68,7 @@ pub(super) fn run(
     vm: &mut Vm,
     scene: &Arc<Mutex<Scene>>,
     owner: u8,
+    is_frame: bool,
     callback: Callback,
 ) -> Result<(), String> {
     let mut budget = {
@@ -85,6 +95,7 @@ pub(super) fn run(
             Sleeping {
                 until,
                 owner,
+                is_frame,
                 stack,
             },
         );
@@ -96,6 +107,12 @@ pub(super) fn resume(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) -> Result<(), Strin
     loop {
         let next = scene.lock().map_err(|_| LOCK)?.events.tasks.due();
         let Some(next) = next else { return Ok(()) };
-        run(vm, scene, next.owner, Callback::Resume(next.stack))?;
+        run(
+            vm,
+            scene,
+            next.owner,
+            next.is_frame,
+            Callback::Resume(next.stack),
+        )?;
     }
 }

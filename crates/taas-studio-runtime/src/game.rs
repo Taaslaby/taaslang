@@ -40,6 +40,8 @@ pub(crate) struct Scene {
     pub(crate) world: World,
     // Explicit levels own their pickup list even if that list is empty.
     explicit_level: bool,
+    neutral: bool,
+    unowned_setup_move: bool,
     keys: u8,
     pub(crate) text: String,
     pub(crate) background: Option<String>,
@@ -55,6 +57,8 @@ impl Scene {
         Self {
             world: World::empty(50.0, 150.0).unwrap(),
             explicit_level: false,
+            neutral: false,
+            unowned_setup_move: false,
             keys: 0,
             text: String::new(),
             background: None,
@@ -64,6 +68,41 @@ impl Scene {
             events: handlers::Handlers::default(),
             sounds: Vec::new(),
         }
+    }
+
+    // Keep the legacy player shorthand only for old programs and levels
+    // whose scene/world constructor explicitly places that player.
+    fn scoped(&self) -> bool {
+        self.neutral || (!self.explicit_level && self.events.has_frames())
+    }
+
+    fn actor(&self) -> Result<u8, String> {
+        match self.events.active {
+            Some(id) => Ok(id),
+            None if !self.scoped() => Ok(0),
+            None => Err("У команды нет владельца. Перенесите её в событие нужного спрайта, например «Каждый кадр».".into()),
+        }
+    }
+
+    fn position(&self) -> Result<(f64, f64), String> {
+        match self.actor()? {
+            0 => Ok((self.world.x, self.world.y)),
+            id => self
+                .sprites
+                .iter()
+                .find(|s| s.id == id)
+                .map(|s| (s.x, s.y))
+                .ok_or_else(|| "Спрайт не найден".into()),
+        }
+    }
+
+    fn require_player(&self) -> Result<(), String> {
+        if (self.neutral || self.events.has_frames())
+            && (self.events.active.is_some_and(|id| id != 0) || !self.events.hero)
+        {
+            return Err("Эта команда доступна только для явно добавленного героя №0.".into());
+        }
+        Ok(())
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -99,14 +138,19 @@ fn key_pressed(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     Ok(Value::Bool(scene.keys & (1 << index) != 0))
 }
 
-fn move_player(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+fn move_actor(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     let (dx, dy) = (number(&args[0])?, number(&args[1])?);
-    match scene.events.active {
-        None | Some(0) => {
+    match scene.actor()? {
+        0 => {
+            // Callback declarations can follow setup commands in text/Blockly.
+            // Recheck the final mode before exposing the first frame.
+            if !scene.events.sealed && scene.events.active.is_none() {
+                scene.unowned_setup_move = true;
+            }
             scene.events.hero = true;
             scene.world.move_by(dx, dy);
         }
-        Some(id) => {
+        id => {
             let item = scene
                 .sprites
                 .iter_mut()
@@ -188,6 +232,21 @@ fn place_sprite(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     Ok(Value::Nil)
 }
 
+fn blank_scene(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    if scene.events.sealed
+        || scene.neutral
+        || scene.explicit_level
+        || scene.events.hero
+        || !scene.sprites.is_empty()
+        || !scene.world.coins.is_empty()
+    {
+        return Err("Поставьте «Пустую сцену» один раз в начале настройки, до объектов.".into());
+    }
+    // A declaration, not a second start event. Never clear user objects.
+    scene.neutral = true;
+    Ok(Value::Nil)
+}
+
 fn new_scene(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     scene.world = World::empty(number(&args[0])?, number(&args[1])?)?;
     scene.events.hero = true;
@@ -253,7 +312,7 @@ fn touching(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     let Value::Int(target @ 0..=16) = args[0] else {
         return Err("таарыйар: 0 — герой, 1…16 — номер спрайта".into());
     };
-    let me = scene.events.active.unwrap_or(0);
+    let me = scene.actor()?;
     let other = target as u8;
     if me == other {
         return Ok(Value::Bool(false));
@@ -268,32 +327,15 @@ fn touching(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
 }
 
 fn pos_x(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
-    let x = match scene.events.active {
-        None | Some(0) => scene.world.x,
-        Some(id) => scene
-            .sprites
-            .iter()
-            .find(|s| s.id == id)
-            .ok_or("Спрайт не найден")?
-            .x,
-    };
-    Ok(Value::Float(x))
+    Ok(Value::Float(scene.position()?.0))
 }
 
 fn pos_y(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
-    let y = match scene.events.active {
-        None | Some(0) => scene.world.y,
-        Some(id) => scene
-            .sprites
-            .iter()
-            .find(|s| s.id == id)
-            .ok_or("Спрайт не найден")?
-            .y,
-    };
-    Ok(Value::Float(y))
+    Ok(Value::Float(scene.position()?.1))
 }
 
 fn is_grounded(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    scene.require_player()?;
     Ok(Value::Bool(scene.world.grounded()))
 }
 
@@ -308,9 +350,7 @@ fn play_sound(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
         "охтуу" | "удар" | "hit" => "охтуу",
         "баттаа" | "клик" | "click" => "баттаа",
         _ => {
-            return Err(
-                "Доступные звуки: монета, ыстан, кыайыы, охтуу, баттаа".into(),
-            );
+            return Err("Доступные звуки: монета, ыстан, кыайыы, охтуу, баттаа".into());
         }
     };
     if scene.sounds.len() < MAX_SOUNDS_PER_FRAME {
@@ -320,26 +360,31 @@ fn play_sound(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
 }
 
 fn gravity(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    scene.require_player()?;
     scene.world.set_gravity(number(&args[0])?)?;
     scene.events.hero = true;
     Ok(Value::Nil)
 }
 
 fn jump(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    scene.require_player()?;
     scene.world.jump(number(&args[0])?)?;
     scene.events.hero = true;
     Ok(Value::Nil)
 }
 
 fn target_dx(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    scene.require_player()?;
     Ok(Value::Float(scene.world.nearest_coin_delta().0))
 }
 
 fn target_dy(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    scene.require_player()?;
     Ok(Value::Float(scene.world.nearest_coin_delta().1))
 }
 
 fn velocity_y(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    scene.require_player()?;
     Ok(Value::Float(scene.world.vy))
 }
 
@@ -359,6 +404,11 @@ pub(crate) fn install(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) {
                 }
                 for (param, actual) in cmd.args.iter().zip(args) {
                     if !param.kind.accepts(actual) {
+                        if param.kind == descriptor::Kind::FrameCallback {
+                            return Err(format!(
+                                "{name}: у обработчика кадра нужен один параметр dt"
+                            ));
+                        }
                         return Err(format!(
                             "{name}: для {} ожидается тип {}",
                             param.slot,
@@ -454,7 +504,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     handlers::begin(&mut vm, &scene).map_err(|error| diagnostic(&vm, error))?;
     let callback = callback(&vm);
     if !has_loop(&scene, &callback) {
-        return Err("Объявите функцию саҕырат(dt)".into());
+        return Err(
+            "Добавьте событие спрайта о.кадр(номер, функция) или общую функцию саҕырат(dt)".into(),
+        );
     }
     let mut stdout = io::stdout().lock();
     scene
