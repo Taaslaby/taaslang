@@ -1,0 +1,12 @@
+[package]
+name = "taas-xor-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+taas-bytecode = { path = "../../../crates/taas-bytecode" }
+taas-studio-runtime = { path = "../../../crates/taas-studio-runtime" }
+taas-vm = { path = "../../../crates/taas-vm" }
