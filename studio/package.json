@@ -7,9 +7,9 @@
   "scripts": {
     "tokens:build": "node scripts/tokens.js --build",
     "tokens:check": "node scripts/tokens.js --check",
-    "test": "npm run tokens:check && node --test tests/blocks.test.js tests/viewport.test.js tests/project.test.js tests/tokens.test.js tests/icons.test.js tests/diagnostics.test.js tests/code-markup.test.js tests/editor.test.js tests/session.test.js tests/story.test.js tests/assets.test.js tests/sprites.test.js tests/sprite-events.test.js tests/platformer.test.js",
+    "test": "npm run tokens:check && node --test tests/blocks.test.js tests/viewport.test.js tests/project.test.js tests/tokens.test.js tests/icons.test.js tests/diagnostics.test.js tests/code-markup.test.js tests/editor.test.js tests/session.test.js tests/story.test.js tests/assets.test.js tests/sprites.test.js tests/sprite-events.test.js tests/platformer.test.js tests/functions.test.js",
     "test:browser": "node --test tests/browser.test.js",
-    "test:wasm": "node --test --test-concurrency=1 tests/wasm.browser.test.js tests/palette.browser.test.js tests/registry.browser.test.js",
+    "test:wasm": "node --test --test-concurrency=1 tests/wasm.browser.test.js tests/palette.browser.test.js tests/registry.browser.test.js tests/functions.browser.test.js",
     "build:wasm": "node scripts/build-wasm.js",
     "serve:wasm": "node scripts/serve-wasm.js"
   },

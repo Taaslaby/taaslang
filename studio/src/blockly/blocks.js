@@ -1,3 +1,4 @@
+import { registerFunctionCalls } from './function-calls.js';
 import { STORY_BLOCKS, storyBlocks } from '../story/blocks.js';
 import { gameBlocks, gameToolbox } from '../modules/game.js';
 import { extractBlockStem, sakhaAblativeSuffix } from '../lang/morphology.js';
@@ -81,6 +82,7 @@ export function syncSakhaMorphology(workspace, blocks = workspace?.getAllBlocks(
 }
 
 export function registerTaasBlocks() {
+  registerFunctionCalls(B, COLORS.functions);
   B.defineBlocksWithJsonArray([
     // ── Түбэлтэ (События) ───────────────────────────────────────────────
     {
@@ -398,32 +400,6 @@ export function registerTaasBlocks() {
       colour: COLORS.functions,
       tooltip: 'Үлэттэн түмүгү төннөр (биэр)',
     },
-    {
-      type: 'taas_func_call',
-      message0: '%1(%2)',
-      args0: [
-        { type: 'field_input', name: 'NAME', text: 'эҕэрдэ' },
-        { type: 'input_value', name: 'ARG' },
-      ],
-      inputsInline: true,
-      output: null,
-      colour: COLORS.functions,
-      tooltip: 'Үлэни ыҥыр уонна түмүгүн ыл',
-    },
-    {
-      type: 'taas_func_call_stmt',
-      message0: '%1(%2) оҥор',
-      args0: [
-        { type: 'field_input', name: 'NAME', text: 'эҕэрдэ' },
-        { type: 'input_value', name: 'ARG' },
-      ],
-      inputsInline: true,
-      previousStatement: null,
-      nextStatement: null,
-      colour: COLORS.functions,
-      tooltip: 'Үлэни толор',
-    },
-
     // ── Суруйуу (Вывод, SOV) ────────────────────────────────────────────
     {
       type: 'taas_print',

@@ -15,15 +15,16 @@ export function createChecker({ request, publish, dragging, clock = globalThis, 
     publish([], false);
   }
 
-  function update({ code, ranges, ignored }) {
+  function update({ code, ranges, ignored, callIssues = [] }) {
     reset();
     const version = revision;
     let retried = false;
-    const warnings = ignored.length
+    const unused = ignored.length
       ? [{ severity: 'warning', blockId: ignored[0], hint: 'ignoredExpression', count: ignored.length }]
       : [];
+    const warnings = [...callIssues, ...unused];
     if (!code && !warnings.length) return;
-    publish([], true);
+    publish(warnings, true);
 
     async function check() {
       if (version !== revision) return;

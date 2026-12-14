@@ -22,6 +22,7 @@ export function mountDiagnostics({ B, workspace, runtime, t }) {
     const location = item.line ? ' ' + item.line + (item.column ? ':' + item.column : '') : '';
     const count = item.count > 1 ? ' (' + item.count + ')' : '';
     let message = item.hint ? t(item.hint) : item.message;
+    if (item.values) message = message.replace(/\{(\w+)\}/g, (_, key) => item.values[key]);
     // Keep the original compiler detail in the title. Give a first-time
     // learner an action instead of the parser's internal token name.
     if (/^(переменнай|функция|параметр) аата наада/.test(item.message || '')) {
