@@ -1,19 +1,27 @@
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Visibility {
-    Visible,   // көрдөрөр
-    Protected, // харыс
-    Taboo,     // ааттаммат
-}
+use crate::lexer::token::Span;
+use crate::types::{Type, TypedParam};
 
 #[derive(Debug, Clone)]
 pub enum Expr {
+    Type(Type),
+    Located {
+        span: Span,
+        expr: Box<Expr>,
+    },
+    If {
+        cond: Box<Expr>,
+        then_value: Box<Expr>,
+        else_value: Box<Expr>,
+    },
     Int(i64),
     Float(f64),
     Bool(bool),
     Nil,
     Str(String),
+    FormatString(Vec<FormatPart>),
     Var(String),
     Array(Vec<Expr>),
+    Dict(Vec<(Expr, Expr)>),
     Index {
         target: Box<Expr>,
         index: Box<Expr>,
@@ -43,9 +51,44 @@ pub enum Expr {
     /// Спросить ленивое значение: x дуо
     Force(Box<Expr>),
     Range {
+        inclusive: bool,
         start: Box<Expr>,
         end: Box<Expr>,
     },
+    /// Анонимная функция: `үлэ(x) { ... }` или `үлэ { ... }`
+    Fn {
+        params: Vec<String>,
+        body: Vec<Stmt>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub enum FormatPart {
+    Literal(String),
+    Expression(Box<Expr>),
+}
+
+impl Expr {
+    pub fn at(self, span: Span) -> Self {
+        Self::Located {
+            span,
+            expr: Box::new(self),
+        }
+    }
+
+    pub fn unlocated(&self) -> &Self {
+        match self {
+            Self::Located { expr, .. } => expr.unlocated(),
+            _ => self,
+        }
+    }
+
+    pub fn into_unlocated(self) -> Self {
+        match self {
+            Self::Located { expr, .. } => expr.into_unlocated(),
+            _ => self,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +102,7 @@ pub enum BinaryOp {
     Add,
     Sub,
     Mul,
+    MatMul,
     Div,
     Mod,
     Eq,
@@ -82,8 +126,45 @@ pub struct MatchArm {
 
 #[derive(Debug, Clone)]
 pub enum Stmt {
-    Let {
+    TypedLet {
+        mutable: bool,
         name: String,
+        ty: Type,
+        value: Expr,
+    },
+    TypedFn {
+        name: String,
+        params: Vec<TypedParam>,
+        result: Option<Type>,
+        body: Vec<Stmt>,
+    },
+    Located {
+        span: Span,
+        stmt: Box<Stmt>,
+    },
+    Position(Span),
+    For {
+        name: String,
+        value_name: Option<String>,
+        iterable: Expr,
+        body: Vec<Stmt>,
+    },
+    Break,
+    Continue,
+    Block(Vec<Stmt>),
+    Let {
+        mutable: bool,
+        name: String,
+        value: Expr,
+    },
+    /// Подключить модуль/библиотеку: `киллэр "аат"` или `киллэр "путь" псевдоним`
+    Import {
+        path: String,
+        alias: Option<String>,
+    },
+    CompoundAssign {
+        target: Expr,
+        op: BinaryOp,
         value: Expr,
     },
     Assign {
@@ -115,13 +196,11 @@ pub enum Stmt {
     },
     FnDecl {
         name: String,
-        visibility: Visibility,
+
         params: Vec<String>,
         body: Vec<Stmt>,
     },
     Return(Option<Expr>),
-    /// Обряд погребения: көмүллүбэтэх суох буоллун
-    Bury,
     Spawn {
         callee: Expr,
         args: Vec<Expr>,
@@ -135,4 +214,13 @@ pub enum Stmt {
         arms: Vec<MatchArm>,
         default: Option<Vec<Stmt>>,
     },
+}
+
+impl Stmt {
+    pub fn at(self, span: Span) -> Self {
+        Self::Located {
+            span,
+            stmt: Box::new(self),
+        }
+    }
 }

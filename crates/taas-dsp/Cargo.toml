@@ -1,7 +1,0 @@
-[package]
-name = "taas-dsp"
-version.workspace = true
-edition.workspace = true
-description = "DSP core for TaasLang: oscillators, biquad filters, envelopes, delay, FFT"
-
-[dependencies]

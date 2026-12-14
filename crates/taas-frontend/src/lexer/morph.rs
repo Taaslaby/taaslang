@@ -13,7 +13,6 @@ pub enum Tense {
 pub struct MorphWord {
     pub root: String,
     pub tense: Tense,
-    pub honorific: bool, // суффикс -ҥ
 }
 
 /// Нормализация диалекта (слой произношения):
@@ -26,8 +25,18 @@ pub fn normalize_dialect(word: &str) -> String {
     }
 }
 
+fn suffix_tense(s: &str) -> Option<Tense> {
+    match s {
+        "быт" | "бит" | "бут" | "бүт" | "бытта" | "биттэ" | "бутта" | "бүттэ" | "пыт" | "пит"
+        | "пут" | "пүт" | "пытта" | "питтэ" | "путта" | "пүттэ" | "мыт" | "мит" | "мут" | "мүт"
+        | "мытта" | "миттэ" | "мутта" | "мүттэ" => Some(Tense::Completed),
+        "ыа" | "иэ" | "уо" | "үө" => Some(Tense::Intent),
+        _ => None,
+    }
+}
+
 /// Разбирает слово с дефисными суффиксами:
-/// например: `сигм-бит`, `сэрэй-бит-ҥ`, `ахсаан-ыа`, `сэрэй-бытта`.
+/// например: `сигм-бит`, `көр-бүт`, `ахсаан-ыа`, `сэрэй-биттэ`.
 pub fn parse_morph_word(raw: &str) -> MorphWord {
     let norm = normalize_dialect(raw);
     let parts: Vec<&str> = norm.split('-').collect();
@@ -35,35 +44,63 @@ pub fn parse_morph_word(raw: &str) -> MorphWord {
         return MorphWord {
             root: norm,
             tense: Tense::Bare,
-            honorific: false,
         };
     }
 
     let root = parts[0].to_string();
     let mut tense = Tense::Bare;
-    let mut honorific = false;
 
     for &suf in &parts[1..] {
-        match suf {
-            "быт" | "бит" | "бытта" | "биттэ" => tense = Tense::Completed,
-            "ыа" | "иэ" | "уо" | "үө" => tense = Tense::Intent,
-            "ҥ" => honorific = true,
-            _ => {}
+        if let Some(t) = suffix_tense(suf) {
+            tense = t;
         }
     }
 
-    MorphWord {
-        root,
-        tense,
-        honorific,
-    }
+    MorphWord { root, tense }
 }
 
-/// Известный дефисный суффикс времени/обращения. Только такие суффиксы
+/// Известный дефисный суффикс времени. Только такие суффиксы
 /// приклеиваются к слову; `a-b` остаётся вычитанием.
 pub fn is_suffix(s: &str) -> bool {
-    matches!(
-        s,
-        "быт" | "бит" | "бытта" | "биттэ" | "ыа" | "иэ" | "уо" | "үө" | "ҥ"
-    )
+    suffix_tense(s).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_tense_suffixes_are_recognized() {
+        assert!(!is_suffix("ҥ"));
+        assert!(is_suffix("бит"));
+        assert!(is_suffix("бүт"));
+        assert!(is_suffix("бут"));
+        assert!(is_suffix("пыт"));
+        assert!(is_suffix("пүт"));
+        assert!(is_suffix("мыт"));
+        assert!(is_suffix("мүт"));
+        assert!(is_suffix("ыа"));
+        assert!(is_suffix("үө"));
+        assert_eq!(
+            parse_morph_word("көр-бүт"),
+            MorphWord {
+                root: "көр".into(),
+                tense: Tense::Completed
+            }
+        );
+        assert_eq!(
+            parse_morph_word("сап-пыт"),
+            MorphWord {
+                root: "сап".into(),
+                tense: Tense::Completed
+            }
+        );
+        assert_eq!(
+            parse_morph_word("күн-мүт"),
+            MorphWord {
+                root: "күн".into(),
+                tense: Tense::Completed
+            }
+        );
+    }
 }

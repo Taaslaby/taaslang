@@ -3,10 +3,9 @@ resolver = "2"
 members = [
     "crates/taas-frontend",
     "crates/taas-bytecode",
-    "crates/taas-dsp",
     "crates/taas-vm",
     "crates/taas-cli",
-    "crates/taas-studio",
+    "crates/taas-studio-runtime",
 ]
 
 [workspace.package]
@@ -18,4 +17,3 @@ description = "Taas (.taas) — Sakha programming language with bytecode compile
 taas-frontend = { path = "crates/taas-frontend" }
 taas-bytecode = { path = "crates/taas-bytecode" }
 taas-vm = { path = "crates/taas-vm" }
-taas-dsp = { path = "crates/taas-dsp" }

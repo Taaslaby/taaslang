@@ -7,25 +7,36 @@ pub struct Span {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum FormatTokenPart {
+    Literal(String),
+    Expression(Vec<Token>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {
     // Литералы
     Int(i64),
     Float(f64),
     Str(String),
+    FormatStr(Vec<FormatTokenPart>),
     Ident(String),
-    /// Слово с морфологическими суффиксами (например: сигм-бит, ахсаан-ыа, киир-ҥ)
+    /// Слово с морфологическими суффиксами (например: сигм-бит, ахсаан-ыа)
     Word {
         root: String,
         tense: Tense,
-        honorific: bool,
     },
 
     // Ключевые слова (саха)
-    Uur,        // уур / баар (let)
+    Immutable,  // тыытыллабат (неизменяемое имя)
+    Uur,        // уур / баар / аргумент (let)
     Oskotun,    // өскөтүн / өскө (if)
-    Arai,       // арай (допустим / if SOV)
-    Buollagyna, // буоллаҕына (если / then)
-    Atynnyk,    // атыннык / атын (else)
+    Arai,         // арай (допустим / if SOV)
+    Buollagyna,   // буоллаҕына (если / then)
+    Buolbatagyna, // буолбатаҕына (если не / unless)
+    Atynnyk,      // атыннык / атын (else)
+    For,        // хас
+    Break,      // тохтоо
+    Continue,   // салҕаа
     Tuhary,     // тухары (while)
     Ulete,      // үлэтэ / үлэ (fn)
     Kylaas,     // кылаас / тыл (class)
@@ -38,32 +49,40 @@ pub enum TokenKind {
     Billibet,   // биллибэт (неизвестно)
     Duo,        // дуо (спросить/вычислить -ыа)
     Kordoror,   // көрдөрөр (видимое)
-    Harys,      // харыс (оберегаемое)
-    Aattammat,  // ааттаммат (приватное / табу)
-    Komullubeteh, // көмүллүбэтэх (непогребённое)
-    Buollun,    // буоллун (да будет)
     Uonna,      // уонна (and)
     Ebeter,     // эбэтэр (or)
     Buolbatah,  // буолбатах (not)
     Ten,        // тэн (от — для диапазона)
-    FromCase,   // -тан / -тэн / -тэҥ (исходный падеж «чем ...» для SOV-сравнения)
+    FromCase,   // -тан / -тэн / -тон / -төн и др. (исходный падеж «чем ...» для SOV-сравнения)
     Dyly,       // дылы / диэри (до — для диапазона)
     Ihiger,     // иһигэр (внутри / in)
     Tal,        // тал (выбери: сопоставление с образцом)
+    Killer,     // киллэр (подключить модуль / библиотеку)
 
     // Операторы
     Plus,
     Minus,
     Star,
+    At,
     Slash,
     Percent,
+    PlusEq,
+    MinusEq,
+    StarEq,
+    AtEq,
+    SlashEq,
+    PercentEq,
+    DotDot,
+    DotDotEq,
     Eq,
     EqEq,
+    Bang,
     BangEq,
     Lt,
     LtEq,
     Gt,
     GtEq,
+    Arrow,
     FatArrow, // => (в ветках тал)
 
     // Разделители

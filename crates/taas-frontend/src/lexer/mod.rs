@@ -3,7 +3,7 @@ pub mod morph;
 pub mod token;
 
 use morph::{is_suffix, normalize_dialect, parse_morph_word, Tense};
-use token::{Span, Token, TokenKind};
+use token::{FormatTokenPart, Span, Token, TokenKind};
 
 pub struct Lexer<'a> {
     chars: Vec<char>,
@@ -13,6 +13,8 @@ pub struct Lexer<'a> {
     _src: &'a str,
     /// Начало последнего токена (индекс символа) — для подсветки
     tok_start: usize,
+    property_name: bool,
+    format_depth: usize,
     /// Диапазоны комментариев (индексы символов) — для подсветки
     comments: Vec<(usize, usize)>,
 }
@@ -26,6 +28,8 @@ impl<'a> Lexer<'a> {
             col: 1,
             _src: src,
             tok_start: 0,
+            property_name: false,
+            format_depth: 0,
             comments: Vec::new(),
         }
     }
@@ -106,13 +110,24 @@ impl<'a> Lexer<'a> {
             };
 
             let kind = match ch {
-                '+' => TokenKind::Plus,
+                '+' => {
+                    if self.peek() == Some('=') {
+                        self.advance();
+                        TokenKind::PlusEq
+                    } else {
+                        TokenKind::Plus
+                    }
+                }
                 '-' => {
-                    // Проверяем падежный суффикс после числа/выражения: -тэн, -тан, -тэҥ
-                    let rest: String = self.chars[self.pos..].iter().take(4).collect();
-                    if rest.starts_with("тэн") || rest.starts_with("тан") || rest.starts_with("тэҥ")
-                    {
-                        for _ in 0..3 {
+                    if self.peek() == Some('>') {
+                        self.advance();
+                        TokenKind::Arrow
+                    } else if self.peek() == Some('=') {
+                        self.advance();
+                        TokenKind::MinusEq
+                    } else if let Some(len) = self.match_from_case() {
+                        // Падежный суффикс исходного падежа (таһаарыы түһүк): -тан/-тэн/-тон/-төн и др.
+                        for _ in 0..len {
                             self.advance();
                         }
                         TokenKind::FromCase
@@ -120,9 +135,38 @@ impl<'a> Lexer<'a> {
                         TokenKind::Minus
                     }
                 }
-                '*' => TokenKind::Star,
-                '/' => TokenKind::Slash,
-                '%' => TokenKind::Percent,
+                '*' => {
+                    if self.peek() == Some('=') {
+                        self.advance();
+                        TokenKind::StarEq
+                    } else {
+                        TokenKind::Star
+                    }
+                }
+                '/' => {
+                    if self.peek() == Some('=') {
+                        self.advance();
+                        TokenKind::SlashEq
+                    } else {
+                        TokenKind::Slash
+                    }
+                }
+                '%' => {
+                    if self.peek() == Some('=') {
+                        self.advance();
+                        TokenKind::PercentEq
+                    } else {
+                        TokenKind::Percent
+                    }
+                }
+                '@' => {
+                    if self.peek() == Some('=') {
+                        self.advance();
+                        TokenKind::AtEq
+                    } else {
+                        TokenKind::At
+                    }
+                }
                 '(' => TokenKind::LParen,
                 ')' => TokenKind::RParen,
                 '{' => TokenKind::LBrace,
@@ -132,7 +176,19 @@ impl<'a> Lexer<'a> {
                 ',' => TokenKind::Comma,
                 ';' => TokenKind::Semicolon,
                 ':' => TokenKind::Colon,
-                '.' => TokenKind::Dot,
+                '.' => {
+                    if self.peek() == Some('.') {
+                        self.advance();
+                        if self.peek() == Some('=') {
+                            self.advance();
+                            TokenKind::DotDotEq
+                        } else {
+                            TokenKind::DotDot
+                        }
+                    } else {
+                        TokenKind::Dot
+                    }
+                }
                 '=' => {
                     if self.peek() == Some('=') {
                         self.advance();
@@ -149,10 +205,23 @@ impl<'a> Lexer<'a> {
                         self.advance();
                         TokenKind::BangEq
                     } else {
+                        TokenKind::Bang
+                    }
+                }
+                '&' | '|' => {
+                    if self.peek() != Some(ch) {
                         return Err(format!(
-                            "Сыыһа ({}:{}): '!' кэнниттэн '=' наада (эбэтэр 'буолбатах' туттуҥ)",
-                            span.line, span.col
+                            "Сыыһа ({}:{}): используйте '{}'",
+                            span.line,
+                            span.col,
+                            if ch == '&' { "&&" } else { "||" }
                         ));
+                    }
+                    self.advance();
+                    if ch == '&' {
+                        TokenKind::Uonna
+                    } else {
+                        TokenKind::Ebeter
                     }
                 }
                 '<' => {
@@ -171,6 +240,13 @@ impl<'a> Lexer<'a> {
                         TokenKind::Gt
                     }
                 }
+                'f' | 'т' if self.peek() == Some('"') && !self.property_name => {
+                    self.advance(); // Opening quote after the prefix.
+                    let start = self.tok_start;
+                    let result = self.read_format_string(span);
+                    self.tok_start = start;
+                    result?
+                }
                 '"' => self.read_string(span)?,
                 c if c.is_ascii_digit() => self.read_number(c, span)?,
                 c if is_ident_start(c) => self.read_ident(c),
@@ -182,6 +258,7 @@ impl<'a> Lexer<'a> {
                 }
             };
 
+            self.property_name = matches!(kind, TokenKind::Dot);
             Ok(Token { kind, span, spaced })
         }
     }
@@ -193,6 +270,7 @@ impl<'a> Lexer<'a> {
                 '"' => return Ok(TokenKind::Str(s)),
                 '\\' => match self.advance() {
                     Some('n') => s.push('\n'),
+                    Some('r') => s.push('\r'),
                     Some('t') => s.push('\t'),
                     Some('"') => s.push('"'),
                     Some('\\') => s.push('\\'),
@@ -211,6 +289,127 @@ impl<'a> Lexer<'a> {
             "Сыыһа ({}:{}): сабыллыбатах строка",
             span.line, span.col
         ))
+    }
+
+    fn format_error(span: Span, message: &str) -> String {
+        format!("Сыыһа ({}:{}): {}", span.line, span.col, message)
+    }
+
+    fn read_format_string(&mut self, span: Span) -> Result<TokenKind, String> {
+        if self.format_depth >= 64 {
+            return Err(Self::format_error(
+                span,
+                "слишком глубокая вложенность форматированных строк",
+            ));
+        }
+        self.format_depth += 1;
+        let comments = self.comments.len();
+        let result = self.read_format_parts(span);
+        self.format_depth -= 1;
+        // Highlight the complete formatted token as a string, without overlapping comments.
+        self.comments.truncate(comments);
+        result.map(TokenKind::FormatStr)
+    }
+
+    fn read_format_parts(&mut self, span: Span) -> Result<Vec<FormatTokenPart>, String> {
+        let mut parts = Vec::new();
+        let mut literal = String::new();
+        loop {
+            let at = Span {
+                line: self.line,
+                col: self.col,
+            };
+            let Some(ch) = self.advance() else {
+                return Err(Self::format_error(
+                    span,
+                    "не закрыта форматированная строка",
+                ));
+            };
+            match ch {
+                '"' => {
+                    if !literal.is_empty() {
+                        parts.push(FormatTokenPart::Literal(literal));
+                    }
+                    return Ok(parts);
+                }
+                '\\' => {
+                    let escaped = self.advance().ok_or_else(|| {
+                        Self::format_error(span, "не закрыта форматированная строка")
+                    })?;
+                    literal.push(match escaped {
+                        'n' => '\n',
+                        'r' => '\r',
+                        't' => '\t',
+                        other => other,
+                    });
+                }
+                '{' if self.peek() == Some('{') => {
+                    self.advance();
+                    literal.push('{');
+                }
+                '}' if self.peek() == Some('}') => {
+                    self.advance();
+                    literal.push('}');
+                }
+                '{' => {
+                    if !literal.is_empty() {
+                        parts.push(FormatTokenPart::Literal(std::mem::take(&mut literal)));
+                    }
+                    parts.push(FormatTokenPart::Expression(
+                        self.read_format_expression(at)?,
+                    ));
+                }
+                '}' => {
+                    return Err(Self::format_error(
+                        at,
+                        "одиночная '}' в форматированной строке; используйте '}}'",
+                    ))
+                }
+                other => literal.push(other),
+            }
+        }
+    }
+
+    fn read_format_expression(&mut self, opening: Span) -> Result<Vec<Token>, String> {
+        self.property_name = false;
+        let mut expected = vec![TokenKind::RBrace];
+        let mut tokens = Vec::new();
+        loop {
+            let mut token = self.next_token()?;
+            match &token.kind {
+                TokenKind::LParen => expected.push(TokenKind::RParen),
+                TokenKind::LBracket => expected.push(TokenKind::RBracket),
+                TokenKind::LBrace => expected.push(TokenKind::RBrace),
+                TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => {
+                    if expected.last() != Some(&token.kind) {
+                        return Err(Self::format_error(
+                            token.span,
+                            "непарная скобка во вставке форматированной строки",
+                        ));
+                    }
+                    expected.pop();
+                    if expected.is_empty() {
+                        if tokens.is_empty() {
+                            return Err(Self::format_error(
+                                opening,
+                                "пустая вставка форматированной строки",
+                            ));
+                        }
+                        token.kind = TokenKind::Eof;
+                        tokens.push(token);
+                        return Ok(tokens);
+                    }
+                }
+                TokenKind::Eof => {
+                    return Err(Self::format_error(
+                        opening,
+                        "не закрыта вставка форматированной строки; ожидалась '}'",
+                    ))
+                }
+                _ => {}
+            }
+            tokens.push(token);
+        }
     }
 
     fn read_number(&mut self, first: char, span: Span) -> Result<TokenKind, String> {
@@ -243,6 +442,27 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    fn match_from_case(&self) -> Option<usize> {
+        const SUFFIXES: &[&str] = &[
+            "ттан", "ттэн", "ттон", "ттөн", "тан", "тэн", "тон", "төн", "дан", "дэн", "дон", "дөн",
+            "нан", "нэн", "нон", "нөн", "тэҥ",
+        ];
+        for suffix in SUFFIXES {
+            let len = suffix.chars().count();
+            if self.chars.get(self.pos..self.pos + len).is_some_and(|slice| {
+                slice.iter().copied().eq(suffix.chars())
+                    && !self
+                        .chars
+                        .get(self.pos + len)
+                        .copied()
+                        .is_some_and(is_ident_continue)
+            }) {
+                return Some(len);
+            }
+        }
+        None
+    }
+
     /// После '-' стоит известный суффикс (а не имя для вычитания).
     fn suffix_ahead(&self) -> bool {
         let word: String = self.chars[self.pos + 1..]
@@ -260,7 +480,7 @@ impl<'a> Lexer<'a> {
                 s.push(c);
                 self.advance();
             } else if c == '-' && self.suffix_ahead() {
-                // Дефисный суффикс времени/обращения: сигм-бит, ахсаан-ыа, киир-ҥ
+                // Дефисный суффикс времени: сигм-бит, ахсаан-ыа
                 s.push(c);
                 self.advance();
             } else {
@@ -268,24 +488,33 @@ impl<'a> Lexer<'a> {
             }
         }
 
+        // A name after '.' is an exact property/key, even when it spells a keyword.
+        if self.property_name {
+            return TokenKind::Ident(s);
+        }
+
         if s.contains('-') {
             let mw = parse_morph_word(&s);
-            if mw.tense != Tense::Bare || mw.honorific {
+            if mw.tense != Tense::Bare {
                 return TokenKind::Word {
                     root: mw.root,
                     tense: mw.tense,
-                    honorific: mw.honorific,
                 };
             }
         }
 
         let norm = normalize_dialect(&s);
         match norm.as_str() {
-            "уур" | "баар" => TokenKind::Uur,
+            "тыытыллабат" => TokenKind::Immutable,
+            "уур" | "баар" | "аргумент" => TokenKind::Uur,
             "өскөтүн" | "өскө" => TokenKind::Oskotun,
             "арай" => TokenKind::Arai,
             "буоллаҕына" => TokenKind::Buollagyna,
+            "буолбатаҕына" => TokenKind::Buolbatagyna,
             "атыннык" | "атын" => TokenKind::Atynnyk,
+            "хас" => TokenKind::For,
+            "тохтоо" => TokenKind::Break,
+            "салҕаа" => TokenKind::Continue,
             "тухары" => TokenKind::Tuhary,
             "үлэтэ" | "үлэ" => TokenKind::Ulete,
             "кылаас" | "тыл" => TokenKind::Kylaas,
@@ -298,22 +527,15 @@ impl<'a> Lexer<'a> {
             "биллибэт" => TokenKind::Billibet,
             "дуо" => TokenKind::Duo,
             "көрдөрөр" => TokenKind::Kordoror,
-            "харыс" => TokenKind::Harys,
-            "ааттаммат" => TokenKind::Aattammat,
-            "көмүллүбэтэх" => TokenKind::Komullubeteh,
-            "буоллун" => TokenKind::Buollun,
             "уонна" => TokenKind::Uonna,
             "эбэтэр" => TokenKind::Ebeter,
             "буолбатах" => TokenKind::Buolbatah,
-            "тэн" => TokenKind::Ten,
+            "тэн" | "тан" => TokenKind::Ten,
             "дылы" | "диэри" => TokenKind::Dyly,
             "иһигэр" => TokenKind::Ihiger,
             "тал" => TokenKind::Tal,
-            // Словесные операторы v1.0
-            "эбии" => TokenKind::Plus,
-            "көҕүрэт" => TokenKind::Minus,
-            "төгүл" => TokenKind::Star,
-            "түҥэт" => TokenKind::Slash,
+            "киллэр" => TokenKind::Killer,
+            // Словесные сравнения сохраняются.
             "улахан" => TokenKind::Gt,
             "кыра" => TokenKind::Lt,
             "тэҥ" => TokenKind::EqEq,

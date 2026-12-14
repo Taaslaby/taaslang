@@ -1,7 +1,9 @@
 pub mod ast;
+pub mod diagnostic;
 pub mod error;
 pub mod lexer;
 pub mod parser;
+pub mod types;
 
 pub use lexer::highlight::{highlight, HlKind, HlSpan};
 

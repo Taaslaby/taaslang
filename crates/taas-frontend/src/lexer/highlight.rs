@@ -19,8 +19,6 @@ pub enum HlKind {
     Completed,
     /// Суффикс `-ыа`: обещание
     Intent,
-    /// Суффикс `-ҥ`: уважительное обращение
-    Honorific,
     Error,
 }
 
@@ -47,13 +45,10 @@ pub fn highlight(src: &str) -> Vec<HlSpan> {
         let kind = match res {
             Ok(tok) => match tok.kind {
                 TokenKind::Eof => break,
-                TokenKind::Word {
-                    tense, honorific, ..
-                } => {
+                TokenKind::Word { tense, .. } => {
                     let suffix_kind = match tense {
                         Tense::Completed => HlKind::Completed,
                         Tense::Intent => HlKind::Intent,
-                        Tense::Bare if honorific => HlKind::Honorific,
                         Tense::Bare => HlKind::Ident,
                     };
                     // Корень — как имя, цепочка суффиксов — цветом времени
@@ -97,11 +92,12 @@ fn classify(kind: &TokenKind) -> HlKind {
     use TokenKind::*;
     match kind {
         Int(_) | Float(_) => HlKind::Number,
-        Str(_) => HlKind::Str,
+        Str(_) | FormatStr(_) => HlKind::Str,
         Ident(_) => HlKind::Ident,
         Kyrdyk | Symyia | Suoh | Billibet => HlKind::Constant,
-        Plus | Minus | Star | Slash | Percent | Eq | EqEq | BangEq | Lt | LtEq | Gt | GtEq
-        | FatArrow | FromCase | Uonna | Ebeter | Buolbatah => HlKind::Operator,
+        PlusEq | MinusEq | StarEq | AtEq | SlashEq | PercentEq | DotDot | DotDotEq | Plus
+        | Minus | Star | At | Slash | Percent | Eq | EqEq | Bang | BangEq | Lt | LtEq | Gt
+        | GtEq | Arrow | FatArrow | FromCase | Uonna | Ebeter | Buolbatah => HlKind::Operator,
         LParen | RParen | LBrace | RBrace | LBracket | RBracket | Comma | Semicolon | Colon
         | Dot => HlKind::Punct,
         _ => HlKind::Keyword,
@@ -131,5 +127,39 @@ mod tests {
         assert_eq!(k[8], ("// обещание", HlKind::Comment));
         assert_eq!(k[10], ("сөп", HlKind::Constant));
         assert_eq!(k.last().unwrap(), &("^", HlKind::Error));
+    }
+
+    #[test]
+    fn highlights_sakha_harmony_and_negation() {
+        let k = kinds("арай x оҕо-ттон кыра буолбатаҕына (1)көр-бүт; !сөп");
+        assert!(k.contains(&("-ттон", HlKind::Operator)));
+        assert!(k.contains(&("буолбатаҕына", HlKind::Keyword)));
+        assert!(k.contains(&("-бүт", HlKind::Completed)));
+        assert!(k.contains(&("!", HlKind::Operator)));
+        assert!(kinds("A @= B").contains(&("@=", HlKind::Operator)));
+    }
+}
+
+#[cfg(test)]
+mod format_highlight_tests {
+    use super::*;
+
+    #[test]
+    fn formatted_strings_cover_the_prefix_and_do_not_overlap_embedded_comments() {
+        let source = "баар x = т\"ҕ {1 // } ignored\n + 2}\" // tail";
+        let spans = highlight(source);
+        assert!(spans
+            .windows(2)
+            .all(|pair| pair[0].range.end <= pair[1].range.start));
+        let string = spans.iter().find(|span| span.kind == HlKind::Str).unwrap();
+        assert_eq!(
+            &source[string.range.clone()],
+            "т\"ҕ {1 // } ignored\n + 2}\""
+        );
+        let comment = spans
+            .iter()
+            .find(|span| span.kind == HlKind::Comment)
+            .unwrap();
+        assert_eq!(&source[comment.range.clone()], "// tail");
     }
 }

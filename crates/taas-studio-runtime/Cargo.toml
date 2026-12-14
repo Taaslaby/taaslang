@@ -1,0 +1,13 @@
+[package]
+name = "taas-studio-runtime"
+version.workspace = true
+edition.workspace = true
+description = "Shared runtime for native and browser Taas Studio"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+taas-frontend.workspace = true
+taas-bytecode.workspace = true
+taas-vm.workspace = true

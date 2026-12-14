@@ -12,3 +12,4 @@ path = "src/main.rs"
 taas-frontend.workspace = true
 taas-bytecode.workspace = true
 taas-vm.workspace = true
+taas-studio-runtime = { path = "../taas-studio-runtime" }
