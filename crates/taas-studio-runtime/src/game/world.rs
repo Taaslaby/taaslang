@@ -38,18 +38,29 @@ pub(crate) struct Platform {
     pub(crate) height: f64,
 }
 
-pub(crate) struct World {
+// Bodies own integration state; the single terrain owns all static
+// collision geometry. Rendering dimensions and costume changes are unrelated.
+pub(crate) struct Terrain {
     pub(crate) width: f64,
     pub(crate) height: f64,
-    view_width: f64,
-    view_height: f64,
+    pub(crate) platforms: Vec<Platform>,
+}
+
+pub(crate) struct Body {
     pub(crate) x: f64,
     pub(crate) y: f64,
-    pub(crate) coins: Vec<Coin>,
-    pub(crate) platforms: Vec<Platform>,
+    pub(super) half: f64,
     pub(crate) gravity: f64,
     pub(crate) vy: f64,
     remainder_us: u32,
+}
+
+pub(crate) struct World {
+    pub(crate) terrain: Terrain,
+    pub(crate) hero: Body,
+    view_width: f64,
+    view_height: f64,
+    pub(crate) coins: Vec<Coin>,
 }
 
 impl World {
@@ -74,7 +85,7 @@ impl World {
     }
 
     pub(super) fn check_position(&self, x: f64, y: f64) -> Result<(), String> {
-        let (right, floor) = (self.width - MARGIN, self.height - MARGIN);
+        let (right, floor) = (self.terrain.width - MARGIN, self.terrain.height - MARGIN);
         if !(MARGIN..=right).contains(&x) || !(MARGIN..=floor).contains(&y) {
             return Err(format!(
                 "Точка вне сцены: x от 12 до {right}, y от 12 до {floor}"
@@ -96,17 +107,15 @@ impl World {
             return Err("эйгэ: целая ширина 420…16384, высота 300…16384".into());
         }
         let world = Self {
-            width,
-            height,
+            terrain: Terrain {
+                width,
+                height,
+                platforms: Vec::new(),
+            },
+            hero: Body::new(x, y, MARGIN),
             view_width: CLASSIC_WIDTH,
             view_height: CLASSIC_HEIGHT,
-            x,
-            y,
             coins: Vec::new(),
-            platforms: Vec::new(),
-            gravity: 0.0,
-            vy: 0.0,
-            remainder_us: 0,
         };
         world.check_position(x, y)?;
         Ok(world)
@@ -116,15 +125,15 @@ impl World {
     // gravity without collecting items along an invisible path.
     pub(super) fn place(&mut self, x: f64, y: f64) -> Result<(), String> {
         self.check_position(x, y)?;
-        self.x = x;
-        self.y = y;
-        self.vy = 0.0;
+        self.hero.x = x;
+        self.hero.y = y;
+        self.hero.vy = 0.0;
         Ok(())
     }
 
     pub(super) fn set_view(&mut self, width: f64, height: f64) -> Result<(), String> {
-        if !(MIN_VIEW..=MAX_VIEW.min(self.width)).contains(&width)
-            || !(MIN_VIEW..=MAX_VIEW.min(self.height)).contains(&height)
+        if !(MIN_VIEW..=MAX_VIEW.min(self.terrain.width)).contains(&width)
+            || !(MIN_VIEW..=MAX_VIEW.min(self.terrain.height)).contains(&height)
             || width.fract() != 0.0
             || height.fract() != 0.0
         {
@@ -139,8 +148,10 @@ impl World {
     // go stale after a teleport or scroll past a world edge.
     pub(crate) fn camera(&self) -> Camera {
         Camera {
-            x: (self.x - self.view_width * 0.5).clamp(0.0, self.width - self.view_width),
-            y: (self.y - self.view_height * 0.5).clamp(0.0, self.height - self.view_height),
+            x: (self.hero.x - self.view_width * 0.5)
+                .clamp(0.0, self.terrain.width - self.view_width),
+            y: (self.hero.y - self.view_height * 0.5)
+                .clamp(0.0, self.terrain.height - self.view_height),
             width: self.view_width,
             height: self.view_height,
         }
@@ -169,19 +180,19 @@ impl World {
         if !(width >= MIN_PLATFORM_WIDTH && height >= MIN_PLATFORM_HEIGHT)
             || x < 0.0
             || y < 0.0
-            || x + width > self.width
-            || y + height > self.height
+            || x + width > self.terrain.width
+            || y + height > self.terrain.height
         {
             return Err(format!(
                 "платформа: прямоугольник внутри мира (ширина от {MIN_PLATFORM_WIDTH}, высота от {MIN_PLATFORM_HEIGHT})"
             ));
         }
-        if self.platforms.len() >= MAX_PLATFORMS {
+        if self.terrain.platforms.len() >= MAX_PLATFORMS {
             return Err(format!(
                 "На сцене может быть не более {MAX_PLATFORMS} платформ"
             ));
         }
-        self.platforms.push(Platform {
+        self.terrain.platforms.push(Platform {
             x,
             y,
             width,
@@ -202,47 +213,114 @@ impl World {
             .fold(0, |mask, (i, coin)| mask | (u64::from(coin.collected) << i))
     }
 
+    pub(super) fn nearest_coin_delta(&self) -> (f64, f64) {
+        self.coins
+            .iter()
+            .filter(|coin| !coin.collected)
+            .map(|coin| (coin.x - self.hero.x, coin.y - self.hero.y))
+            .min_by(|(ax, ay), (bx, by)| (ax * ax + ay * ay).total_cmp(&(bx * bx + by * by)))
+            .unwrap_or((0.0, 0.0))
+    }
+
+    // The historical hero is always solid and alone collects coins.
+    // Other bodies receive the same terrain and an empty pickup slice.
     pub(super) fn move_by(&mut self, dx: f64, dy: f64) {
+        self.hero.move_by(&self.terrain, dx, dy, &mut self.coins);
+    }
+    pub(crate) fn grounded(&self) -> bool {
+        self.hero.grounded(&self.terrain)
+    }
+    pub(super) fn set_gravity(&mut self, g: f64) -> Result<(), String> {
+        self.hero.set_gravity(g)
+    }
+    pub(super) fn jump(&mut self, speed: f64) -> Result<(), String> {
+        self.hero.jump(&self.terrain, speed)
+    }
+    pub(super) fn advance(&mut self, dt: f64) {
+        self.hero.advance(&self.terrain, dt, &mut self.coins);
+    }
+}
+
+impl Body {
+    pub(super) fn new(x: f64, y: f64, half: f64) -> Self {
+        Self {
+            x,
+            y,
+            half,
+            gravity: 0.0,
+            vy: 0.0,
+            remainder_us: 0,
+        }
+    }
+
+    pub(super) fn check_fit(&self, terrain: &Terrain) -> Result<(), String> {
+        let r = self.half;
+        if !(r..=terrain.width - r).contains(&self.x) || !(r..=terrain.height - r).contains(&self.y)
+        {
+            return Err("Для физики сдвиньте спрайт от края сцены на половину его рамки.".into());
+        }
+        if terrain.platforms.iter().any(|p| {
+            self.x + r > p.x + EPS
+                && self.x - r < p.x + p.width - EPS
+                && self.y + r > p.y + EPS
+                && self.y - r < p.y + p.height - EPS
+        }) {
+            return Err("Спрайт внутри платформы. Сдвиньте его перед включением физики.".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn move_sprite(&mut self, terrain: &Terrain, dx: f64, dy: f64) {
+        if self.gravity == 0.0 {
+            // Preserve the old nonphysical sprite's range and pass-through.
+            self.x = (self.x + dx).clamp(MARGIN, terrain.width - MARGIN);
+            self.y = (self.y + dy).clamp(MARGIN, terrain.height - MARGIN);
+        } else {
+            self.move_by(terrain, dx, dy, &mut []);
+        }
+    }
+
+    fn move_by(&mut self, terrain: &Terrain, dx: f64, dy: f64, coins: &mut [Coin]) {
         let (x0, y0) = (self.x, self.y);
-        let mut nx = (x0 + dx).clamp(MARGIN, self.width - MARGIN);
-        for p in &self.platforms {
-            if y0 + MARGIN > p.y + EPS && y0 - MARGIN < p.y + p.height - EPS {
-                if nx > x0 && x0 + MARGIN <= p.x + EPS && nx + MARGIN > p.x {
-                    nx = nx.min(p.x - MARGIN);
+        let mut nx = (x0 + dx).clamp(self.half, terrain.width - self.half);
+        for p in &terrain.platforms {
+            if y0 + self.half > p.y + EPS && y0 - self.half < p.y + p.height - EPS {
+                if nx > x0 && x0 + self.half <= p.x + EPS && nx + self.half > p.x {
+                    nx = nx.min(p.x - self.half);
                 } else if nx < x0
-                    && x0 - MARGIN >= p.x + p.width - EPS
-                    && nx - MARGIN < p.x + p.width
+                    && x0 - self.half >= p.x + p.width - EPS
+                    && nx - self.half < p.x + p.width
                 {
-                    nx = nx.max(p.x + p.width + MARGIN);
+                    nx = nx.max(p.x + p.width + self.half);
                 }
             }
         }
-        nx = nx.clamp(MARGIN, self.width - MARGIN);
+        nx = nx.clamp(self.half, terrain.width - self.half);
 
-        let mut ny = (y0 + dy).clamp(MARGIN, self.height - MARGIN);
-        let mut hit_floor = ny == self.height - MARGIN;
-        let mut hit_ceiling = ny == MARGIN;
-        for p in &self.platforms {
-            if nx + MARGIN > p.x + EPS && nx - MARGIN < p.x + p.width - EPS {
-                if ny > y0 && y0 + MARGIN <= p.y + EPS && ny + MARGIN > p.y {
-                    let top = p.y - MARGIN;
-                    if top < ny {
+        let mut ny = (y0 + dy).clamp(self.half, terrain.height - self.half);
+        let mut hit_floor = ny == terrain.height - self.half;
+        let mut hit_ceiling = ny == self.half;
+        for p in &terrain.platforms {
+            if nx + self.half > p.x + EPS && nx - self.half < p.x + p.width - EPS {
+                if ny > y0 && y0 + self.half <= p.y + EPS && ny + self.half >= p.y {
+                    let top = p.y - self.half;
+                    if top <= ny {
                         ny = top;
                         hit_floor = true;
                     }
                 } else if ny < y0
-                    && y0 - MARGIN >= p.y + p.height - EPS
-                    && ny - MARGIN < p.y + p.height
+                    && y0 - self.half >= p.y + p.height - EPS
+                    && ny - self.half <= p.y + p.height
                 {
-                    let bottom = p.y + p.height + MARGIN;
-                    if bottom > ny {
+                    let bottom = p.y + p.height + self.half;
+                    if bottom >= ny {
                         ny = bottom;
                         hit_ceiling = true;
                     }
                 }
             }
         }
-        ny = ny.clamp(MARGIN, self.height - MARGIN);
+        ny = ny.clamp(self.half, terrain.height - self.half);
 
         self.x = nx;
         self.y = ny;
@@ -250,10 +328,13 @@ impl World {
             self.vy = 0.0;
         }
 
+        if coins.is_empty() {
+            return;
+        }
         // Test the whole travelled segment, including a zero-length step.
         let (sx, sy) = (self.x - x0, self.y - y0);
         let length2 = sx * sx + sy * sy;
-        for coin in self.coins.iter_mut().filter(|coin| !coin.collected) {
+        for coin in coins.iter_mut().filter(|coin| !coin.collected) {
             let (cx, cy) = (coin.x - x0, coin.y - y0);
             let t = if length2 == 0.0 {
                 0.0
@@ -265,27 +346,18 @@ impl World {
         }
     }
 
-    pub(crate) fn grounded(&self) -> bool {
+    pub(crate) fn grounded(&self, terrain: &Terrain) -> bool {
         if self.vy < 0.0 {
             return false;
         }
-        if (self.y - (self.height - MARGIN)).abs() < 1e-6 {
+        if (self.y - (terrain.height - self.half)).abs() < 1e-6 {
             return true;
         }
-        self.platforms.iter().any(|p| {
-            (self.y - (p.y - MARGIN)).abs() < 1e-6
-                && self.x + MARGIN > p.x + EPS
-                && self.x - MARGIN < p.x + p.width - EPS
+        terrain.platforms.iter().any(|p| {
+            (self.y - (p.y - self.half)).abs() < 1e-6
+                && self.x + self.half > p.x + EPS
+                && self.x - self.half < p.x + p.width - EPS
         })
-    }
-
-    pub(super) fn nearest_coin_delta(&self) -> (f64, f64) {
-        self.coins
-            .iter()
-            .filter(|coin| !coin.collected)
-            .map(|coin| (coin.x - self.x, coin.y - self.y))
-            .min_by(|(ax, ay), (bx, by)| (ax * ax + ay * ay).total_cmp(&(bx * bx + by * by)))
-            .unwrap_or((0.0, 0.0))
     }
 
     pub(super) fn set_gravity(&mut self, acceleration: f64) -> Result<(), String> {
@@ -300,11 +372,11 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn jump(&mut self, speed: f64) -> Result<(), String> {
+    pub(super) fn jump(&mut self, terrain: &Terrain, speed: f64) -> Result<(), String> {
         if !(speed > 0.0 && speed <= 10_000.0) {
             return Err("ыстан: скорость должна быть больше 0 и не больше 10000 пикселей/с".into());
         }
-        if self.gravity > 0.0 && self.grounded() {
+        if self.gravity > 0.0 && self.grounded(terrain) {
             self.vy = -speed;
         }
         Ok(())
@@ -312,7 +384,7 @@ impl World {
 
     // The host supplies 0 < dt <= 0.25 seconds. Keep fractional time, so
     // splitting a frame does not change the path under constant gravity.
-    pub(super) fn advance(&mut self, dt: f64) {
+    pub(super) fn advance(&mut self, terrain: &Terrain, dt: f64, coins: &mut [Coin]) {
         if self.gravity == 0.0 {
             return;
         }
@@ -320,12 +392,12 @@ impl World {
         let ticks = self.remainder_us / STEP_US;
         self.remainder_us %= STEP_US;
         for _ in 0..ticks {
-            if self.grounded() {
+            if self.grounded(terrain) {
                 break;
             }
             let dy = (self.vy + 0.5 * self.gravity * STEP) * STEP;
             self.vy += self.gravity * STEP;
-            self.move_by(0.0, dy);
+            self.move_by(terrain, 0.0, dy, coins);
         }
     }
 }
@@ -353,22 +425,25 @@ mod tests {
         world.move_by(498.0, 228.0);
         assert_eq!((world.camera().x, world.camera().y), (300.0, 90.0));
         world.set_view(280.0, 200.0).unwrap();
-        assert_eq!((world.x, world.y, world.score()), (510.0, 240.0, 1));
+        assert_eq!(
+            (world.hero.x, world.hero.y, world.score()),
+            (510.0, 240.0, 1)
+        );
         assert_eq!((world.camera().x, world.camera().y), (370.0, 140.0));
         world.set_gravity(900.0).unwrap();
         for _ in 0..4 {
             world.advance(0.25);
         }
         assert!(world.grounded());
-        assert_eq!(world.y, 468.0);
+        assert_eq!(world.hero.y, 468.0);
         world.move_by(5000.0, 0.0);
         assert_eq!(
-            (world.x, world.camera().x, world.camera().y),
+            (world.hero.x, world.camera().x, world.camera().y),
             (1268.0, 1000.0, 280.0)
         );
         world.jump(640.0).unwrap();
         world.advance(0.25);
-        assert!(world.y < 380.0 && world.camera().y < 280.0);
+        assert!(world.hero.y < 380.0 && world.camera().y < 280.0);
     }
 
     #[test]
@@ -388,13 +463,16 @@ mod tests {
     fn old_world_is_weightless_and_counts_each_crossed_coin_once() {
         let mut w = World::classic();
         w.advance(0.25);
-        assert_eq!((w.x, w.y, w.vy, w.score()), (50.0, 150.0, 0.0, 0));
+        assert_eq!(
+            (w.hero.x, w.hero.y, w.hero.vy, w.score()),
+            (50.0, 150.0, 0.0, 0)
+        );
         w.move_by(100.0, 0.0);
         assert_eq!(w.score(), 1);
         w.move_by(-100.0, 0.0);
         assert_eq!(w.score(), 1);
         w.move_by(1000.0, 0.0);
-        assert_eq!((w.x, w.score(), w.mask()), (RIGHT, 2, 5));
+        assert_eq!((w.hero.x, w.score(), w.mask()), (RIGHT, 2, 5));
     }
 
     #[test]
@@ -404,7 +482,7 @@ mod tests {
         w.add_coin(115.0, 169.1).unwrap();
         w.move_by(100.0, 0.0);
         assert_eq!(w.mask(), 1);
-        w.add_coin(w.x, w.y).unwrap();
+        w.add_coin(w.hero.x, w.hero.y).unwrap();
         w.move_by(0.0, 0.0);
         assert_eq!(w.mask(), 5);
     }
@@ -433,12 +511,12 @@ mod tests {
         for dt in [0.016, 0.083, 0.101] {
             b.advance(dt);
         }
-        assert_eq!((a.y, a.vy), (b.y, b.vy));
-        assert!((a.y - 168.0).abs() < 1e-8);
-        assert_eq!(a.vy, 180.0);
+        assert_eq!((a.hero.y, a.hero.vy), (b.hero.y, b.hero.vy));
+        assert!((a.hero.y - 168.0).abs() < 1e-8);
+        assert_eq!(a.hero.vy, 180.0);
         a.set_gravity(0.0).unwrap();
         a.advance(0.1);
-        assert_eq!((a.y, a.vy), (b.y, 0.0));
+        assert_eq!((a.hero.y, a.hero.vy), (b.hero.y, 0.0));
     }
 
     #[test]
@@ -448,22 +526,22 @@ mod tests {
         for _ in 0..4 {
             w.advance(0.25);
         }
-        assert_eq!((w.y, w.vy), (FLOOR, 0.0));
+        assert_eq!((w.hero.y, w.hero.vy), (FLOOR, 0.0));
         w.jump(600.0).unwrap();
         w.advance(0.1);
-        assert!(w.y < FLOOR && w.vy < 0.0);
-        let before = w.vy;
+        assert!(w.hero.y < FLOOR && w.hero.vy < 0.0);
+        let before = w.hero.vy;
         w.jump(800.0).unwrap();
-        assert_eq!(w.vy, before);
+        assert_eq!(w.hero.vy, before);
         for _ in 0..10 {
             w.advance(0.25);
         }
         assert!(w.grounded());
         w.jump(10_000.0).unwrap();
         w.advance(0.03);
-        assert_eq!((w.y, w.vy), (TOP, 0.0));
+        assert_eq!((w.hero.y, w.hero.vy), (TOP, 0.0));
         w.advance(0.01);
-        assert!(w.y > TOP && w.vy > 0.0);
+        assert!(w.hero.y > TOP && w.hero.vy > 0.0);
     }
 
     #[test]
@@ -474,7 +552,7 @@ mod tests {
         assert!(w.set_gravity(-1.0).is_err());
         assert!(w.set_gravity(f64::INFINITY).is_err());
         assert!(w.jump(0.0).is_err());
-        assert_eq!((w.coins.len(), w.gravity, w.vy), (5, 0.0, 0.0));
+        assert_eq!((w.coins.len(), w.hero.gravity, w.hero.vy), (5, 0.0, 0.0));
     }
 
     #[test]
@@ -488,18 +566,18 @@ mod tests {
             w.advance(0.2);
         }
         assert!(w.grounded());
-        assert_eq!((w.y, w.vy), (200.0 - MARGIN, 0.0));
+        assert_eq!((w.hero.y, w.hero.vy), (200.0 - MARGIN, 0.0));
 
         // Walk along the top of the platform and jump from it.
         w.move_by(40.0, 0.0);
         assert!(w.grounded());
         w.jump(500.0).unwrap();
         w.advance(0.05);
-        assert!(!w.grounded() && w.y < 200.0 - MARGIN);
+        assert!(!w.grounded() && w.hero.y < 200.0 - MARGIN);
         for _ in 0..8 {
             w.advance(0.2);
         }
-        assert!(w.grounded() && w.y == 200.0 - MARGIN);
+        assert!(w.grounded() && w.hero.y == 200.0 - MARGIN);
 
         // Walk off the right edge -> falls to the floor.
         w.move_by(60.0, 0.0);
@@ -507,18 +585,18 @@ mod tests {
         for _ in 0..4 {
             w.advance(0.2);
         }
-        assert!(w.grounded() && w.y == FLOOR);
+        assert!(w.grounded() && w.hero.y == FLOOR);
 
         // Side wall blocks horizontal motion.
         w.place(195.0, 190.0).unwrap();
         w.move_by(100.0, 0.0);
-        assert_eq!(w.x, 220.0 - MARGIN);
+        assert_eq!(w.hero.x, 220.0 - MARGIN);
 
         // Jumping under a platform hits its underside and zeroes vy.
         w.place(100.0, FLOOR).unwrap();
         w.jump(1000.0).unwrap();
         w.advance(0.2);
-        assert!(w.y >= 200.0 + 16.0 + MARGIN);
+        assert!(w.hero.y >= 200.0 + 16.0 + MARGIN);
     }
 
     #[test]
@@ -529,7 +607,8 @@ mod tests {
         assert!(w.add_platform(10.0, 100.0, 4.0, 10.0).is_err());
         assert!(w.add_platform(10.0, 100.0, 50.0, 2.0).is_err());
         for i in 0..MAX_PLATFORMS {
-            w.add_platform((i as f64) * 10.0, 200.0, 10.0, 10.0).unwrap();
+            w.add_platform((i as f64) * 10.0, 200.0, 10.0, 10.0)
+                .unwrap();
         }
         assert!(w.add_platform(10.0, 100.0, 20.0, 10.0).is_err());
     }

@@ -98,6 +98,11 @@ const BODY: Param = Param {
     kind: Kind::Callback,
     default: "үлэ1",
 };
+const TARGET: Param = Param {
+    slot: "TARGET",
+    kind: Kind::Integer,
+    default: "1",
+};
 const SIGNAL: Param = text("SIGNAL", "сигнал");
 const EVENT_ARGS: &[Param] = &[OWNER, BODY];
 
@@ -238,6 +243,17 @@ pub const COMMANDS: &[Command] = &[
         handler: super::place_sprite,
     },
     Command {
+        name: "аат",
+        legacy: "имя",
+        hidden: &[],
+        args: &[OWNER, text("LABEL", "Саһыл")],
+        result: Kind::Void,
+        sah: "%1 · аата %2",
+        ru: "Дать имя объекту %1 при настройке игры. Его номер и события не меняются",
+        block: Some(("taas_game_name", "motion")),
+        handler: super::actors::label,
+    },
+    Command {
         name: "ойуу_эп",
         legacy: "добавить_костюм",
         hidden: &[],
@@ -302,6 +318,17 @@ pub const COMMANDS: &[Command] = &[
         ru: "Выполнить при нажатии на этот спрайт",
         block: Some(("taas_sprite_click", "events")),
         handler: super::handlers::on_click,
+    },
+    Command {
+        name: "таарыйдаҕына",
+        legacy: "при_касании",
+        hidden: &[],
+        args: &[OWNER, TARGET, BODY],
+        result: Kind::Void,
+        sah: "%1 · %2 таарыйдаҕына",
+        ru: "Когда %1 коснётся %2. Один раз до расхождения, затем можно коснуться снова",
+        block: Some(("taas_sprite_contact", "events")),
+        handler: super::actors::listen,
     },
     Command {
         name: "ыл",
@@ -419,6 +446,17 @@ pub const COMMANDS: &[Command] = &[
         handler: super::play_sound,
     },
     Command {
+        name: "физика",
+        legacy: "физика",
+        hidden: &[],
+        args: &[OWNER, number("G", "900")],
+        result: Kind::Void,
+        sah: "%1 · физика ↓ %2",
+        ru: "Гравитация и платформы объекта %1. Ускорение %2 пикселей/с²; 0 выключает физику и сбрасывает скорость",
+        block: Some(("taas_game_physics", "motion")),
+        handler: super::physics,
+    },
+    Command {
         name: "тардыһыы",
         legacy: "гравитация",
         hidden: &["тардылыы"],
@@ -469,7 +507,7 @@ pub const COMMANDS: &[Command] = &[
         args: &[],
         result: Kind::Number,
         sah: "туруору түргэн (vy)",
-        ru: "Вертикальная скорость героя в пикселях/с",
+        ru: "Вертикальная скорость текущего спрайта (или героя) в пикселях/с",
         block: Some(("taas_game_vy", "sensing")),
         handler: super::velocity_y,
     },
@@ -477,16 +515,23 @@ pub const COMMANDS: &[Command] = &[
         name: "таарыйар",
         legacy: "касается",
         hidden: &[],
-        args: &[Param {
-            slot: "TARGET",
-            kind: Kind::Integer,
-            default: "1",
-        }],
+        args: &[TARGET],
         result: Kind::Boolean,
         sah: "%1 таарыйар дуо",
         ru: "Касается ли герой (или текущий спрайт) объекта %1",
         block: Some(("taas_game_touching", "sensing")),
-        handler: super::touching,
+        handler: super::actors::relative,
+    },
+    Command {
+        name: "таарыйаллар",
+        legacy: "касаются",
+        hidden: &[],
+        args: &[OWNER, TARGET],
+        result: Kind::Boolean,
+        sah: "%1 ↔ %2 таарыйаллар дуо",
+        ru: "Касаются ли видимые объекты %1 и %2? Общая граница тоже считается",
+        block: Some(("taas_game_pair", "sensing")),
+        handler: super::actors::pair,
     },
     Command {
         name: "x",
@@ -517,7 +562,7 @@ pub const COMMANDS: &[Command] = &[
         args: &[],
         result: Kind::Boolean,
         sah: "сиргэ турар дуо",
-        ru: "Стоит ли герой на полу или на платформе",
+        ru: "Стоит ли текущий спрайт (или герой) на полу или на платформе",
         block: Some(("taas_game_grounded", "sensing")),
         handler: super::is_grounded,
     },

@@ -134,7 +134,63 @@ function actorsPreset() {
   ] } };
 }
 
+// Hold Right to walk to a tree, Left to step back. The pair sensor
+// stops the fox at the edge; only a fresh contact changes the costume.
+function meetPreset() {
+  const sprite = (id, asset, x) => ({
+    ...block('taas_game_sprite', point({ x, y: 150 })), fields: { INDEX: id, ASSET: asset },
+  });
+  const name = (OWNER, LABEL) => ({ type: 'taas_game_name', fields: { OWNER, LABEL } });
+  const costume = ASSET => ({ type: 'taas_game_costume', fields: { OWNER: '1', ASSET } });
+  const setup = stack({ type: 'taas_game_blank' },
+    sprite('1', 'fox', 120), name('1', 'Саһыл'),
+    sprite('2', 'default', 248), name('2', 'Харыйа'),
+    costume('fox'), costume('snowfox'));
+  const pair = { OWNER: '1', TARGET: '2' };
+  const walk = keyMoveIf('Right', num(4), num(0), keyMoveIf('Left', num(-4), num(0)));
+  const sensor = { type: 'taas_game_pair', fields: { ...pair } };
+  walk.inputs.COND = { block: {
+    type: 'taas_logic', fields: { OP: 'уонна' }, inputs: {
+      A: walk.inputs.COND,
+      B: { block: block('taas_not', { X: { block: sensor } }) },
+    },
+  } };
+  const body = block => ({ BODY: { block } });
+  return { blocks: { languageVersion: 0, blocks: [
+    { type: 'taas_on_start', x: 24, y: 24, inputs: body(setup) },
+    { type: 'taas_sprite_contact', x: 552, y: 24, fields: pair, inputs: body({ type: 'taas_sprite_next_costume' }) },
+    { type: 'taas_sprite_frame', x: 24, y: 490, fields: { OWNER: '1' }, inputs: body(walk) },
+  ] } };
+}
+
+// No animation stack, no player. Gravity starts the loop. A click
+// impulse belongs only to the grounded orange fox.
+function bodiesPreset() {
+  const sprite = (id, asset, x) => ({
+    ...block('taas_game_sprite', point({ x, y: 60 })), fields: { INDEX: id, ASSET: asset },
+  });
+  const name = (OWNER, LABEL) => ({ type: 'taas_game_name', fields: { OWNER, LABEL } });
+  const physics = (OWNER, g) => ({
+    ...block('taas_game_physics', { G: num(g) }), fields: { OWNER },
+  });
+  const setup = stack({ type: 'taas_game_blank' },
+    sprite('1', 'fox', 116), name('1', 'Саһыл'),
+    sprite('2', 'snowfox', 300), name('2', 'Маҥан саһыл'),
+    block('taas_game_platform', { ...point({ x: 48, y: 225 }), ...size({ width: 136, height: 16 }) }),
+    physics('1', 900), physics('2', 0));
+  const jump = block('taas_if', {
+    COND: { block: { type: 'taas_game_grounded' } },
+    THEN: { block: block('taas_game_jump', { SPEED: num(410) }) },
+  });
+  return { blocks: { languageVersion: 0, blocks: [
+    { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: setup } } },
+    { type: 'taas_sprite_click', fields: { OWNER: '1' }, x: 630, y: 24, inputs: { BODY: { block: jump } } },
+  ] } };
+}
+
 export const PRESETS = {
+  bodies: bodiesPreset(),
+  meet: meetPreset(),
   actors: actorsPreset(),
   story: alaasPreset(),
   world: worldPreset(),

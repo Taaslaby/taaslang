@@ -192,6 +192,7 @@ pub(crate) fn begin(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) -> Result<(), String
                 start.push((id as u8, callback));
             }
         }
+        super::actors::validate(&scene)?;
     }
     for (id, callback) in start {
         invoke(vm, scene, id, callback)?;

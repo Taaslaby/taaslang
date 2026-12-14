@@ -1,3 +1,4 @@
+mod actors;
 mod costumes;
 pub mod descriptor;
 pub(crate) mod handlers;
@@ -19,21 +20,22 @@ use std::sync::{Arc, Mutex};
 use taas_bytecode::value::{ModuleObj, Value};
 use taas_vm::Vm;
 
-use world::World;
+use world::{Body, World};
+#[cfg(test)]
+#[path = "game/body_tests.rs"]
+mod body_tests;
 
 const KEYS: [&str; 4] = ["Left", "Right", "Up", "Down"];
 const MAX_SOUNDS_PER_FRAME: usize = 8;
-const HERO_HALF_SIZE: f64 = 12.0;
 const SPRITE_HIT_HALF_SIZE: f64 = 16.0;
 type Handler = fn(&mut Scene, &[Value]) -> Result<Value, String>;
 
 // Visual objects have stable project-local numbers, not VM handles.
-// No sprite contributes a physics body or extends the CLI line protocol.
+// Placement alone is not a request for physics or coin collection.
 pub(crate) struct Sprite {
     pub(crate) id: u8,
     pub(crate) asset: String,
-    pub(crate) x: f64,
-    pub(crate) y: f64,
+    pub(crate) body: Body,
 }
 
 pub(crate) struct Scene {
@@ -46,6 +48,7 @@ pub(crate) struct Scene {
     pub(crate) text: String,
     pub(crate) background: Option<String>,
     pub(crate) costume: Option<String>,
+    actors: actors::Actors,
     wardrobes: costumes::Wardrobes,
     pub(crate) sprites: Vec<Sprite>,
     pub(crate) events: handlers::Handlers,
@@ -63,6 +66,7 @@ impl Scene {
             text: String::new(),
             background: None,
             costume: None,
+            actors: actors::Actors::default(),
             wardrobes: costumes::Wardrobes::default(),
             sprites: Vec::new(),
             events: handlers::Handlers::default(),
@@ -84,15 +88,33 @@ impl Scene {
         }
     }
 
+    fn body(&self, id: u8) -> Option<&Body> {
+        if id == 0 {
+            Some(&self.world.hero)
+        } else {
+            self.sprites.iter().find(|s| s.id == id).map(|s| &s.body)
+        }
+    }
+
     fn position(&self) -> Result<(f64, f64), String> {
-        match self.actor()? {
-            0 => Ok((self.world.x, self.world.y)),
-            id => self
-                .sprites
-                .iter()
-                .find(|s| s.id == id)
-                .map(|s| (s.x, s.y))
-                .ok_or_else(|| "Спрайт не найден".into()),
+        let body = self.body(self.actor()?).ok_or("Спрайт не найден")?;
+        Ok((body.x, body.y))
+    }
+
+    // Only the compatibility-level global commands target the player.
+    // Inside a numbered stack, motion sensors always query its own body.
+    fn own_body(&self) -> Result<(u8, &Body), String> {
+        let id = self.events.active.unwrap_or(0);
+        if id == 0 {
+            self.require_player()?;
+        }
+        Ok((id, self.body(id).ok_or("Спрайт не найден")?))
+    }
+
+    fn advance_bodies(&mut self, dt: f64) {
+        self.world.advance(dt);
+        for sprite in &mut self.sprites {
+            sprite.body.advance(&self.world.terrain, dt, &mut []);
         }
     }
 
@@ -105,6 +127,11 @@ impl Scene {
         Ok(())
     }
 
+    pub(crate) fn append_actor_metadata(&self, out: &mut String) {
+        self.events.append_frame(out);
+        self.actors.append_frame(out);
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn write_frame(&self, out: &mut impl Write) -> io::Result<()> {
         // Encode text so one script-controlled label always occupies one protocol line.
@@ -113,7 +140,14 @@ impl Scene {
             let _ = write!(label, "{byte:02x}");
         }
         let world = &self.world;
-        writeln!(out, "{} {} {} {}", world.x, world.y, world.mask(), label)?;
+        writeln!(
+            out,
+            "{} {} {} {}",
+            world.hero.x,
+            world.hero.y,
+            world.mask(),
+            label
+        )?;
         out.flush()
     }
 }
@@ -156,8 +190,7 @@ fn move_actor(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
                 .iter_mut()
                 .find(|s| s.id == id)
                 .ok_or("Спрайт не найден")?;
-            item.x = (item.x + dx).clamp(12.0, scene.world.width - 12.0);
-            item.y = (item.y + dy).clamp(12.0, scene.world.height - 12.0);
+            item.body.move_sprite(&scene.world.terrain, dx, dy);
         }
     }
     Ok(Value::Nil)
@@ -223,11 +256,16 @@ fn place_sprite(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     let asset = actor_picture(&args[1])?.unwrap_or_else(|| "default".into());
     let (x, y) = (number(&args[2])?, number(&args[3])?);
     scene.world.check_position(x, y)?;
-    let next = Sprite { id, asset, x, y };
+    let mut body = Body::new(x, y, SPRITE_HIT_HALF_SIZE);
     if let Some(item) = scene.sprites.iter_mut().find(|sprite| sprite.id == id) {
-        *item = next;
+        // Placement resets velocity but retains the actor's explicit gravity.
+        if item.body.gravity > 0.0 {
+            body.check_fit(&scene.world.terrain)?;
+            body.set_gravity(item.body.gravity)?;
+        }
+        *item = Sprite { id, asset, body };
     } else {
-        scene.sprites.push(next);
+        scene.sprites.push(Sprite { id, asset, body });
     }
     Ok(Value::Nil)
 }
@@ -255,6 +293,7 @@ fn new_scene(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     scene.sprites.clear();
     scene.sounds.clear();
     scene.wardrobes = costumes::Wardrobes::default();
+    scene.actors.reset_labels();
     Ok(Value::Nil)
 }
 
@@ -271,6 +310,7 @@ fn new_world(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     scene.sprites.clear();
     scene.sounds.clear();
     scene.wardrobes = costumes::Wardrobes::default();
+    scene.actors.reset_labels();
     Ok(Value::Nil)
 }
 
@@ -291,6 +331,14 @@ fn add_platform(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
         number(&args[2])?,
         number(&args[3])?,
     )?;
+    for sprite in &scene.sprites {
+        if sprite.body.gravity > 0.0 {
+            if let Err(reason) = sprite.body.check_fit(&scene.world.terrain) {
+                scene.world.terrain.platforms.pop();
+                return Err(reason);
+            }
+        }
+    }
     Ok(Value::Nil)
 }
 
@@ -298,32 +346,8 @@ fn actor_box(scene: &Scene, id: u8) -> Option<(f64, f64, f64)> {
     if !scene.events.is_visible(id) {
         return None;
     }
-    if id == 0 {
-        return Some((scene.world.x, scene.world.y, HERO_HALF_SIZE));
-    }
-    scene
-        .sprites
-        .iter()
-        .find(|s| s.id == id)
-        .map(|s| (s.x, s.y, SPRITE_HIT_HALF_SIZE))
-}
-
-fn touching(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    let Value::Int(target @ 0..=16) = args[0] else {
-        return Err("таарыйар: 0 — герой, 1…16 — номер спрайта".into());
-    };
-    let me = scene.actor()?;
-    let other = target as u8;
-    if me == other {
-        return Ok(Value::Bool(false));
-    }
-    let hit = match (actor_box(scene, me), actor_box(scene, other)) {
-        (Some((ax, ay, ar)), Some((bx, by, br))) => {
-            (ax - bx).abs() <= ar + br && (ay - by).abs() <= ar + br
-        }
-        _ => false,
-    };
-    Ok(Value::Bool(hit))
+    let body = scene.body(id)?;
+    Some((body.x, body.y, body.half))
 }
 
 fn pos_x(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
@@ -335,8 +359,10 @@ fn pos_y(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
 }
 
 fn is_grounded(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
-    scene.require_player()?;
-    Ok(Value::Bool(scene.world.grounded()))
+    let (id, body) = scene.own_body()?;
+    Ok(Value::Bool(
+        (id == 0 || body.gravity > 0.0) && body.grounded(&scene.world.terrain),
+    ))
 }
 
 fn play_sound(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
@@ -359,17 +385,62 @@ fn play_sound(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     Ok(Value::Nil)
 }
 
+fn physics(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let Value::Int(id @ 0..=16) = args[0] else {
+        return Err("Физика: выберите объект №0…16.".into());
+    };
+    set_body_gravity(scene, id as u8, number(&args[1])?)
+}
+
+fn set_body_gravity(scene: &mut Scene, id: u8, value: f64) -> Result<Value, String> {
+    if id == 0 {
+        if !scene.events.hero {
+            return Err("Перед включением физики сначала добавьте героя №0.".into());
+        }
+        scene.world.set_gravity(value)?;
+    } else {
+        let sprite = scene
+            .sprites
+            .iter_mut()
+            .find(|s| s.id == id)
+            .ok_or_else(|| format!("Перед включением физики добавьте спрайт №{id}."))?;
+        if value > 0.0 {
+            sprite.body.check_fit(&scene.world.terrain)?;
+        }
+        sprite.body.set_gravity(value)?;
+    }
+    Ok(Value::Nil)
+}
+
 fn gravity(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let value = number(&args[0])?;
+    if let Some(id) = scene.events.active {
+        return set_body_gravity(scene, id, value);
+    }
+    // Preserve the explicit legacy hero-gravity shorthand at setup.
     scene.require_player()?;
-    scene.world.set_gravity(number(&args[0])?)?;
+    scene.world.set_gravity(value)?;
     scene.events.hero = true;
     Ok(Value::Nil)
 }
 
 fn jump(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    scene.require_player()?;
-    scene.world.jump(number(&args[0])?)?;
-    scene.events.hero = true;
+    let speed = number(&args[0])?;
+    if let Some(id @ 1..=16) = scene.events.active {
+        let sprite = scene
+            .sprites
+            .iter_mut()
+            .find(|s| s.id == id)
+            .ok_or("Спрайт не найден")?;
+        if sprite.body.gravity == 0.0 {
+            return Err("Для прыжка выберите героя №0 или включите физику этого спрайта.".into());
+        }
+        sprite.body.jump(&scene.world.terrain, speed)?;
+    } else {
+        scene.require_player()?;
+        scene.world.jump(speed)?;
+        scene.events.hero = true;
+    }
     Ok(Value::Nil)
 }
 
@@ -384,8 +455,7 @@ fn target_dy(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
 }
 
 fn velocity_y(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
-    scene.require_player()?;
-    Ok(Value::Float(scene.world.vy))
+    Ok(Value::Float(scene.own_body()?.1.vy))
 }
 
 pub(crate) fn install(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) {
@@ -455,9 +525,12 @@ pub(crate) fn callback(vm: &Vm) -> Option<Value> {
 // first writing an empty tick handler. Static scenes keep their old semantics.
 pub(crate) fn has_loop(scene: &Arc<Mutex<Scene>>, callback: &Option<Value>) -> bool {
     callback.is_some()
-        || scene
-            .lock()
-            .is_ok_and(|s| s.world.gravity > 0.0 || s.events.needs_frames())
+        || scene.lock().is_ok_and(|s| {
+            s.world.hero.gravity > 0.0
+                || s.sprites.iter().any(|s| s.body.gravity > 0.0)
+                || s.events.needs_frames()
+                || s.actors.has_listeners()
+        })
 }
 
 // One callback per input frame, not per physics substep. Never hold the
@@ -476,12 +549,20 @@ pub(crate) fn tick(
         vm.call_value(callback.clone(), vec![Value::Float(dt)])?;
     }
     // Due stacks, click and tick have yielded or returned. Deliver before physics.
-    signals::deliver(vm, scene)?;
-    scene
-        .lock()
-        .map_err(|_| "Сцена недоступна")?
-        .world
-        .advance(dt);
+    let mut budget = signals::Budget::default();
+    signals::drain(vm, scene, &mut budget)?;
+    let entered = {
+        let mut scene = scene.lock().map_err(|_| "Сцена недоступна")?;
+        scene.advance_bodies(dt);
+        actors::sample(&mut scene)
+    };
+    if !entered.is_empty() {
+        for (owner, callback) in entered {
+            handlers::invoke(vm, scene, owner, callback)?;
+        }
+        // Reuse the same input-step cascade limit, even across both boundaries.
+        signals::drain(vm, scene, &mut budget)?;
+    }
     Ok(())
 }
 

@@ -21,6 +21,89 @@ function load(t, state = PRESETS.coins) {
   return ws;
 }
 
+test('Физика: положение переключателя хранится в блоке, не перезаписывает формулы', t => {
+  const ws = load(t, PRESETS.bodies);
+  const model = () => spriteModel(B, ws).plan;
+  const before = model();
+  assert.ok(before.level.actors[0].hidden);
+  assert.deepEqual(before.level.coins, []);
+  assert.deepEqual(before.items.map(o => [o.id, o.gravity, o.canTogglePhysics]), [[1, 900, true], [2, 0, true]]);
+  assert.ok(source(ws).includes('о.физика(1, 900)') && source(ws).includes('о.физика(2, 0)'));
+  assert.ok(editSprite(B, ws, before, { kind: 'physics', id: 2, enabled: true }));
+  assert.ok(source(ws).includes('о.физика(2, 900)'));
+  assert.equal(editSprite(B, ws, before, { kind: 'physics', id: 2, enabled: false }), false);
+  assert.equal(ws.getBlocksByType('taas_game_physics').length, 2);
+  assert.ok(editSprite(B, ws, model(), { kind: 'physics', id: 1, enabled: false }));
+  const again = load(t, readBundle(B, saveBundle(B, ws)));
+  assert.equal(source(again), source(ws));
+  assert.deepEqual(spriteModel(B, again).plan.items.map(o => o.gravity), [0, 900]);
+  const first = ws.getBlockById(model().items[0].physicsBlock);
+  first.getInputTargetBlock('G').setFieldValue(415, 'NUM');
+  assert.equal(model().items[0].canTogglePhysics, false);
+  assert.equal(editSprite(B, ws, model(), { kind: 'physics', id: 1, enabled: false }), false);
+  const expression = ws.newBlock('taas_arith');
+  first.getInput('G').connection.connect(expression.outputConnection);
+  assert.equal(model().items[0].canTogglePhysics, false);
+  assert.equal(editSprite(B, ws, model(), { kind: 'physics', id: 1, enabled: true }), false);
+  assert.equal(first.getInputTargetBlock('G'), expression);
+});
+
+test('Добавление физики старому спрайту не создаёт героя и не переключает соседа', t => {
+  const ws = load(t, PRESETS.actors);
+  const original = spriteModel(B, ws).plan;
+  assert.ok(editSprite(B, ws, original, { kind: 'physics', id: 2, enabled: true }));
+  const updated = spriteModel(B, ws).plan;
+  assert.equal(updated.level.coins.length, 0);
+  assert.deepEqual(updated.items.map(o => [o.id, o.gravity ?? 0]), [[1, 0], [2, 900]]);
+  assert.equal(ws.getBlocksByType('taas_game_physics').length, 1);
+  assert.ok(source(ws).includes('о.физика(2, 900)'));
+});
+
+test('Контакт: имя, два стабильных номера и один и тот же обработчик после сохранения', t => {
+  const ws = load(t, PRESETS.meet);
+  const model = () => spriteModel(B, ws).plan;
+  const before = model();
+  assert.deepEqual(before.items.map(o => [o.id, o.name]), [[1, 'Саһыл'], [2, 'Харыйа']]);
+  assert.ok(before.level.actors[0].hidden);
+  assert.deepEqual(before.level.coins, []);
+  const contact = ensureScript(B, ws, 1, 'contact', null, false, 2);
+  assert.equal(contact.getFieldValue('TARGET'), '2');
+  const code = source(ws);
+  assert.match(code, /о\.таарыйдаҕына\(1, 2, спрайт_1_таарыйдаҕына_2\)/);
+  assert.ok(code.includes('о.таарыйаллар(1, 2)'));
+  for (const name of ['', ' ', 'А'.repeat(25), 'ХАРЫЙА', 'путь/имя']) {
+    assert.equal(editSprite(B, ws, before, { kind: 'rename', id: 1, name }), false);
+  }
+  assert.equal(source(ws), code);
+  assert.ok(editSprite(B, ws, before, { kind: 'rename', id: 1, name: '  Ыйчаана  ' }));
+  assert.equal(source(ws), code.replace('Саһыл', 'Ыйчаана'));
+  assert.equal(editSprite(B, ws, before, { kind: 'rename', id: 1, name: 'Старое' }), false);
+  assert.deepEqual(model().items.map(o => [o.id, o.name]), [[1, 'Ыйчаана'], [2, 'Харыйа']]);
+  const restored = load(t, readBundle(B, saveBundle(B, ws)));
+  assert.equal(source(restored), source(ws));
+  assert.equal(findScript(restored, 1, 'contact').id, contact.id);
+  assert.equal(findScript(restored, 1, 'contact').getFieldValue('TARGET'), '2');
+  assert.equal(findScript(restored, 1, 'contact').getInputTargetBlock('BODY').type, 'taas_sprite_next_costume');
+  const other = ensureScript(B, restored, 2, 'contact', null, false, 1);
+  assert.equal(other.getFieldValue('OWNER'), '2');
+  assert.equal(other.getFieldValue('TARGET'), '1');
+});
+
+test('Исправление подписи старого проекта не переназначает его обработчики или монеты', t => {
+  const ws = load(t, PRESETS.coins);
+  const before = spriteModel(B, ws).plan;
+  assert.equal(before.items[0].id, 0);
+  assert.equal(ensureScript(B, ws, 0, 'contact'), undefined);
+  assert.ok(editSprite(B, ws, before, { id: 0, kind: 'rename', name: 'Таас' }));
+  const after = spriteModel(B, ws).plan;
+  assert.equal(after.level.coins.length, 5);
+  assert.equal(after.items[0].name, 'Таас');
+  assert.equal(ws.getBlocksByType('taas_game_name').length, 1);
+  assert.ok(editSprite(B, ws, after, { id: 0, kind: 'rename', name: 'Дьулус' }));
+  assert.equal(ws.getBlocksByType('taas_game_name').length, 1);
+  assert.ok(source(ws).includes('о.аат(0, "Дьулус")'));
+});
+
 test('Две лисы: своя шапка с dt, два владельца, без зарезервированной цели 0', t => {
   const ws = load(t, PRESETS.actors);
   const state = spriteModel(B, ws).plan;

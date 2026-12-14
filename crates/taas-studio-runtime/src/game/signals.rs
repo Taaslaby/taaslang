@@ -83,11 +83,23 @@ pub(super) fn send(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     Ok(Value::Nil)
 }
 
+#[derive(Default)]
+pub(super) struct Budget {
+    messages: usize,
+    calls: usize,
+}
+
 pub(super) fn deliver(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) -> Result<(), String> {
+    drain(vm, scene, &mut Budget::default())
+}
+
+pub(super) fn drain(
+    vm: &mut Vm,
+    scene: &Arc<Mutex<Scene>>,
+    budget: &mut Budget,
+) -> Result<(), String> {
     // Limit both long chains (including a one-item ping-pong queue) and
     // short bursts with many listeners. Any error ends this game session.
-    let mut messages = 0;
-    let mut calls = 0;
     loop {
         // Snapshot only one broadcast. Drop the lock before running any
         // script: it may enqueue another message on the very same scene.
@@ -100,9 +112,9 @@ pub(super) fn deliver(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) -> Result<(), Stri
         let Some(batch) = batch else {
             return Ok(());
         };
-        messages += 1;
-        calls += batch.len();
-        if messages > MAX_MESSAGES || calls > MAX_CALLS {
+        budget.messages += 1;
+        budget.calls += batch.len();
+        if budget.messages > MAX_MESSAGES || budget.calls > MAX_CALLS {
             return Err(CASCADE.into());
         }
         for (id, handler) in batch {

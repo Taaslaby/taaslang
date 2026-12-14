@@ -65,8 +65,10 @@ export async function verifyMenus(browser, url, native = false) {
   await click('#btn-lang'); // outside click
   assert.ok(await page.locator('#examples-list').isHidden());
   await click('#btn-examples');
-  assert.equal(await page.locator('#examples-list .preset-btn').count(), 7);
+  assert.equal(await page.locator('#examples-list .preset-btn').count(), 9);
   assert.ok(await page.locator('[data-preset=actors]').isVisible());
+  assert.ok(await page.locator('[data-preset=meet]').isVisible());
+  assert.ok(await page.locator('[data-preset=bodies]').isVisible());
   await snapshot('Studio-Examples');
   await click('#btn-edit');
   assert.equal(await page.locator('#edit-list button:enabled').count(), 0);

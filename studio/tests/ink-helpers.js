@@ -120,10 +120,10 @@ export async function verifyInk(page, demo) {
   await page.locator('.blocklyToolbox [role="treeitem"]').first().click();
   const flyout = page.locator('.blocklyToolboxFlyout');
   await flyout.locator('.taas_sprite_start > .taas-bookmark').waitFor();
-  for (const type of ['taas_sprite_start', 'taas_sprite_frame', 'taas_sprite_click', 'taas_sprite_receive']) {
+  for (const type of ['taas_sprite_start', 'taas_sprite_frame', 'taas_sprite_click', 'taas_sprite_contact', 'taas_sprite_receive']) {
     assert.equal(await flyout.locator('.' + type + ' > .taas-bookmark image').count(), 1);
   }
-  assert.equal(await flyout.locator('.taas-bookmark').count(), 4);
+  assert.equal(await flyout.locator('.taas-bookmark').count(), 5);
   assert.equal(await flyout.locator('.taas_game_send').count(), 1);
   assert.equal(await flyout.locator('.taas_game_send .taas-bookmark').count(), 0);
   await page.keyboard.press('Escape');

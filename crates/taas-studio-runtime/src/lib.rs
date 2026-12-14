@@ -310,10 +310,10 @@ fn format_game_frame(
     let mut visuals = s.background.as_deref().map_or_else(String::new, |id| {
         format!(r#""background":{},"#, json_str(id))
     });
-    s.events.append_frame(&mut visuals);
-    if !w.platforms.is_empty() {
+    s.append_actor_metadata(&mut visuals);
+    if !w.terrain.platforms.is_empty() {
         visuals.push_str(r#""platforms":["#);
-        for (i, p) in w.platforms.iter().enumerate() {
+        for (i, p) in w.terrain.platforms.iter().enumerate() {
             if i != 0 {
                 visuals.push(',');
             }
@@ -339,25 +339,36 @@ fn format_game_frame(
             }
             let _ = write!(
                 visuals,
-                r#"{{"id":{},"asset":{},"x":{},"y":{}}}"#,
+                r#"{{"id":{},"asset":{},"x":{},"y":{}"#,
                 sprite.id,
                 json_str(&sprite.asset),
-                sprite.x,
-                sprite.y
+                sprite.body.x,
+                sprite.body.y
             );
+            if sprite.body.gravity > 0.0 {
+                let b = &sprite.body;
+                let _ = write!(
+                    visuals,
+                    r#","gravity":{},"vy":{},"grounded":{}"#,
+                    b.gravity,
+                    b.vy,
+                    b.grounded(&w.terrain)
+                );
+            }
+            visuals.push('}');
         }
         visuals.push_str("],");
     }
     format!(
         "{{\"ok\":true,\"has_loop\":{has_loop},\"x\":{},\"y\":{},\"score\":{},\"goal\":{},\"gravity\":{},\"vy\":{},\"grounded\":{},\"world\":{{\"width\":{},\"height\":{}}},\"camera\":{{\"x\":{},\"y\":{},\"width\":{},\"height\":{}}},\"coins\":{coins_json},{visuals}\"text\":{},\"output\":{},\"error_output\":{},\"error\":\"\"}}",
-        w.x,
-        w.y,
+        w.hero.x,
+        w.hero.y,
         w.score(),
         w.coins.len(),
-        w.gravity,
-        w.vy,
+        w.hero.gravity,
+        w.hero.vy,
         w.grounded(),
-        w.width, w.height,
+        w.terrain.width, w.terrain.height,
         camera.x, camera.y, camera.width, camera.height,
         json_str(&s.text),
         json_str_array(output),

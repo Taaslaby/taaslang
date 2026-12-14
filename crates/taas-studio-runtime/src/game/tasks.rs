@@ -54,7 +54,7 @@ impl Tasks {
 
 pub(super) fn wait(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     if scene.events.active.is_none() {
-        return Err("Пауза работает в событиях спрайта: старт, клик или сообщение, а также кадр спрайта. Не ставьте её в настройку или общий кадр.".into());
+        return Err("Пауза работает в событиях спрайта: старт, клик или сообщение, а также кадр и касание спрайта. Не ставьте её в настройку или общий кадр.".into());
     }
     let seconds = number(&args[0])?;
     if !(0.001..=60.0).contains(&seconds) {

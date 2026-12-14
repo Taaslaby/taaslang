@@ -39,7 +39,7 @@ export function layout(state) {
   let explicitLevel = false, gravitySet = false;
   let world = SCREEN, view = SCREEN, x = 50, y = 150;
   let coins = [], platforms = [], gravity = 0;
-  const objects = new Map(), wardrobes = new Map();
+  const objects = new Map(), wardrobes = new Map(), labels = new Map(), physics = new Map();
 
   for (let b = start.inputs?.BODY?.block; b; b = b.next?.block) {
     if (b.disabledReasons?.length) continue;
@@ -67,6 +67,9 @@ export function layout(state) {
         platforms = [];
         objects.clear();
         wardrobes.clear();
+        labels.clear();
+        physics.clear();
+        gravitySet = false;
         // Both explicit level blocks also place the hero.
         // fall through
       case 'taas_game_hero':
@@ -81,6 +84,12 @@ export function layout(state) {
         const id = Number(b.fields?.INDEX);
         if (!Number.isInteger(id) || !valid(id, 1, 16) || !inWorld(position, world)) return null;
         objects.set(id, { id, ...position, asset: b.fields.ASSET, block: b.id });
+        break;
+      }
+      case 'taas_game_name': {
+        const id = Number(b.fields?.OWNER);
+        if (!Number.isInteger(id) || !valid(id, 0, 16) || labels.has(id)) return null;
+        labels.set(id, { name: b.fields.LABEL.trim(), labelBlock: b.id });
         break;
       }
       case 'taas_game_costume': {
@@ -108,7 +117,17 @@ export function layout(state) {
             !valid(size.height, 96, Math.min(world.height, 1024))) return null;
         view = size;
         break;
-      case 'taas_game_gravity': gravitySet = true; gravity = value('G') ?? 0; break;
+      case 'taas_game_gravity':
+      case 'taas_game_physics': {
+        const legacy = b.type === 'taas_game_gravity';
+        const id = legacy ? 0 : Number(b.fields?.OWNER);
+        if (!Number.isInteger(id) || !valid(id, 0, 16)) return null;
+        const g = value('G');
+        if (legacy) gravitySet = true;
+        if (id === 0) gravity = g ?? 0;
+        physics.set(id, { physicsBlock: b.id, gravity: g, linked: g !== 0 && g !== 900 });
+        break;
+      }
       case 'taas_game_background': background = b.fields?.ASSET; break;
       case 'taas_game_say': case 'taas_game_sound':
       case 'taas_var_decl': case 'taas_const_decl': case 'taas_var_set': break;
@@ -128,7 +147,10 @@ export function layout(state) {
     x: hasPlayer ? Math.max(0, Math.min(world.width - view.width, x - view.width / 2)) : 0,
     y: hasPlayer ? Math.max(0, Math.min(world.height - view.height, y - view.height / 2)) : 0,
   };
-  const sprites = [...objects.values()];
+  const sprites = [...objects.values()].map(item => {
+    const g = physics.get(item.id)?.gravity;
+    return g > 0 ? { ...item, gravity: g } : item;
+  });
   const costume = look?.fields?.ASSET ?? 'default';
   const player = { id: 0, asset: costume, x, y, block: hero?.id, look: look?.id };
   // Match game/costumes.rs: explicit slots keep their numbers, even when
@@ -136,7 +158,12 @@ export function layout(state) {
   const items = (hasPlayer ? [player, ...sprites] : sprites).map(item => {
     const declared = wardrobes.get(item.id) ?? [];
     const costumes = declared.includes(item.asset) ? declared : [...declared, item.asset];
-    return { ...item, costumes, registered: declared.length };
+    const body = physics.get(item.id);
+    // A reference alone must not create an implicit player. Old Coins
+    // remains editable; add an explicit player before addressing it by ID.
+    const implicit = !item.id && !hero && !look && !declared.length && !gravitySet;
+    return { ...item, ...labels.get(item.id), ...body, costumes, registered: declared.length,
+      canTogglePhysics: !implicit && !body?.linked };
   });
   return { start: start.id, items, level: { x, y, world, camera, coins, platforms, gravity, background, costume, sprites, actors } };
 }

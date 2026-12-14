@@ -10,6 +10,8 @@ import { chromium } from 'playwright';
 import { verifyFirstSprite } from './first-sprite-helpers.js';
 import { verifyFiles } from './file-helpers.js';
 import { verifyDecor } from './decor-helpers.js';
+import { verifyBodies } from './body-helpers.js';
+import { verifyContacts } from './contact-helpers.js';
 import { verifyActorFrames } from './actor-frame-helpers.js';
 import { verifyKit } from './ui-kit-helpers.js';
 import { verifySignals } from './signal-helpers.js';
@@ -627,6 +629,26 @@ test('Studio WASM: две лисы, независимые кадры, прое�
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyActorFrames(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: имена, касание и повторный вход', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyContacts(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: физика объектов, платформа, прыжок и переключение', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyBodies(browser, studio.url);
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);
 });

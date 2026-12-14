@@ -1,3 +1,4 @@
+import { actorNameError } from './actor-names.js';
 import { assetsFor } from './asset-fields.js';
 import { FOX, SNOW_FOX, foxSkin } from '../game/fox.js';
 import { GAME_BLOCKS } from '../modules/game.js';
@@ -36,8 +37,8 @@ function makeRoom(B, workspace, start) {
   }
 }
 
-function append(B, workspace, start, type, fields, point) {
-  const state = { type, fields };
+function append(B, workspace, start, type, fields, point, inputs) {
+  const state = { type, fields, ...(inputs && { inputs }) };
   if (point) {
     const number = NUM => ({ shadow: { type: 'taas_number', fields: { NUM } } });
     state.inputs = { X: number(point.x), Y: number(point.y) };
@@ -85,7 +86,7 @@ export function editSprite(B, workspace, before, change) {
   const start = workspace.getBlockById(plan.start);
   const { id, point, asset } = change;
   const available = key => key === 'default' || foxSkin(key) || !!assetsFor(workspace)?.get(key);
-  if (change.kind !== 'move' && !available(asset)) return false;
+  if (['add', 'look', 'add-costume'].includes(change.kind) && !available(asset)) return false;
   if (point && !inWorld(point, plan.level.world)) return false;
   if (change.kind === 'add') {
     if (!Number.isInteger(id) || id < 1 || id > 16 || plan.items.some(o => o.id === id)) return false;
@@ -95,10 +96,41 @@ export function editSprite(B, workspace, before, change) {
   const item = plan.items.find(o => o.id === id);
   const last = before.items.find(o => o.id === id);
   if (!item || !last || item.block !== last.block || item.look !== last.look ||
-      item.x !== last.x || item.y !== last.y || item.asset !== last.asset ||
+      item.name !== last.name || item.labelBlock !== last.labelBlock || item.x !== last.x || item.y !== last.y || item.asset !== last.asset ||
       item.registered !== last.registered || item.costumes.length !== last.costumes.length ||
       item.costumes.some((key, i) => key !== last.costumes[i])) return false;
 
+  if (change.kind === 'physics') {
+    // Never replace a connected calculation or a custom acceleration.
+    if (!item.canTogglePhysics || !last.canTogglePhysics || item.gravity !== last.gravity ||
+        item.physicsBlock !== last.physicsBlock || typeof change.enabled !== 'boolean') return false;
+    const g = change.enabled ? 900 : 0;
+    if ((item.gravity ?? 0) === g) return true;
+    return grouped(B, () => {
+      if (!item.physicsBlock) {
+        const G = { shadow: { type: 'taas_number', fields: { NUM: g } } };
+        return append(B, workspace, start, 'taas_game_physics', { OWNER: String(id) }, null, { G });
+      }
+      const block = workspace.getBlockById(item.physicsBlock);
+      const value = block?.getInputTargetBlock('G');
+      if (value?.type !== 'taas_number' || value.getFieldValue('NUM') !== item.gravity) return false;
+      value.setFieldValue(g, 'NUM');
+      return value;
+    });
+  }
+  if (change.kind === 'rename') {
+    if (typeof change.name !== 'string' || actorNameError(plan.items, id, change.name)) return false;
+    const label = change.name.trim();
+    if (item.name === label) return true;
+    return grouped(B, () => {
+      if (!item.labelBlock) return append(B, workspace, start, 'taas_game_name',
+        { OWNER: String(id), LABEL: label });
+      const block = workspace.getBlockById(item.labelBlock);
+      if (block?.type !== 'taas_game_name' || Number(block.getFieldValue('OWNER')) !== id) return false;
+      block.setFieldValue(label, 'LABEL');
+      return block;
+    });
+  }
   if (change.kind === 'look' || change.kind === 'add-costume') {
     const adding = change.kind === 'add-costume';
     if (!item.costumes.every(available) || (adding && item.costumes.includes(asset))) return false;

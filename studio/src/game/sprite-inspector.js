@@ -1,3 +1,5 @@
+import { askPopup } from '../ui/popup.js';
+import { actorNameError, refreshActorLabels } from '../blockly/actor-names.js';
 import { connectNextCostume, ensureScript, findScript, revealScript } from '../blockly/sprite-events.js';
 import { isSpriteHat } from '../modules/game.js';
 import { assetsFor } from '../blockly/asset-fields.js';
@@ -13,6 +15,7 @@ import { nextSprite, paintSprite, spriteSize } from './sprites.js';
 export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   const element = id => document.getElementById(id);
   const panel = element('sprite-inspector'), list = element('sprite-list');
+  const rename = element('sprite-rename'), physics = element('sprite-physics');
   const look = element('sprite-look'), add = element('btn-add-sprite');
   const strip = element('costume-strip'), costumes = element('costume-list');
   const addCostume = element('costume-add'), step = element('sprite-next');
@@ -26,6 +29,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   const skinName = key => key === FOX ? t('foxName') : key === SNOW_FOX ? t('foxWinter') :
     picture(key)?.record.name ?? t('spriteDefault');
   const name = o => {
+    if (o.name) return '№ ' + o.id + ' · ' + o.name;
     const custom = foxSkin(o.asset) ? t('foxName') : picture(o.asset)?.record.name;
     return o.id ? '№ ' + o.id + (custom ? ' · ' + custom : '') : custom || t('hero');
   };
@@ -53,17 +57,22 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     },
   });
   function outline(reset) {
+    refreshActorLabels(workspace, plan?.items ?? []);
     const items = (plan?.items ?? []).map(o => ({ id: o.id, label: name(o), asset: o.asset }));
     const rows = workspace.getTopBlocks(true).map(block => {
       const owner = isSpriteHat(block) ? Number(block.getFieldValue('OWNER')) : undefined;
       const labels = {
         taas_on_start: 'spriteStart', taas_on_tick: 'everyFrame', taas_sprite_start: 'spriteStart',
         taas_sprite_click: 'clickEvent', taas_sprite_receive: 'spriteReceive',
-        taas_sprite_frame: 'everyFrame',
+        taas_sprite_frame: 'everyFrame', taas_sprite_contact: 'contactEvent',
       };
       const kind = labels[block.type];
       let label = kind ? t(kind) : block.getFieldValue('NAME') || block.toString(44);
       if (block.type === 'taas_sprite_receive') label += ' · ' + block.getFieldValue('SIGNAL');
+      if (block.type === 'taas_sprite_contact') {
+        const id = Number(block.getFieldValue('TARGET'));
+        label += ' · ' + (items.find(o => o.id === id)?.label ?? ('№ ' + id));
+      }
       if (kind && block.getInputTargetBlock('BODY')?.type === 'taas_sprite_next_costume') {
         label += ' → ' + t('nextCostume');
       }
@@ -104,20 +113,32 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     { button: element('sprite-start'), event: 'start', label: 'spriteStart' },
     { button: element('sprite-click'), event: 'click', label: 'clickEvent' },
     { button: element('sprite-frame'), event: 'frame', label: 'everyFrame' },
+    { button: element('sprite-contact'), event: 'contact', label: 'contactEvent' },
     { button: element('sprite-receive'), event: 'receive', label: 'spriteReceive' },
   ];
 
   function scripts() {
     const owner = element('sprite-owner');
     owner.textContent = item ? name(item) : '';
-    const target = item && item.costumes.length > 1 && findScript(workspace, item.id, 'click');
+    rename.title = t('actorRename') + ': ' + owner.textContent;
+    rename.setAttribute('aria-label', rename.title);
+    physics.disabled = !item?.canTogglePhysics;
+    physics.setAttribute('aria-pressed', String((item?.gravity ?? 0) > 0));
+    physics.setAttribute('aria-label', t('actorPhysics') + ': ' + owner.textContent);
+    physics.title = t(physics.disabled ? 'actorPhysicsBlock' : 'actorPhysics');
+    const contact = lastContact && workspace.getBlockById(lastContact);
+    const preferred = contact?.getFieldValue('OWNER') === String(item?.id) &&
+      !contact.getInputTargetBlock('BODY') ? contact : null;
+    const target = item && item.costumes.length > 1 && (preferred || findScript(workspace, item.id, 'click'));
     step.hidden = playing || !target || !target.isEnabled() || !!target.getInputTargetBlock('BODY');
     step.dataset.target = target?.id ?? '';
     step.textContent = '+ ' + t('nextCostume');
     owner.title = owner.textContent;
     for (const { button, event, label } of actions) {
       const exists = !!item && !!findScript(workspace, item.id, event);
-      const short = event === 'receive' ? '✉' : event === 'frame' ? t('shortFrame') : t(label);
+      const short = event === 'receive' ? '✉' : event === 'contact' ? '◎' :
+        event === 'frame' ? t('shortFrame') : t(label);
+      if (event === 'contact') button.disabled = !exists && !(item && plan.items.some(o => o.id !== item.id));
       button.textContent = (exists ? '↗ ' : '+ ') + short;
       button.dataset.existing = String(exists);
       button.title = t(exists ? 'spriteOpen' : 'spriteCreate') + ': ' + owner.textContent + ' · ' + t(label);
@@ -125,12 +146,37 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     }
   }
 
-  let lastReceiver;
+  physics.addEventListener('click', () => {
+    if (!editable() || !item?.canTogglePhysics) return;
+    commit({ kind: 'physics', id: item.id, enabled: !(item.gravity > 0) });
+  });
+
+  rename.addEventListener('click', async () => {
+    if (!editable() || !item) return;
+    const owner = item, before = plan;
+    const label = await askPopup({
+      title: t('actorRename'), text: name(owner), opener: rename,
+      accept: t('applyName'), cancel: t('popupCancel'), close: t('popupClose'),
+      field: {
+        label: t('actorLabel'), initial: owner.name ?? '',
+        validate(raw) {
+          const key = actorNameError(before.items, owner.id, raw);
+          return key && t(key);
+        },
+      },
+    });
+    if (typeof label !== 'string' || !editable() || item !== owner || plan !== before) return;
+    if (label.trim() !== owner.name) commit({ kind: 'rename', id: owner.id, name: label });
+  });
+
+  let lastReceiver, lastContact;
   for (const { button, event } of actions) {
     button.addEventListener('click', () => {
       if (!editable() || !item) return;
       const script = ensureScript(B, workspace, item.id, event,
-        event === 'receive' ? lastReceiver : null, item.costumes.length > 1);
+        event === 'receive' ? lastReceiver : event === 'contact' ? lastContact : null,
+        item.costumes.length > 1, plan.items.find(o => o.id !== item.id)?.id);
+      lastContact = event === 'contact' ? script?.id : null;
       lastReceiver = event === 'receive' ? script?.id : null;
       outline();
       openScript(script);
@@ -362,7 +408,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   });
   return {
     refresh, choices,
-    loaded() { lastReceiver = null; refresh(false, 0); },
+    loaded() { lastContact = lastReceiver = null; refresh(false, 0); },
     running(on) {
       if (playing === on) return;
       gesture.cancel();

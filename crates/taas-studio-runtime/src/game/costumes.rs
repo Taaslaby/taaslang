@@ -112,7 +112,7 @@ pub(super) fn next(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{game::touching, StudioRuntime, Value};
+    use crate::{game::actors::relative as touching, StudioRuntime, Value};
     const BASE: &str = r#"киллэр "оонньуу" о курдук
 о.сцена(50, 150)
 о.спрайт(1, "png_2222222222222222", 78, 150)

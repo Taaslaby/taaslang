@@ -154,7 +154,7 @@ function drawWorld(ctx, { camera, world, gravity, coins, platforms = [], x, y, d
       ctx.fillRect(gx, p.y - 2, 3, 2);
     }
   }
-  if (gravity > 0) {
+  if (gravity > 0 || sprites.some(sprite => sprite.gravity > 0)) {
     ctx.fillStyle = '#295853';
     ctx.fillRect(camera.x, world.height - 4, camera.width, 4);
     ctx.fillStyle = '#a4ce69';

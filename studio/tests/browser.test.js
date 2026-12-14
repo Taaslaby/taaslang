@@ -11,6 +11,8 @@ import { chromium } from 'playwright';
 import { verifyFirstSprite } from './first-sprite-helpers.js';
 import { verifyFiles } from './file-helpers.js';
 import { verifyDecor } from './decor-helpers.js';
+import { verifyBodies } from './body-helpers.js';
+import { verifyContacts } from './contact-helpers.js';
 import { verifyActorFrames } from './actor-frame-helpers.js';
 import { verifyKit } from './ui-kit-helpers.js';
 import { verifySignals } from './signal-helpers.js';
@@ -222,6 +224,22 @@ test('Studio HTTP: две лисы, независимые кадры, прое�
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyActorFrames(browser, url, true);
+});
+
+test('Studio HTTP: имена, касание и повторный вход', { timeout: 50000 }, async t => {
+  const url = await startStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyContacts(browser, url, true);
+});
+
+test('Studio HTTP: физика объектов, платформа, прыжок и переключение', { timeout: 50000 }, async t => {
+  const url = await startStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyBodies(browser, url, true);
 });
 
 test('Studio HTTP: первый спрайт из пустого проекта, дерево, два костюма, клик, Undo и перенос', { timeout: 65000 }, async t => {

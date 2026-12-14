@@ -31,15 +31,10 @@ const sounds = [
 ];
 
 function input(arg) {
-  if (arg.slot === 'SIGNAL') return { type: 'field_input', name: arg.slot, text: arg.default };
-  if (arg.slot === 'OWNER') return {
-    type: 'field_dropdown', name: arg.slot,
-    options: [['Таас', '0'], ...Array.from({ length: 16 }, (_, n) => ['№ ' + (n + 1), String(n + 1)])],
-  };
-  if (arg.slot === 'TARGET') return {
-    type: 'field_dropdown', name: arg.slot,
-    options: [...Array.from({ length: 16 }, (_, n) => ['№ ' + (n + 1), String(n + 1)]), ['Таас', '0']],
-  };
+  if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL') {
+    return { type: 'field_input', name: arg.slot, text: arg.default };
+  }
+  if (arg.slot === 'OWNER' || arg.slot === 'TARGET') return { type: 'field_taas_actor', name: arg.slot };
   if (arg.slot === 'INDEX') return {
     type: 'field_dropdown', name: arg.slot,
     options: Array.from({ length: 16 }, (_, n) => [String(n + 1), String(n + 1)]),
@@ -85,7 +80,7 @@ export function gameToolbox(category) {
   return commands.filter(cmd => cmd.block.category === category).map(({ block, args }) => {
     const inputs = {};
     for (const arg of args) {
-      if (['KEY', 'SOUND', 'ASSET', 'INDEX', 'OWNER', 'TARGET', 'SIGNAL', 'BODY'].includes(arg.slot)) continue;
+      if (['KEY', 'SOUND', 'ASSET', 'INDEX', 'OWNER', 'TARGET', 'SIGNAL', 'LABEL', 'BODY'].includes(arg.slot)) continue;
       const shadow = arg.type === 'number'
         ? { type: 'taas_number', fields: { NUM: Number(arg.default) } }
         : { type: 'taas_text', fields: { TEXT: arg.default } };
@@ -102,12 +97,17 @@ export function installGameGenerator(generator, order) {
       // The message is an escaped string, never part of a Taas identifier.
       // Distinct hats may listen to the same message on the same sprite.
       const handler = isSpriteHat(block);
-      const suffix = handler && cmd.args.some(arg => arg.slot === 'SIGNAL') ? '_' + ++g.signalIndex : '';
+      let suffix = handler && cmd.args.some(arg => arg.slot === 'SIGNAL') ? '_' + ++g.signalIndex : '';
+      // Different directed pairs share an owner. Changing a label must
+      // not rename generated functions or alter a saved reference.
+      if (handler && cmd.args.some(arg => arg.slot === 'TARGET')) {
+        suffix = '_' + Number(block.getFieldValue('TARGET'));
+      }
       const name = handler ? 'спрайт_' + Number(block.getFieldValue('OWNER')) + '_' + cmd.name + suffix : '';
       const args = cmd.args.map(arg => {
         if (arg.type === 'callback') return name;
         if (arg.slot === 'OWNER') return String(Number(block.getFieldValue(arg.slot)));
-        if (arg.slot === 'SIGNAL') return JSON.stringify(block.getFieldValue(arg.slot) ?? arg.default);
+        if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL') return JSON.stringify(block.getFieldValue(arg.slot) ?? arg.default);
         if (arg.slot === 'INDEX' || arg.slot === 'TARGET') {
           const raw = block.getFieldValue(arg.slot);
           return String(Number(raw ?? arg.default));

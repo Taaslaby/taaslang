@@ -2,13 +2,13 @@
 // Opening an existing script only navigates; it never replaces blocks.
 const types = {
   start: 'taas_sprite_start', frame: 'taas_sprite_frame',
-  click: 'taas_sprite_click', receive: 'taas_sprite_receive',
+  click: 'taas_sprite_click', contact: 'taas_sprite_contact', receive: 'taas_sprite_receive',
 };
 
 export function findScript(workspace, owner, event, afterId) {
   const hats = workspace.getBlocksByType(types[event], true)
     .filter(block => Number(block.getFieldValue('OWNER')) === owner);
-  // There can be several receive hats. Repeated clicks cycle through them.
+  // There can be several receive or contact hats. Repeated clicks cycle through them.
   const current = afterId ? hats.findIndex(b => b.id === afterId) : -1;
   return hats[current + 1] ?? hats[0];
 }
@@ -29,13 +29,18 @@ function freePlace(workspace) {
   return { x, y };
 }
 
-export function ensureScript(B, workspace, owner, event, afterId, emptyClick = false) {
+export function ensureScript(B, workspace, owner, event, afterId, emptyClick = false, target) {
   if (!Object.hasOwn(types, event) || !Number.isInteger(owner) || owner < 0 || owner > 16) return;
   const previous = findScript(workspace, owner, event, afterId);
   if (previous) return previous;
   const fields = { OWNER: String(owner) };
   let block;
-  if (event === 'receive') {
+  if (event === 'contact') {
+    // Take an actual different actor from the current edit plan. A blank
+    // scene cannot acquire a hidden player just by opening this shortcut.
+    if (!Number.isInteger(target) || target === owner || target < 0 || target > 16) return;
+    fields.TARGET = String(target);
+  } else if (event === 'receive') {
     // Copy an existing name once. From then on both fields are ordinary
     // Blockly data; opening a script must never rewrite a message.
     const send = workspace.getBlocksByType('taas_game_send', true)
@@ -68,7 +73,7 @@ export function ensureScript(B, workspace, owner, event, afterId, emptyClick = f
 // A late click cannot overwrite a command or edit another actor's script.
 export function connectNextCostume(B, workspace, id, owner) {
   const block = workspace.getBlockById(id);
-  if (block?.type !== types.click || block.getFieldValue('OWNER') !== String(owner) ||
+  if (![types.click, types.contact].includes(block?.type) || block.getFieldValue('OWNER') !== String(owner) ||
       !block.isEnabled() || block.getInputTargetBlock('BODY')) return;
   const group = B.Events.getGroup();
   if (!group) B.Events.setGroup(true);

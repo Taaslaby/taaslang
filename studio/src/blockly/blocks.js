@@ -1,3 +1,4 @@
+import { registerActorFields } from './actor-names.js';
 import { registerFunctionCalls } from './function-calls.js';
 import { STORY_BLOCKS, storyBlocks } from '../story/blocks.js';
 import { gameBlocks, gameToolbox } from '../modules/game.js';
@@ -83,6 +84,7 @@ export function syncSakhaMorphology(workspace, blocks = workspace?.getAllBlocks(
 
 export function registerTaasBlocks() {
   registerFunctionCalls(B, COLORS.functions);
+  registerActorFields(B);
   B.defineBlocksWithJsonArray([
     // ── Түбэлтэ (События) ───────────────────────────────────────────────
     {

@@ -17,6 +17,7 @@ pub struct Warning {
 #[derive(Clone, Copy)]
 enum Owner<'a> {
     Hero,
+    Literal(i64),
     Function(&'a str),
     Unknown,
 }
@@ -146,6 +147,7 @@ impl<'a> Survey<'a> {
     fn owner(&self, owner: Owner<'a>) -> Option<i64> {
         match owner {
             Owner::Hero => Some(0),
+            Owner::Literal(id) => Some(id),
             Owner::Function(name) if self.bindings.get(name) == Some(&1) => {
                 let is_tick = matches!(name, "саҕырат" | "саҥарт" | "обновить");
                 match self.uses.get(name).copied().unwrap_or(0) {
@@ -233,10 +235,36 @@ impl<'a> Survey<'a> {
                 None => self.dynamic_scene = true,
             },
             "OWNER" => {
-                if let (Some(id @ 0..=16), Some(Expr::Var(f))) =
-                    (literal(&args[0]), args.last().map(Expr::unlocated))
-                {
-                    self.handlers.insert(f, (alias, id));
+                if let Some(id) = literal(&args[0]) {
+                    if cmd.args.last()?.kind.callback_arity().is_some() && (0..=16).contains(&id) {
+                        if let Some(Expr::Var(f)) = args.last().map(Expr::unlocated) {
+                            self.handlers.insert(f, (alias, id));
+                        }
+                    }
+                    if cmd.args.get(1)?.slot == "TARGET" {
+                        // An explicit pair, independent of the surrounding
+                        // callback. Check both ends, but self only once.
+                        if let (Some(target), Expr::Located { span, .. }) =
+                            (literal(&args[1]), &args[1])
+                        {
+                            self.queries.push(Query {
+                                module: alias,
+                                owner: Owner::Literal(id),
+                                target,
+                                at: *span,
+                            });
+                            if id != target {
+                                if let Expr::Located { span, .. } = &args[0] {
+                                    self.queries.push(Query {
+                                        module: alias,
+                                        owner: Owner::Literal(target),
+                                        target: id,
+                                        at: *span,
+                                    });
+                                }
+                            }
+                        }
+                    }
                 }
             }
             "TARGET" => {
