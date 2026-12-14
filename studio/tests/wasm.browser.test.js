@@ -1,0 +1,620 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chooseExample, verifyMenus } from './menu-helpers.js';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { verifyFirstSprite } from './first-sprite-helpers.js';
+import { verifyFiles } from './file-helpers.js';
+import { verifyKit } from './ui-kit-helpers.js';
+import { verifySignals } from './signal-helpers.js';
+import { verifyCostumes } from './costume-helpers.js';
+import { verifyTouch } from './touch-helpers.js';
+import { verifySpriteEvents } from './sprite-events-helpers.js';
+import { verifySprites } from './sprite-helpers.js';
+import { verifyAssets } from './assets-helpers.js';
+import { verifyStory } from './story-helpers.js';
+import { verifyRestart } from './restart-helpers.js';
+import { verifyDiagnostics } from './diagnostics-helpers.js';
+import { checkGravity, checkWorldAndProject, installPlayerSampler } from './game-helpers.js';
+
+const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+const mime = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.json': 'application/json; charset=utf-8',
+  '.wasm': 'application/wasm',
+};
+
+async function staticStudio(t) {
+  const wasmFiles = new Map();
+  const apiCalls = [];
+  const failed = [];
+  const root = resolve(dist);
+  await readFile(resolve(root, 'index.html')).catch(cause => {
+    throw new Error('Вначале соберите Studio: npm --prefix studio run build:wasm', { cause });
+  });
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const pathname = url.pathname;
+    if (pathname === '/api' || pathname.startsWith('/api/')) {
+      apiCalls.push(req.method + ' ' + pathname);
+      res.writeHead(404).end();
+      return;
+    }
+    const filename = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
+    if (!filename.startsWith(root + sep) || !['GET', 'HEAD'].includes(req.method)) {
+      failed.push(req.method + ' ' + pathname);
+      res.writeHead(405).end();
+      return;
+    }
+    try {
+      const body = await readFile(filename);
+      const extension = extname(filename);
+      if (extension === '.wasm') wasmFiles.set(pathname, Buffer.from(body.subarray(0, 8)));
+      res.writeHead(200, {
+        'Content-Type': mime[extension] || 'application/octet-stream',
+        'Content-Length': body.length,
+      }).end(req.method === 'HEAD' ? undefined : body);
+    } catch {
+      if (pathname !== '/favicon.ico') failed.push(req.method + ' ' + pathname);
+      res.writeHead(404).end();
+    }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
+  return { url: 'http://127.0.0.1:' + server.address().port, apiCalls, wasmFiles, failed };
+}
+
+async function collectCoin(page, player, x, y, score) {
+  const badge = score + ' / 5';
+  const deadline = Date.now() + 9000;
+  let key = null;
+  let position = await player();
+  const changeKey = async next => {
+    if (next === key) return;
+    if (key) await page.keyboard.up(key);
+    key = next;
+    if (key) await page.keyboard.down(key);
+  };
+  try {
+    while (Date.now() < deadline) {
+      if (await page.locator('#score-badge').textContent() === badge) return;
+      position = await player();
+      const dx = x - position.x, dy = y - position.y;
+      await changeKey(Math.abs(dx) >= Math.abs(dy) ?
+        (dx < 0 ? 'ArrowLeft' : 'ArrowRight') :
+        (dy < 0 ? 'ArrowUp' : 'ArrowDown'));
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+    assert.fail('Монета ' + score + ' не собрана; герой в ' + JSON.stringify(position));
+  } finally {
+    await changeKey(null);
+  }
+}
+
+test('Studio WASM: статический хост, блоки, пять монет, вывод и ошибки без /api', { timeout: 90000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 940 },
+    serviceWorkers: 'block',
+  });
+  const external = [];
+  await context.route('http*/**', route => {
+    if (new URL(route.request().url()).origin === studio.url) return route.continue();
+    external.push(route.request().url());
+    return route.abort();
+  });
+  const page = await context.newPage();
+  const errors = [];
+  const apiRequests = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => {
+    const p = new URL(r.url()).pathname;
+    if (p === '/api' || p.startsWith('/api/')) apiRequests.push(r.method() + ' ' + p);
+  });
+
+  page.setDefaultTimeout(7500);
+  const waitForCode = text => page.waitForFunction(value => {
+    const code = document.querySelector('#code-view');
+    return code.querySelector('.hl-keyword') && code.textContent.includes(value);
+  }, text);
+  await page.goto(studio.url);
+  await waitForCode('түргэн = 170');
+
+  // Проверяем настоящую правку и совпадение отправляемой программы с экспортом.
+  await page.locator('.blocklyBlockCanvas').getByText('170', { exact: true }).first().click();
+  const input = page.locator('input.blocklyHtmlInput');
+  await input.fill('240');
+  await input.press('Enter');
+  await waitForCode('түргэн = 240');
+  const download = page.waitForEvent('download');
+  await page.locator('#btn-download').click();
+  const projectFile = await download;
+  assert.equal(await readFile(await projectFile.path(), 'utf8'), await page.locator('#code-view').textContent());
+
+  await page.locator('#btn-run').click();
+  // Stop доступен и в процессе компиляции; ждём именно готовую сцену.
+  await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas'
+    && document.querySelector('#score-badge').textContent === '0 / 5');
+  assert.equal(await page.locator('#score-badge').textContent(), '0 / 5');
+  const player = await installPlayerSampler(page);
+  for (const [i, [x, y]] of [[115, 150], [185, 60], [260, 150], [345, 220], [390, 95]].entries()) {
+    await collectCoin(page, player, x, y, i + 1);
+  }
+  assert.equal(await page.locator('#score-badge').textContent(), '5 / 5');
+  await page.locator('#btn-stop').click();
+  await page.waitForSelector('#btn-stop:disabled');
+  await page.locator('#btn-run').click();
+  // Stop доступен и в процессе компиляции; ждём именно готовую сцену.
+  await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas'
+    && document.querySelector('#score-badge').textContent === '0 / 5');
+  assert.equal(await page.locator('#score-badge').textContent(), '0 / 5', 'повторный запуск сбрасывает игру');
+  await page.locator('#btn-stop').click();
+
+  await checkGravity(page);
+  await checkWorldAndProject(page, {
+    screenshot: process.env.TAAS_WORLD_SCREENSHOT,
+    bundlePath: process.env.TAAS_WORLD_BUNDLE,
+  });
+
+  // The same compiled artifact is produced and run by the native CLI test.
+  const inputFile = page.locator('#module-file');
+  const sample = fileURLToPath(new URL('./fixtures/икки.taasm', import.meta.url));
+  const before = await page.locator('#code-view').textContent();
+  await inputFile.setInputFiles(sample);
+  await page.locator('#btn-module-example').waitFor();
+  assert.equal(await page.locator('#code-view').textContent(), before, 'выбор не заменяет проект');
+  await page.locator('.blocklyToolboxCategory').filter({ hasText: 'икки' }).click();
+  await page.locator('.blocklyFlyout').getByText('икки.иккилээ', { exact: true }).first().waitFor();
+  await page.locator('.blocklyToolboxCategory').filter({ hasText: 'икки' }).click();
+  const runDemo = async () => {
+    await page.locator('#btn-module-example').click();
+    await waitForCode('суруй(м.иккилээ(21))');
+    await page.locator('#btn-run').click();
+    await page.locator('#output-view .output-line').filter({ hasText: /^42$/ }).waitFor();
+  };
+  await runDemo();
+  const savedModuleProject = page.waitForEvent('download');
+  await page.locator('#btn-file').click();
+  await page.locator('#btn-save-project').click();
+  const saved = await savedModuleProject;
+  assert.equal(saved.suggestedFilename(), 'taas_project.taasbundle');
+  const savedModuleManifest = JSON.parse(await readFile(await saved.path(), 'utf8')).manifest;
+  assert.equal(savedModuleManifest.version, 2);
+  assert.deepEqual(savedModuleManifest.modules.map(ref => ref.name), ['икки']);
+  assert.ok((await page.locator('#code-view').textContent()).includes('м.иккилээ(21)'));
+  await chooseExample(page, 'coins');
+  await page.locator('#btn-run').click();
+  await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas');
+  await page.locator('#btn-stop').click(); // Terminates the actual Worker.
+  const badVersion = await readFile(sample);
+  badVersion[7] = '9'.charCodeAt(0);
+  await inputFile.setInputFiles({ name: 'future.taasm', mimeType: 'application/octet-stream', buffer: badVersion });
+  await page.locator('#output-view .output-err').filter({ hasText: 'TAASMOD1' }).waitFor();
+  await runDemo(); // Re-install valid bytes after Stop + rejected replacement.
+
+  await chooseExample(page, 'sakha_loop');
+  await waitForCode('иһигэр 2-ттэн 6 дылы');
+  await page.locator('#btn-run').click();
+  await page.getByText('Түмүк сумма (3 суох): 17', { exact: true }).waitFor();
+
+  // Имя со служебным словом остаётся недопустимым для Rust-парсера.
+  await page.evaluate(() => Blockly.getMainWorkspace()
+    .getBlocksByType('taas_var_decl')[0].setFieldValue('арай', 'NAME'));
+  await waitForCode('баар арай = 0');
+  await page.locator('#btn-run').click();
+  await page.waitForSelector('#status-dot.is-error');
+  assert.ok((await page.locator('#output-view .output-err').first().textContent()).trim());
+
+  assert.ok(studio.wasmFiles.size > 0, 'браузер должен запросить WebAssembly-бинарник');
+  for (const [path, header] of studio.wasmFiles) {
+    assert.equal(header.toString('hex'), '0061736d01000000', 'валидный заголовок WASM: ' + path);
+  }
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(apiRequests, []);
+  assert.deepEqual(external, []);
+  assert.deepEqual(studio.failed, []);
+  assert.deepEqual(errors, []);
+});
+
+async function measureStage(page) {
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('#stage-canvas');
+    const box = canvas.getBoundingClientRect();
+    return Math.abs(canvas.width - box.width * devicePixelRatio) < 1 &&
+      Math.abs(canvas.height - box.height * devicePixelRatio) < 1;
+  });
+  return page.evaluate(() => {
+    const canvas = document.querySelector('#stage-canvas');
+    const ctx = canvas.getContext('2d');
+    const { width, height } = canvas;
+    const k = Math.min(width / 420, height / 300);
+    // Inspect the dark left padding of the speech bubble, plus the sky
+    // just outside it. All probes are in logical screen coordinates.
+    function dark(x, y) {
+      const px = Math.floor((width - 420 * k) / 2 + x * k);
+      const py = Math.floor((height - 300 * k) / 2 + y * k);
+      const [r, g, b] = ctx.getImageData(px, py, 1, 1).data;
+      return r < 85 && g < 95 && b < 105;
+    }
+    return {
+      width, height, dpr: devicePixelRatio,
+      player: window.testPlayerPosition(),
+      position: document.querySelector('#hero-position').textContent,
+      origin: document.querySelector('#camera-position').textContent,
+      hud: [dark(17, 24), dark(7, 24), dark(20, 6), dark(20, 43)],
+    };
+  });
+}
+
+test('Viewport2D: DPR 1/2, fullscreen и запасной режим, камера не двигает HUD', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  const errors = [];
+  for (const dpr of [1, 2]) {
+    const fallback = dpr === 2;
+    const context = await browser.newContext({
+      viewport: { width: 1240, height: 800 }, deviceScaleFactor: dpr, serviceWorkers: 'block',
+    });
+    await context.route('http*/**', async route => {
+      if (new URL(route.request().url()).origin !== studio.url) {
+        errors.push(route.request().url());
+        return route.abort();
+      }
+      if (fallback && route.request().isNavigationRequest()) {
+        const response = await route.fetch();
+        return route.fulfill({ response, headers: { ...response.headers(), 'permissions-policy': 'fullscreen=()' } });
+      }
+      return route.continue();
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(7500);
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(studio.url);
+    await chooseExample(page, 'world');
+    await installPlayerSampler(page);
+    await page.locator('#btn-run').click();
+    await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas');
+    const normal = await measureStage(page);
+    assert.equal(normal.dpr, dpr);
+    assert.equal(normal.position, '60, 240');
+    assert.equal(normal.origin, '0, 90');
+    assert.deepEqual(normal.hud, [true, false, false, false]);
+    assert.ok(Math.abs(normal.player.x - 60) < 2);
+
+    await page.locator('#btn-expand').click();
+    await page.waitForSelector('.stage-card.is-expanded');
+    assert.equal(await page.evaluate(() => !!document.fullscreenElement), !fallback);
+    const large = await measureStage(page);
+    assert.ok(large.width > normal.width * 2);
+    assert.equal(large.position, normal.position);
+    assert.equal(large.origin, normal.origin);
+    assert.deepEqual(large.hud, normal.hud);
+    assert.ok(Math.abs(large.player.x - 60) < 2);
+    if (fallback) {
+      await page.setViewportSize({ width: 760, height: 890 });
+      const portrait = await measureStage(page);
+      assert.ok(portrait.height > portrait.width - 80);
+      assert.equal(portrait.position, normal.position);
+      assert.deepEqual(portrait.hud, normal.hud);
+      assert.ok(Math.abs(portrait.player.x - 60) < 2);
+    }
+
+    await page.keyboard.down('ArrowRight');
+    try {
+      await page.waitForFunction(() => parseInt(document.querySelector('#hero-position').textContent, 10) > 540);
+    } finally {
+      await page.keyboard.up('ArrowRight');
+    }
+    const moved = await measureStage(page);
+    assert.ok(parseInt(moved.origin, 10) > 300);
+    assert.ok(Math.abs(moved.player.x - 210) < 2);
+    assert.deepEqual(moved.hud, normal.hud);
+    if (!fallback && process.env.TAAS_VIEWPORT_SCREENSHOT) {
+      await page.screenshot({ path: process.env.TAAS_VIEWPORT_SCREENSHOT });
+    }
+
+    // The existing on-screen directional pad remains usable when expanded.
+    const down = await page.locator('.pad-btn[data-key="Down"]').boundingBox();
+    await page.mouse.move(down.x + down.width / 2, down.y + down.height / 2);
+    await page.mouse.down();
+    try {
+      await page.waitForFunction(() =>
+        Number(document.querySelector('#hero-position').textContent.split(',')[1]) > 270);
+    } finally {
+      await page.mouse.up();
+    }
+    if (fallback) await page.keyboard.press('Escape');
+    else await page.locator('#btn-expand').click();
+    await page.waitForSelector('.stage-card:not(.is-expanded)');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'btn-expand');
+    assert.ok(await page.locator('.topbar #btn-stop').isEnabled());
+    assert.equal(await page.locator('#score-badge').textContent(), '2 / 4');
+    const restored = await measureStage(page);
+    assert.ok(Math.abs(restored.player.x - 210) < 2);
+    assert.deepEqual(restored.hud, normal.hud);
+    await page.locator('#btn-stop').click();
+    await context.close();
+  }
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+  assert.deepEqual(errors, []);
+});
+
+test('Studio WASM: черновик, перенос без генерации, палитра и узкий экран', { timeout: 35000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(7500);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('http*/**', route => {
+    if (new URL(route.request().url()).origin === studio.url) return route.continue();
+    errors.push(route.request().url());
+    return route.abort();
+  });
+  const snapshot = () => page.evaluate(() => Blockly.serialization.workspaces.save(Blockly.getMainWorkspace()));
+  const saved = () => page.evaluate(() => localStorage.getItem('taas.studio.draft.v1'));
+  const ready = speed => page.waitForFunction(v => {
+    const code = document.querySelector('#code-view');
+    return code.querySelector('.hl-keyword') && code.textContent.includes('түргэн = ' + v);
+  }, speed);
+
+  await page.goto(studio.url);
+  await ready(170);
+  assert.equal(await page.locator('.brand').count(), 0);
+  assert.equal(await saved(), null);
+  const rail = page.locator('.blocklyToolbox');
+  const events = rail.locator('.blocklyToolboxCategory').first();
+  const title = page.locator('.blocklyToolboxFlyout .blocklyFlyoutLabel text');
+  const original = await snapshot();
+  assert.ok((await rail.boundingBox()).width <= 76);
+  await events.hover();
+  assert.equal(await title.isVisible(), false);
+  await events.click();
+  await title.waitFor();
+  assert.equal(await title.textContent(), 'Түбэлтэ');
+  assert.equal(await rail.locator('[aria-selected="true"]').getAttribute('title'), 'Түбэлтэ');
+  await page.keyboard.press('Escape');
+  await title.waitFor({ state: 'hidden' });
+  await page.keyboard.press('ArrowDown');
+  await title.waitFor();
+  assert.equal(await title.textContent(), 'Хамсааһын');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await snapshot(), original);
+
+  await page.evaluate(() => {
+    // Intermediate field edits can already highlight '240' a frame before
+    // Blockly emits the final undoable change. Measure the drag separately.
+    window.speedCommitted = false;
+    Blockly.getMainWorkspace().addChangeListener(event => {
+      if (event.type === Blockly.Events.BLOCK_CHANGE && event.element === 'field' &&
+          event.name === 'NUM' && Number(event.newValue) === 240) window.speedCommitted = true;
+    });
+    const proto = Blockly.Generator.prototype;
+    const generate = proto.blockToCode;
+    window.generations = 0;
+    proto.blockToCode = function (...args) {
+      window.generations++;
+      return generate.apply(this, args);
+    };
+  });
+  await page.locator('.blocklyBlockCanvas').getByText('170', { exact: true }).first().click();
+  const input = page.locator('.blocklyHtmlInput');
+  await input.fill('240');
+  await input.press('Enter');
+  await page.waitForFunction(() => window.speedCommitted);
+  await ready(240);
+  const count = await page.evaluate(() => window.generations);
+  assert.ok(count > 0);
+  const x = original.blocks.blocks[0].x + 48;
+  await page.evaluate(() => Blockly.getMainWorkspace().getTopBlocks(true)[0].moveBy(48, 0));
+  await page.waitForFunction(x =>
+    JSON.parse(localStorage.getItem('taas.studio.draft.v1'))?.workspace.blocks.blocks[0].x === x, x);
+  assert.equal(await page.evaluate(() => window.generations), count);
+  const edited = await snapshot();
+  const file = await saved();
+  assert.deepEqual(JSON.parse(file).workspace, edited);
+  assert.equal(edited.blocks.blocks[0].y, original.blocks.blocks[0].y);
+
+  await page.reload();
+  await ready(170);
+  assert.equal(await saved(), file);
+  await page.locator('#btn-continue').click();
+  await ready(240);
+  assert.deepEqual(await snapshot(), edited);
+  await page.locator('#project-file').setInputFiles({
+    name: 'invalid.taasbundle', mimeType: 'application/json', buffer: Buffer.from('{'),
+  });
+  await page.locator('#output-view .output-err').first().waitFor();
+  assert.deepEqual(await snapshot(), edited);
+  assert.equal(await saved(), file);
+
+  await chooseExample(page, 'empty');
+  await page.locator('#btn-continue').waitFor();
+  assert.equal(await saved(), file);
+  await page.locator('#btn-continue').click();
+  await ready(240);
+  await page.setViewportSize({ width: 390, height: 850 });
+  assert.ok((await rail.boundingBox()).width <= 58);
+  await events.click();
+  await title.waitFor();
+  assert.equal(await title.textContent(), 'Түбэлтэ');
+  assert.deepEqual(await snapshot(), edited);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+  assert.deepEqual(errors, []);
+});
+
+test('Studio WASM: диагностика до запуска, переход к блоку и исправление', { timeout: 35000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' });
+  const external = [];
+  await page.route('http*/**', route => {
+    if (new URL(route.request().url()).origin === studio.url) return route.continue();
+    external.push(route.request().url());
+    return route.abort();
+  });
+  await verifyDiagnostics(page, studio.url);
+  assert.deepEqual(external, []);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: запоздалые ответы, повторный запуск, выбор модуля и XOR', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' });
+  const external = [];
+  await page.route('http*/**', route => {
+    if (new URL(route.request().url()).origin === studio.url) return route.continue();
+    external.push(route.request().url());
+    return route.abort();
+  });
+  await verifyRestart(page, studio.url);
+  assert.deepEqual(external, []);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: Кэпсээн, две ветки, клавиши и переносимый проект', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' });
+  const external = [];
+  await page.route('http*/**', route => {
+    if (new URL(route.request().url()).origin === studio.url) return route.continue();
+    external.push(route.request().url());
+    return route.abort();
+  });
+  await verifyStory(page, studio.url);
+  assert.deepEqual(external, []);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: PNG для игры и истории, настоящий Canvas и открытие v2 в чистом профиле', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyAssets(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: спрайты, drag, Undo, обе стороны Blockly, PNG и камера в fullscreen', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifySprites(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: события спрайтов, фонарь, Stop, перекрытие и камера', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifySpriteEvents(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: касание, обе ветки и диагностика цели', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyTouch(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: костюмы, порядок, три кадра двери, герой и перенос', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyCostumes(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: сообщение, ключ и дверь, повторный запуск и перенос', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifySignals(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: UI kit, всплывающие панели и защищённый черновик', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyKit(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: меню примеров и правки, горячие клавиши и буфер блоков', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyMenus(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: Файл: имя, два скачивания, разные костюмы и независимое открытие', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyFiles(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: первый спрайт из пустого проекта, дерево, два костюма, клик, Undo и перенос', { timeout: 65000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyFirstSprite(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});

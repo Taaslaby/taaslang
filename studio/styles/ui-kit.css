@@ -1,0 +1,226 @@
+/* Taas UI · opt in per element. No global button reset or Blockly overrides.
+   Host pages own placement. These primitives own all visual states. */
+:where(.ui-btn, .ui-field, .ui-pill, .ui-popup, .ui-overlay) {
+  box-sizing: border-box;
+  font-family: var(--font-ui);
+  color: var(--ui-ink);
+}
+:is(.ui-btn, .ui-pill, .ui-field)[hidden], .ui-pill:empty { display: none; }
+
+.ui-btn {
+  --face: var(--component-button-surface);
+  --over: var(--component-button-hover);
+  --edge: var(--component-button-edge);
+  --lift: var(--ui-shadow);
+  --down: var(--ui-accent-hover);
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  min-height: var(--size-control);
+  min-width: var(--size-compact);
+  padding: var(--space-7) var(--space-11);
+  border: var(--stroke-thin) solid var(--edge);
+  border-radius: var(--space-8) var(--radius-control) var(--space-7) var(--radius-control) /
+    var(--radius-control) var(--space-8) var(--radius-control) var(--space-7);
+  background: var(--face);
+  font: var(--weight-emphasis) var(--type-control)/var(--leading-hint) var(--font-ui);
+  box-shadow: inset 0 0 0 calc(var(--stroke-thin) / 3) var(--edge), 0 var(--space-2) var(--lift);
+  touch-action: manipulation;
+  cursor: pointer;
+  transition: background-color var(--motion-feedback) ease-out, border-color var(--motion-feedback),
+    box-shadow var(--motion-feedback), color var(--motion-feedback), opacity var(--motion-feedback);
+}
+.ui-btn--primary {
+  --face: var(--ui-accent);
+  --over: var(--ui-accent-hover);
+  --down: var(--ui-accent-pressed);
+  --lift: var(--ui-ink);
+  font-weight: var(--weight-strong);
+}
+.ui-btn--secondary { --face: var(--ui-paper); --over: var(--surface); }
+.ui-btn--danger {
+  --face: var(--component-stop-surface);
+  --over: var(--component-stop-hover);
+  --down: var(--component-stop-hover);
+  color: var(--component-stop-ink);
+}
+.ui-btn--quiet {
+  --face: transparent;
+  --edge: transparent;
+  --over: var(--surface);
+  --lift: transparent;
+}
+.ui-btn--panel {
+  --face: transparent;
+  --edge: transparent;
+  --lift: transparent;
+  --over: var(--panel-hover);
+  color: var(--panel-ink);
+}
+.ui-btn--icon {
+  width: var(--size-control);
+  padding: var(--space-3);
+  font-size: var(--type-title);
+}
+.ui-btn--compact {
+  min-height: var(--size-compact);
+  font-size: var(--type-caption);
+  padding: var(--space-3) var(--space-7);
+}
+.ui-btn--key {
+  min-height: var(--size-compact);
+  min-width: var(--size-key);
+  padding: 0 var(--space-6);
+  font-size: var(--type-key);
+  font-weight: var(--weight-strong);
+  user-select: none;
+}
+.ui-btn svg { flex: none; }
+.ui-btn:is([aria-pressed=true], .is-active, .is-upper, [data-existing=true]) {
+  --face: var(--ui-accent-hover);
+  --edge: var(--ui-ink);
+  --over: var(--ui-accent);
+  --lift: var(--ui-shadow);
+  color: var(--ui-ink);
+}
+.ui-btn--toggle[aria-pressed=true] {
+  --face: var(--ui-accent);
+  --over: var(--ui-accent-hover);
+}
+.ui-btn:enabled:hover {
+  background: var(--over);
+  box-shadow: inset 0 0 0 calc(var(--stroke-thin) / 2) var(--edge), 0 var(--space-2) var(--edge);
+}
+.ui-btn:enabled:is(:active, .is-pressed) {
+  background: var(--down);
+  color: var(--ui-ink);
+  box-shadow: inset 0 var(--space-2) var(--ui-shadow);
+}
+.ui-btn:disabled {
+  opacity: var(--opacity-disabled);
+  box-shadow: none;
+  cursor: default;
+}
+.ui-field {
+  min-width: 0;
+  min-height: var(--size-compact);
+  padding-inline: var(--space-4);
+  border: var(--stroke-thin) solid var(--ui-ink);
+  border-radius: var(--radius-control) var(--space-7);
+  background: var(--ui-surface);
+  transition: background-color var(--motion-feedback), box-shadow var(--motion-feedback);
+}
+.ui-field:hover:enabled { background: var(--ui-paper); }
+.ui-field:disabled { opacity: var(--opacity-disabled); }
+:is(.ui-btn, .ui-field):focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus);
+  outline-offset: var(--focus-ring-gap);
+}
+.ui-btn--panel:focus-visible { outline-color: var(--panel-focus); }
+
+/* Small status labels stay separate from actionable buttons. */
+.ui-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  max-width: 100%;
+  min-height: var(--size-glyph);
+  padding: var(--space-3) var(--space-9);
+  font: var(--weight-emphasis) var(--type-caption)/var(--leading-body) var(--font-ui);
+  overflow-wrap: anywhere;
+  border: var(--stroke-thin) solid currentColor;
+  border-radius: var(--radius-tab) var(--space-10) var(--radius-tab) var(--space-11);
+  background: var(--ui-surface);
+  transition: color var(--motion-feedback), background-color var(--motion-feedback);
+  animation: ui-appear var(--motion-notice) ease-out;
+}
+.ui-pill--selected { background: var(--ui-accent-hover); }
+.ui-pill--success { color: var(--restore-ink); background: var(--restore-surface); }
+.ui-pill--warning, .ui-pill.is-warning { color: var(--status-warning); background: var(--caution-surface); }
+.ui-pill--alert { color: var(--output-alert-ink); background: var(--output-alert-surface); }
+.ui-pill--toast {
+  color: var(--on-dark);
+  background: var(--ui-ink);
+  border-color: var(--ui-ink);
+  box-shadow: var(--space-2) var(--space-2) var(--ui-shadow);
+  padding: var(--space-7) var(--space-12);
+  border-radius: var(--radius-panel) var(--radius-control);
+  pointer-events: none;
+}
+
+/* The inert siblings and the focus loop are managed by src/ui/popup.js. */
+html[data-ui-blocked], html[data-ui-blocked] body { overflow: hidden; }
+.ui-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 11000;
+  display: grid;
+  place-items: center;
+  padding: var(--space-16);
+  background: var(--ui-veil);
+  overscroll-behavior: contain;
+  animation: ui-appear var(--motion-notice) ease-out;
+}
+.ui-popup {
+  position: relative;
+  width: min(100%, 26rem);
+  max-height: calc(100dvh - var(--space-16) * 2);
+  min-width: 0;
+  padding: var(--size-glyph);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  border: var(--stroke-heavy) solid var(--ui-ink);
+  border-radius: var(--space-16) var(--radius-tab) var(--space-14) var(--radius-tab);
+  box-shadow: var(--space-3) var(--space-4) var(--ui-ink);
+  background: var(--ui-surface);
+  animation: ui-arrive var(--motion-popup) ease-out;
+}
+.ui-popup h2 {
+  margin: 0 var(--size-control) var(--space-10) 0;
+  font: var(--weight-strong) var(--type-title)/var(--leading-hint) var(--font-ui);
+}
+.ui-popup p { margin: 0; font: var(--type-body)/var(--leading-code) var(--font-ui); }
+.ui-popup-field {
+  display: grid;
+  gap: var(--space-5);
+  margin-top: var(--space-12);
+  font-weight: var(--weight-emphasis);
+}
+.ui-popup-field input { min-height: var(--size-touch); padding-inline: var(--space-9); }
+.ui-popup-error:not(:empty) {
+  display: block;
+  margin-block-start: var(--space-6);
+  color: var(--output-alert-ink);
+}
+.ui-popup-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  margin-top: var(--size-glyph);
+}
+.ui-popup-actions .ui-btn { min-height: var(--size-touch); }
+.ui-popup-close {
+  position: absolute;
+  top: var(--space-12);
+  right: var(--space-12);
+  --edge: transparent;
+  --lift: transparent;
+  --over: var(--ui-recess);
+}
+@media (max-width: 420px) {
+  .ui-popup { padding: var(--space-16); }
+  .ui-popup-actions .ui-btn { flex: 1 1 auto; }
+}
+@keyframes ui-appear { from { opacity: 0; } }
+@keyframes ui-arrive { from { opacity: 0; transform: translateY(var(--space-7)); } }
+@media (prefers-reduced-motion: reduce) {
+  .ui-btn, .ui-field, .ui-pill, .ui-overlay, .ui-popup { transition: none; animation: none; }
+}
+@media (forced-colors: active) {
+  .ui-btn:is([aria-pressed=true],.is-active,[data-existing=true]) { outline: solid var(--stroke-heavy) Highlight; }
+  .ui-btn:disabled { opacity: 1; }
+}

@@ -1,0 +1,124 @@
+/* A fixed-width rail; selection never moves the Blockly workspace. */
+#blockly-div {
+  --rail: var(--component-palette-rail);
+  --tab: var(--component-palette-height);
+  --gap: var(--component-palette-gap);
+  --panel: color-mix(in srgb, var(--selected-tab, var(--category-events-tab)) 50%, var(--palette-tint));
+}
+#blockly-div .blocklyToolbox {
+  width: var(--rail);
+  padding: var(--space-10) 0 var(--space-8) var(--space-8);
+  border: none;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+#blockly-div .blocklyToolboxCategoryContainer { --swatch: var(--category-module-tab); }
+#blockly-div .blocklyToolboxCategoryContainer:has(.taas-icon-events) { --swatch: var(--category-events-tab); }
+#blockly-div .blocklyToolboxCategoryContainer:has(.taas-icon-motion) { --swatch: var(--category-motion-tab); }
+#blockly-div .blocklyToolboxCategoryContainer:has(.taas-icon-control) { --swatch: var(--category-control-tab); }
+#blockly-div .blocklyToolboxCategoryContainer:has(.taas-icon-sensing) { --swatch: var(--category-sensing-tab); }
+#blockly-div .blocklyToolboxCategoryContainer:has(.taas-icon-operators) { --swatch: var(--category-operators-tab); }
+#blockly-div .blocklyToolboxCategoryContainer:has(.taas-icon-variables) { --swatch: var(--category-variables-tab); }
+#blockly-div .blocklyToolboxCategoryContainer:has(.taas-icon-functions) { --swatch: var(--category-functions-tab); }
+#blockly-div .blocklyToolboxCategoryContainer:has(.taas-icon-output) { --swatch: var(--category-output-tab); }
+#blockly-div .blocklyToolboxCategory {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--tab);
+  margin: 0 var(--space-5) var(--gap) 0;
+  padding: 0;
+  border: none !important;
+  border-radius: var(--radius-tab);
+  background: var(--swatch) !important;
+  color: var(--ink) !important;
+  box-shadow: inset 0 calc(-1 * var(--space-2)) 0 var(--palette-shadow);
+  cursor: pointer;
+}
+#blockly-div [aria-selected="true"] > .blocklyToolboxCategory {
+  margin-right: 0;
+  padding-right: var(--space-5);
+  border-radius: var(--radius-tab) 0 0 var(--radius-tab);
+  background: linear-gradient(90deg, var(--swatch) 36%, var(--panel)) !important;
+  box-shadow: none;
+}
+#blockly-div [aria-selected="false"] > .blocklyToolboxCategory:hover { box-shadow: inset 0 0 0 var(--space-2) var(--palette-hover); }
+#blockly-div .blocklyToolboxCategoryContainer:focus-visible > .blocklyToolboxCategory {
+  outline: var(--focus-ring-width) solid var(--component-palette-focus);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+#blockly-div .blocklyTreeRowContentContainer { display: flex; padding: 0; align-items: center; }
+#blockly-div .blocklyToolboxCategoryLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#blockly-div [class^="taas-icon-"] {
+  width: var(--component-palette-icon);
+  height: var(--component-palette-icon);
+  background: var(--category-art, none) center / var(--component-palette-glyph) var(--component-palette-glyph) no-repeat;
+}
+.taas-icon-events { --category-art: url('../assets/icons/events.svg'); }
+.taas-icon-motion { --category-art: url('../assets/icons/motion.svg'); }
+.taas-icon-control { --category-art: url('../assets/icons/control.svg'); }
+.taas-icon-operators { --category-art: url('../assets/icons/operators.svg'); }
+.taas-icon-functions { --category-art: url('../assets/icons/functions.svg'); }
+
+/* Keep the three original sprite slots, including their mobile scale. */
+#blockly-div :is(.taas-icon-sensing, .taas-icon-variables, .taas-icon-output) {
+  background: url('../assets/categories.svg') var(--offset, 0) 0/224px 28px no-repeat;
+}
+.taas-icon-sensing { --offset: -84px; }
+.taas-icon-variables { --offset: -140px; }
+.taas-icon-output { --offset: -196px; }
+#blockly-div .taas-icon-module { background: none; }
+.taas-icon-module::before { content: "{}"; font: var(--weight-strong) var(--type-symbol)/var(--component-palette-icon) var(--font-mono); color: var(--palette-module); }
+#blockly-div .blocklyToolboxFlyout .blocklyFlyoutBackground {
+  fill: var(--panel) !important;
+  fill-opacity: 1 !important;
+}
+#blockly-div .blocklyToolboxFlyout .blocklyFlyoutLabel text {
+  font: var(--weight-strong) var(--type-title) var(--font-ui);
+  fill: var(--component-palette-title);
+  text-anchor: middle;
+}
+
+/* Ink follows the path Blockly measured. No overlay outside its hit area. */
+#blockly-div .blocklyBlockCanvas .blocklyPath { stroke-width: 1.25; }
+#blockly-div :is(.taas-command, .taas-event-head):not(.blocklyInsertionMarker) > .blocklyPath:not(.blocklyPathSelected) {
+  stroke: var(--component-editor-block-ink);
+  stroke-width: var(--component-editor-block-stroke);
+  stroke-linejoin: round;
+}
+#blockly-div :is(.taas-event-head, .taas_game_send) > :is(.blocklyLabelField, .blocklyDropdownField) > .blocklyText {
+  fill: var(--component-editor-block-ink) !important;
+}
+#blockly-div .taas-event-head > .blocklyDropdownField > .blocklyDropdownRect {
+  fill: var(--category-events-tab);
+  stroke: var(--component-editor-block-ink);
+}
+#blockly-div .taas-event-head.blocklySelected > .blocklyPath.blocklyPathSelected {
+  stroke: var(--focus);
+  stroke-width: var(--focus-ring-width);
+  filter: none;
+  pointer-events: none;
+}
+#blockly-div .taas-bookmark { fill: var(--component-editor-block-ink); }
+#blockly-div .taas-bookmark image { image-rendering: pixelated; }
+#blockly-div .blocklyZoom > image { opacity: var(--opacity-zoom); }
+#blockly-div .blocklyZoom > image:hover { opacity: 1; }
+#blockly-div .blocklyTrash { opacity: var(--opacity-trash); }
+
+@media (max-width: 760px), (max-height: 800px) {
+  #blockly-div { --rail: var(--component-palette-rail-medium); --tab: var(--component-palette-height-medium); --gap: var(--component-palette-gap-medium); }
+}
+@media (max-width: 620px), (max-height: 600px) {
+  #blockly-div { --rail: var(--component-palette-rail-small); --tab: var(--component-palette-height-small); --gap: var(--component-palette-gap-small); }
+  #blockly-div .blocklyToolbox { padding: var(--space-6) 0 var(--space-6) var(--space-4); }
+  #blockly-div :is(.taas-icon-sensing, .taas-icon-variables, .taas-icon-output, .taas-icon-module) {
+    transform: scale(.85);
+  }
+}

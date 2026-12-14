@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="20" viewBox="0 0 160 20" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+  <!-- One 20 × 20 icon per Blockly category; CSS selects each via its class. -->
+  <g stroke="#15563b"><path d="M4 17V3"/><path d="M4 4c5-3 7 3 12 0v8c-5 3-7-3-12 0z" fill="#44ca73"/></g>
+  <g stroke="#2557a1"><path d="M23 10h14m-5-5 5 5-5 5M27 6l-4 4 4 4"/></g>
+  <g stroke="#514428"><path d="M44 8a6 6 0 0 1 11-2l1 2m-5 0h5V3m0 9a6 6 0 0 1-11 2l-1-2m5 0h-5v5"/></g>
+  <g stroke="#4c316d"><path d="M62 10Q70-1 78 10Q70 21 62 10Z"/><circle cx="70" cy="10" r="2.5" fill="#84daca"/></g>
+  <path stroke="#613946" d="M83 6h6m-3-3v6m6-3h5m-13 6 4 4m0-4-4 4m8-3h5m-5 3h5"/>
+  <g stroke="#4d4975"><path d="m103 6 7-3 7 3v8l-7 3-7-3z" fill="#e1cefa"/><path d="m103 6 7 3 7-3m-7 3v8"/></g>
+  <path stroke="#693850" d="m125 15 3-10q1-3 4-2m-9 5h8m0 4 5 5m0-5-5 5"/>
+  <path stroke="#475c74" d="M143 3h14v11h-8l-4 3v-3h-2zm3 4h8m-8 3h5" fill="#d7e5ef"/>
+</svg>

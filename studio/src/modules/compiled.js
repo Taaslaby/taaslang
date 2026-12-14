@@ -1,0 +1,97 @@
+import { labelledToolbox } from '../blockly/palette.js';
+import { themeValue } from '../blockly/theme.js';
+import { addModule, registeredModules } from './registry.js';
+
+const LIMIT = 256 * 1024;
+const colour = themeValue('category-module-block');
+
+function example({ type, inputs }) {
+  const print = { type: 'taas_print', inputs: { VAL: { block: { type, inputs } } } };
+  const hat = { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: print } } };
+  return { blocks: { languageVersion: 0, blocks: [hat] } };
+}
+
+export function mountModulePicker({ B, workspace, toolbox, generator, runtime, t, isBusy, open, onError }) {
+  const picker = document.getElementById('module-picker');
+  if (!runtime.cancel) return null;
+  picker.hidden = false;
+  const input = document.getElementById('module-file');
+  const choose = document.getElementById('btn-module');
+  const demo = document.getElementById('btn-module-example');
+  let selected;
+  let pending;
+
+  function cancelPending() {
+    if (!pending) return;
+    pending.abort();
+    pending = undefined;
+    choose.disabled = demo.disabled = false;
+  }
+
+  function displayToolbox() {
+    workspace.updateToolbox(labelledToolbox({
+      ...toolbox,
+      contents: [...toolbox.contents, ...registeredModules().map(entry => ({
+        kind: 'category', name: entry.info.name, colour, contents: entry.blocks,
+      }))],
+    }));
+  }
+
+  choose.addEventListener('click', () => input.click());
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    cancelPending();
+    const ticket = new AbortController();
+    pending = ticket;
+    choose.disabled = demo.disabled = true;
+    try {
+      if (isBusy()) throw new Error('moduleStop');
+      if (file.size > LIMIT) throw new Error('moduleLarge');
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (ticket !== pending) return;
+      if (!globalThis.crypto?.subtle) throw new Error('moduleSecure');
+      const [info, hash] = await Promise.all([
+        runtime.request('inspectModule', bytes, ticket.signal),
+        crypto.subtle.digest('SHA-256', bytes),
+      ]);
+      const sha256 = Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('');
+      if (ticket !== pending) return;
+      if (!info.ok) throw new Error(info.error);
+      if (isBusy()) throw new Error('moduleStop');
+      const { entry, undo } = addModule(B, generator, { ...info, sha256 }, bytes);
+      try {
+        displayToolbox();
+      } catch (error) {
+        undo();
+        displayToolbox();
+        throw error;
+      }
+      selected = entry;
+      document.getElementById('module-name').textContent =
+        registeredModules().map(m => m.info.name).join(' · ');
+      demo.hidden = false;
+    } catch (error) {
+      if (ticket === pending) onError(t(error.message));
+    } finally {
+      if (ticket === pending) {
+        pending = undefined;
+        choose.disabled = demo.disabled = false;
+      }
+    }
+  });
+  demo.addEventListener('click', () => open(example(selected.blocks[0])));
+  return {
+    cancelPending,
+    async prepare(signal) {
+      // A stopped Worker loses its module cache. Rehydrate only accepted bytes.
+      for (const { info, bytes } of registeredModules()) {
+        const result = await runtime.request('installModule', bytes, signal);
+        if (!result.ok || result.name !== info.name || result.fingerprint !== info.fingerprint) {
+          throw new Error(result.error ?? t('moduleInvalid'));
+        }
+      }
+    },
+  };
+}

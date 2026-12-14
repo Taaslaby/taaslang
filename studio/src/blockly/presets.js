@@ -1,0 +1,320 @@
+import { alaasPreset } from '../story/alaas.js';
+
+const num = (n) => ({ block: { type: 'taas_number', fields: { NUM: n } } });
+const txt = (t) => ({ block: { type: 'taas_text', fields: { TEXT: t } } });
+const vget = (name) => ({ block: { type: 'taas_var_get', fields: { NAME: name } } });
+
+function keyMoveIf(key, dxBlock, dyBlock, next) {
+  const block = {
+    type: 'taas_if',
+    inputs: {
+      COND: { block: { type: 'taas_key_pressed', fields: { KEY: key } } },
+      THEN: {
+        block: {
+          type: 'taas_game_move',
+          inputs: { DX: dxBlock, DY: dyBlock },
+        },
+      },
+    },
+  };
+  if (next) block.next = { block: next };
+  return block;
+}
+
+// The idle canvas and the blocks use the same starting layout. Once the
+// program is running, only the runtime's frame determines the scene.
+export const JUMP_LEVEL = {
+  x: 50, y: 150, gravity: 900,
+  coins: [{ x: 50, y: 100 }, { x: 210, y: 160 }, { x: 365, y: 95 }],
+};
+
+const block = (type, inputs) => ({ type, inputs });
+const point = ({ x, y }) => ({ X: num(x), Y: num(y) });
+const size = ({ width, height }) => ({ WIDTH: num(width), HEIGHT: num(height) });
+const stack = (...items) => items.reduceRight((next, item) => ({ ...item, next: { block: next } }));
+
+function jumpPreset() {
+  const level = JUMP_LEVEL;
+  const start = stack(
+    block('taas_game_scene', point(level)),
+    block('taas_game_gravity', { G: num(level.gravity) }),
+    ...level.coins.map(coin => block('taas_game_coin', point(coin))),
+    block('taas_game_say', { TEXT: txt('← → хамсаа   ↑ ыстан') }),
+  );
+
+  const step = {
+    type: 'taas_var_decl', fields: { NAME: 'хаамыы' },
+    inputs: { VAL: { block: {
+      type: 'taas_arith', fields: { OP: '*' },
+      inputs: { A: num(170), B: { block: { type: 'taas_dt' } } },
+    } } },
+  };
+  const tick = stack(
+    step,
+    keyMoveIf('Left', { block: block('taas_neg', { X: vget('хаамыы') }) }, num(0)),
+    keyMoveIf('Right', vget('хаамыы'), num(0)),
+    block('taas_if', {
+      COND: { block: { type: 'taas_key_pressed', fields: { KEY: 'Up' } } },
+      THEN: { block: block('taas_game_jump', { SPEED: num(640) }) },
+    }),
+    block('taas_if', {
+      COND: { block: {
+        type: 'taas_compare', fields: { OP: '==' },
+        inputs: { A: { block: { type: 'taas_game_score' } }, B: num(level.coins.length) },
+      } },
+      THEN: { block: block('taas_game_say', { TEXT: txt('Бары монеталар хомулуннулар!') }) },
+    }),
+  );
+  return { blocks: { languageVersion: 0, blocks: [
+    { type: 'taas_on_start', x: 24, y: 20, inputs: { BODY: { block: start } } },
+    { type: 'taas_on_tick', x: 24, y: 400, inputs: { BODY: { block: tick } } },
+  ] } };
+}
+
+function worldPreset() {
+  const start = stack(
+    block('taas_game_world', { ...size({ width: 1280, height: 480 }), ...point({ x: 60, y: 240 }) }),
+    block('taas_game_camera', size({ width: 420, height: 300 })),
+    ...[185, 425, 720, 1170].map(x => block('taas_game_coin', point({ x, y: 240 }))),
+    block('taas_game_say', { TEXT: txt('Түөрт монетаны хомуй! →') }),
+  );
+  const step = {
+    type: 'taas_var_decl', fields: { NAME: 'хаамыы' },
+    inputs: { VAL: { block: {
+      type: 'taas_arith', fields: { OP: '*' },
+      inputs: { A: num(240), B: { block: { type: 'taas_dt' } } },
+    } } },
+  };
+  const backward = () => ({ block: block('taas_neg', { X: vget('хаамыы') }) });
+  const tick = stack(
+    step,
+    keyMoveIf('Left', backward(), num(0)),
+    keyMoveIf('Right', vget('хаамыы'), num(0)),
+    keyMoveIf('Up', num(0), backward()),
+    keyMoveIf('Down', num(0), vget('хаамыы')),
+    block('taas_if', {
+      COND: { block: {
+        type: 'taas_compare', fields: { OP: '==' },
+        inputs: { A: { block: { type: 'taas_game_score' } }, B: num(4) },
+      } },
+      THEN: { block: block('taas_game_say', { TEXT: txt('Бары монеталар хомулуннулар!') }) },
+    }),
+  );
+  return { blocks: { languageVersion: 0, blocks: [
+    { type: 'taas_on_start', x: 24, y: 20, inputs: { BODY: { block: start } } },
+    { type: 'taas_on_tick', x: 24, y: 448, inputs: { BODY: { block: tick } } },
+  ] } };
+}
+
+export const PRESETS = {
+  story: alaasPreset(),
+  world: worldPreset(),
+  jump: jumpPreset(),
+  coins: {
+    blocks: {
+      languageVersion: 0,
+      blocks: [
+        {
+          type: 'taas_on_start',
+          x: 24,
+          y: 20,
+          inputs: {
+            BODY: {
+              block: {
+                type: 'taas_var_decl',
+                fields: { NAME: 'түргэн' },
+                inputs: { VAL: num(170) },
+                next: {
+                  block: {
+                    type: 'taas_game_say',
+                    inputs: { TEXT: txt('Биэс монетаны стрелканан хомуй!') },
+                  },
+                },
+              },
+            },
+          },
+        },
+        {
+          type: 'taas_on_tick',
+          x: 24,
+          y: 224,
+          inputs: {
+            BODY: {
+              block: {
+                type: 'taas_var_decl',
+                fields: { NAME: 'хаамыы' },
+                inputs: {
+                  VAL: {
+                    block: {
+                      type: 'taas_arith',
+                      fields: { OP: '*' },
+                      inputs: {
+                        A: vget('түргэн'),
+                        B: { block: { type: 'taas_dt' } },
+                      },
+                    },
+                  },
+                },
+                next: {
+                  block: keyMoveIf(
+                    'Left',
+                    { block: { type: 'taas_neg', inputs: { X: vget('хаамыы') } } },
+                    num(0),
+                    keyMoveIf(
+                      'Right',
+                      vget('хаамыы'),
+                      num(0),
+                      keyMoveIf(
+                        'Up',
+                        num(0),
+                        { block: { type: 'taas_neg', inputs: { X: vget('хаамыы') } } },
+                        keyMoveIf(
+                          'Down',
+                          num(0),
+                          vget('хаамыы'),
+                          {
+                            type: 'taas_var_decl',
+                            fields: { NAME: 'ахсаан' },
+                            inputs: { VAL: { block: { type: 'taas_game_score' } } },
+                            next: {
+                              block: {
+                                type: 'taas_if_else',
+                                inputs: {
+                                  COND: {
+                                    block: {
+                                      type: 'taas_sov_compare',
+                                      fields: { OP: 'lt' },
+                                      inputs: { A: vget('ахсаан'), B: num(5) },
+                                    },
+                                  },
+                                  THEN: {
+                                    block: {
+                                      type: 'taas_game_say',
+                                      inputs: {
+                                        TEXT: {
+                                          block: {
+                                            type: 'taas_join',
+                                            inputs: {
+                                              A: {
+                                                block: {
+                                                  type: 'taas_join',
+                                                  inputs: {
+                                                    A: txt('Монета: '),
+                                                    B: vget('ахсаан'),
+                                                  },
+                                                },
+                                              },
+                                              B: txt(' / 5'),
+                                            },
+                                          },
+                                        },
+                                      },
+                                    },
+                                  },
+                                  ELSE: {
+                                    block: {
+                                      type: 'taas_game_say',
+                                      inputs: { TEXT: txt('Бары монеталар хомулуннулар!') },
+                                    },
+                                  },
+                                },
+                              },
+                            },
+                          }
+                        )
+                      )
+                    )
+                  ),
+                },
+              },
+            },
+          },
+        },
+      ],
+    },
+  },
+
+  sakha_loop: {
+    blocks: {
+      languageVersion: 0,
+      blocks: [
+        {
+          type: 'taas_on_start',
+          x: 24,
+          y: 24,
+          inputs: {
+            BODY: {
+              block: {
+                type: 'taas_var_decl',
+                fields: { NAME: 'сумма' },
+                inputs: { VAL: num(0) },
+                next: {
+                  block: {
+                    type: 'taas_for_range',
+                    fields: { VAR: 'i' },
+                    inputs: {
+                      FROM: num(2),
+                      TO: num(6),
+                      BODY: {
+                        block: {
+                          type: 'taas_if_not',
+                          inputs: {
+                            COND: {
+                              block: {
+                                type: 'taas_sov_compare',
+                                fields: { OP: 'eq' },
+                                inputs: { A: vget('i'), B: num(3) },
+                              },
+                            },
+                            THEN: {
+                              block: {
+                                type: 'taas_var_set',
+                                fields: { NAME: 'сумма', OP: '+=' },
+                                inputs: { VAL: vget('i') },
+                                next: {
+                                  block: {
+                                    type: 'taas_print',
+                                    inputs: {
+                                      VAL: {
+                                        block: {
+                                          type: 'taas_join',
+                                          inputs: { A: txt('Эбэбит: '), B: vget('i') },
+                                        },
+                                      },
+                                    },
+                                  },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                    next: {
+                      block: {
+                        type: 'taas_print',
+                        inputs: {
+                          VAL: {
+                            block: {
+                              type: 'taas_join',
+                              inputs: {
+                                A: txt('Түмүк сумма (3 суох): '),
+                                B: vget('сумма'),
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
+    },
+  },
+
+  empty: { blocks: { languageVersion: 0, blocks: [] } },
+};

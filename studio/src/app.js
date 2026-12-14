@@ -1,0 +1,98 @@
+import { mountEditor } from './blockly/editor.js';
+import { PRESETS } from './blockly/presets.js';
+import { mountStageInput } from './game/input.js';
+import { mountStagePanel } from './game/panel.js';
+import { mountSpriteInspector } from './game/sprite-inspector.js';
+import { mountModulePicker } from './modules/compiled.js';
+import { ProjectAssets } from './project/assets.js';
+import { mountProject } from './project/files.js';
+import { createRuntime } from './runtime/client.js';
+import { createRunSession } from './runtime/session.js';
+import { mountControls } from './ui/controls.js';
+import { mountInspector } from './ui/inspector.js';
+
+const B = window.Blockly;
+const runtime = createRuntime(document.documentElement.dataset.runtime === 'wasm');
+const controls = mountControls();
+const { t } = controls;
+let assets = new ProjectAssets();
+const stage = mountStagePanel(t, id => assets.get(id));
+const inspector = mountInspector({ closeStage: stage.close, t });
+const { output } = inspector;
+const editor = mountEditor({ B, runtime, t, display: inspector.source });
+const { workspace, generator, toolbox } = editor;
+
+const sprites = mountSpriteInspector({ B, workspace, stage, t, showScene: inspector.showScene });
+const session = createRunSession({
+  runtime, input: mountStageInput(stage.pick), stage, output, t,
+  status(mode, stop) {
+    controls.status(mode, stop);
+    sprites.running(mode === 'running');
+  },
+});
+const modules = mountModulePicker({
+  B, generator, workspace, toolbox, runtime, t, isBusy: session.busy,
+  open: state => open('module', state), onError: output.error,
+});
+const project = mountProject({
+  B, workspace, open, t, toast: controls.toast,
+  onAssets: sprites.choices,
+  onApply(state) {
+    session.stop();
+    stage.preview(state);
+    sprites.refresh(false);
+  },
+  onError(error) {
+    if (error.message.startsWith('moduleReconnect:')) {
+      const name = error.message.slice('moduleReconnect:'.length);
+      output.error(t('moduleReconnect') + ' «' + name + '.taasm»');
+      return;
+    }
+    const key = ['bundleVersion', 'bundleLarge', 'bundleExternal', 'assetInvalid',
+      'assetLarge', 'assetFull', 'assetMissing'].includes(error.message)
+      ? error.message : 'bundleInvalid';
+    output.error(t(key));
+  },
+});
+
+// Finish the workspace transaction before touching the draft or current run.
+function open(name, state = PRESETS[name], imported, opener, stem) {
+  return project.switchWhenSafe(() => apply(name, state, imported, stem), opener);
+}
+
+function apply(name, state, imported, stem) {
+  // A built-in example replaces blocks only. New sheet, file, module
+  // example and restored draft instead receive their own asset list.
+  const next = imported ?? (name === 'empty' || name === 'module' ? new ProjectAssets() : assets);
+  editor.load(state, next);
+  modules?.cancelPending();
+  session.stop();
+  if (assets !== next) {
+    assets.dispose();
+    assets = next;
+  }
+  project.loaded(name, stem);
+  stage.preview(state);
+  sprites.loaded();
+  inspector.reset();
+  controls.preset(name);
+  return true;
+}
+
+controls.bind({
+  open, read: editor.read, edits: editor.edits, files: project,
+  stop() { session.stop(); sprites.refresh(); },
+  run() {
+    project.cancelOpen();
+    modules?.cancelPending();
+    return session.run(editor.read(), modules?.prepare);
+  },
+  onLanguage() {
+    project.display();
+    editor.translate();
+    inspector.translate();
+    stage.translate(session.playing());
+    if (!session.busy()) sprites.refresh(false);
+  },
+});
+open('coins');

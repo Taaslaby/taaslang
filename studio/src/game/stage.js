@@ -1,0 +1,281 @@
+import { paintSprite, spriteSize } from './sprites.js';
+import { drawBackground } from '../render/background.js';
+import { project, Viewport2D } from '../render/viewport.js';
+import { gameFrame, SCREEN } from './frame.js';
+
+// Одна статичная подложка для всех кадров вместо отрисовки пейзажа на каждом тике.
+function makeBackdrop(w, h) {
+  const bg = document.createElement('canvas');
+  bg.width = w;
+  bg.height = h;
+  const ctx = bg.getContext('2d');
+  ctx.fillStyle = '#e1f3f5';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#a8d1d8';
+  for (let x = 15; x < w; x += 30) {
+    for (let y = 15; y < h; y += 30) ctx.fillRect(x, y, 2, 2);
+  }
+
+  ctx.fillStyle = '#ffdb81';
+  ctx.fillRect(343, 21, 28, 36);
+  ctx.fillRect(339, 25, 36, 28);
+  ctx.fillStyle = '#fffdf1';
+  for (const [x, y] of [[256, 39], [327, 56], [42, 87]]) {
+    ctx.fillRect(x, y, 53, 5);
+    ctx.fillRect(x + 8, y - 5, 29, 5);
+    ctx.fillRect(x + 12, y - 10, 14, 5);
+  }
+
+  function ridge(points, colour) {
+    ctx.fillStyle = colour;
+    for (let i = 1; i < points.length; i++) {
+      const [x0, y0] = points[i - 1];
+      const [x1, y1] = points[i];
+      for (let x = x0; x < x1; x += 4) {
+        const y = y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+        ctx.fillRect(x, Math.round(y / 4) * 4, 4, h);
+      }
+    }
+  }
+  ridge([[0,205],[32,218],[88,171],[152,224],[194,193],[270,234],[344,174],[420,218]], '#c1dfe5');
+  ridge([[0,221],[72,194],[120,232],[208,220],[314,247],[392,202],[420,210]], '#aacfd7');
+  ridge([[0,236],[80,257],[184,236],[288,265],[360,244],[420,226]], '#89bdb8');
+  ridge([[0,270],[124,283],[228,268],[332,292],[420,253]], '#6eaba1');
+  for (const [x, y] of [[8,246], [33,263], [60,268], [196,270], [382,271], [404,253]]) {
+    ctx.fillStyle = '#518f89';
+    ctx.fillRect(x - 2, y - 28, 4, 31);
+    for (let i = 1; i <= 3; i++) ctx.fillRect(x - i * 3, y - 28 + i * 6, i * 6, 6);
+  }
+  return bg;
+}
+
+// Only the visible strip is drawn, never a bitmap the size of the whole world.
+// Distant hills move slowly; trees, trail markers and coins use world pixels.
+function panorama(ctx, view, world) {
+  const { width: w, height: h } = view;
+  ctx.fillStyle = '#d7eff3';
+  ctx.fillRect(0, 0, w, h);
+  const horizon = h * 0.59 - view.y * 0.13;
+  ctx.fillStyle = '#ffdb81';
+  const sunX = Math.round(w * 0.85 - (view.x / world.width) * w * 0.22);
+  const sunY = Math.round(h * 0.19 - (view.y / world.height) * 28);
+  ctx.fillRect(sunX - 18, sunY - 12, 36, 24);
+  ctx.fillRect(sunX - 14, sunY - 16, 28, 32);
+  ctx.fillRect(sunX - 10, sunY - 18, 20, 36);
+  ctx.fillStyle = '#fffdf1';
+  for (let i = -1; i < w / 152 + 1; i++) {
+    const x = Math.round(112 + 152 * i - (view.x * 0.11) % 304);
+    const y = Math.round(horizon * (i % 2 ? 0.32 : 0.56));
+    ctx.fillRect(x, y, 61, 5);
+    ctx.fillRect(x + 8, y - 5, 35, 5);
+    ctx.fillRect(x + 13, y - 10, 20, 5);
+  }
+  for (const [speed, offset, colour] of [
+    [0.19, 0, '#a5ceda'], [0.36, 37, '#7bb8bf'], [0.62, 78, '#509e9a'],
+  ]) {
+    ctx.fillStyle = colour;
+    for (let x = 0; x < w; x += 4) {
+      const u = x + view.x * speed + offset;
+      const y = horizon + offset + Math.sin(u / 51) * 23 + Math.sin(u / 23) * 10;
+      ctx.fillRect(x, Math.round(y / 4) * 4, 4, h + 150);
+    }
+  }
+  ctx.save();
+  ctx.translate(-view.x, -view.y);
+  const first = Math.floor(view.x / 200) * 200;
+  const bottom = Math.round(world.height * 0.5 + 103);
+  ctx.fillStyle = '#397e76';
+  ctx.fillRect(view.x, bottom + 12, w, h);
+  for (let marker = first; marker < view.x + w + 200; marker += 200) {
+    if (marker > world.width) break;
+    for (const [dx, height] of [[-67, 39], [-46, 61], [-18, 33]]) {
+      const x = marker + dx, y = bottom + 16;
+      ctx.fillStyle = '#654a43';
+      ctx.fillRect(x, y - height, 5, height);
+      for (let row = 0; row < 5; row++) {
+        const span = (row + 1) * 3;
+        ctx.fillStyle = row < 2 ? '#347565' : '#255e59';
+        ctx.fillRect(x + 2 - span, y - height + row * 7, span * 2, 8);
+      }
+    }
+    if (marker === 0) continue;
+    ctx.fillStyle = '#5b4339';
+    ctx.fillRect(marker - 2, bottom - 14, 5, 33);
+    ctx.fillRect(marker - 21, bottom - 22, 43, 21);
+    ctx.fillStyle = '#ffe4a3';
+    ctx.fillRect(marker - 19, bottom - 20, 39, 17);
+    ctx.font = 'bold 12px Consolas, monospace';
+    ctx.fillStyle = '#4d3827';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(marker), marker, bottom - 7);
+  }
+  ctx.restore();
+}
+
+export function drawOverview(canvas, { world, camera, coins, platforms = [], x, y }) {
+  const { width, height } = canvas;
+  const ctx = canvas.getContext('2d');
+  const sx = width / world.width, sy = height / world.height;
+  ctx.fillStyle = '#c9e6e5';
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = '#fffef9';
+  ctx.fillRect(camera.x * sx, camera.y * sy, camera.width * sx, camera.height * sy);
+  ctx.strokeStyle = '#235975';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(camera.x * sx + 1, camera.y * sy + 1,
+    Math.max(1, camera.width * sx - 2), Math.max(1, camera.height * sy - 2));
+  ctx.fillStyle = '#295853';
+  for (const p of platforms) {
+    ctx.fillRect(Math.round(p.x * sx), Math.round(p.y * sy),
+      Math.max(2, Math.round(p.width * sx)), Math.max(2, Math.round(p.height * sy)));
+  }
+  ctx.fillStyle = '#ba6714';
+  for (const coin of coins) {
+    if (!coin.collected) ctx.fillRect(Math.round(coin.x * sx) - 2, Math.round(coin.y * sy) - 2, 4, 4);
+  }
+  ctx.fillStyle = '#2459b5';
+  ctx.fillRect(Math.round(x * sx) - 3, Math.round(y * sy) - 3, 6, 6);
+}
+
+function drawWorld(ctx, { camera, world, gravity, coins, platforms = [], x, y, dx, dy, sprites, costume, actors, selection }, picture) {
+  const visible = id => !actors[id]?.hidden && !actors[id]?.blink;
+  for (const sprite of sprites) {
+    if (visible(sprite.id)) paintSprite(ctx, sprite, picture(sprite.asset)?.image);
+  }
+  for (const p of platforms) {
+    ctx.fillStyle = '#3f6e68';
+    ctx.fillRect(p.x, p.y, p.width, p.height);
+    ctx.fillStyle = '#295853';
+    ctx.fillRect(p.x, p.y + p.height - Math.min(4, p.height), p.width, Math.min(4, p.height));
+    ctx.fillStyle = '#a4ce69';
+    ctx.fillRect(p.x, p.y, p.width, Math.min(3, p.height));
+    for (let gx = p.x + 6; gx < p.x + p.width - 4; gx += 16) {
+      ctx.fillRect(gx, p.y - 2, 3, 2);
+    }
+  }
+  if (gravity > 0) {
+    ctx.fillStyle = '#295853';
+    ctx.fillRect(camera.x, world.height - 4, camera.width, 4);
+    ctx.fillStyle = '#a4ce69';
+    ctx.fillRect(camera.x, world.height - 5, camera.width, 2);
+    const end = camera.x + camera.width;
+    for (let x = Math.floor(camera.x / 16) * 16 + 5; x < end; x += 16) {
+      ctx.fillRect(x, world.height - 7, 3, 2);
+    }
+  }
+
+  // Монеты
+  for (const coin of coins) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(coin.x, coin.y, 11, 0, Math.PI * 2);
+    if (coin.collected) {
+      ctx.strokeStyle = '#d8e1e8';
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#ffc943';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#875128';
+      ctx.stroke();
+      ctx.fillStyle = '#ab691b';
+      ctx.fillRect(coin.x - 1, coin.y - 5, 3, 10);
+      ctx.fillStyle = '#fffaaf';
+      ctx.fillRect(coin.x - 6, coin.y - 5, 3, 6);
+      ctx.fillRect(coin.x - 3, coin.y - 7, 5, 2);
+    }
+    ctx.restore();
+  }
+
+  if (visible(0)) paintSprite(ctx, { id: 0, x, y, asset: costume }, picture(costume)?.image, dx, dy);
+  if (selection) {
+    // A transient affordance only. No selection outline in a running frame.
+    const { item, focus, paper } = selection;
+    const r = spriteSize(item.id) / 2 + 3;
+    ctx.save();
+    ctx.translate(item.x, item.y);
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      ctx.moveTo(-r + 6, -r);
+      ctx.lineTo(-r, -r);
+      ctx.lineTo(-r, -r + 6);
+      ctx.rotate(Math.PI / 2);
+    }
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = paper;
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = focus;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawSpeech(ctx, frame, { width: w, height: h }, view) {
+  // Облачко надписи от о.суруй(...)
+  if (frame.text) {
+    ctx.save();
+    ctx.font = '600 12.5px "Segoe UI", system-ui, sans-serif';
+    const padX = 12;
+    const textWidth = Math.min(w - 36, ctx.measureText(frame.text).width);
+    const boxW = textWidth + padX * 2;
+    const boxH = 28;
+    const boxX = 12;
+    const hero = project(frame, frame.camera, view);
+    const boxY = hero.y < 53 && hero.x < boxW + 28 ? h - boxH - 10 : 10;
+
+    ctx.fillStyle = 'rgba(23, 33, 43, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 5);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(frame.text, boxX + padX, boxY + boxH / 2 + 0.5, w - 36);
+    ctx.restore();
+  }
+}
+
+export class StageView {
+  constructor(canvas, idleText = 'Саҕалыырга «Ыыт» диэни баттаа', picture = () => null) {
+    const backdrop = makeBackdrop(SCREEN.width, SCREEN.height);
+    this.viewport = new Viewport2D(canvas, SCREEN, {
+      background(ctx, { world, camera, background }) {
+        const image = background && picture(background)?.image;
+        if (image) return drawBackground(ctx, camera, image);
+        if (world.width === SCREEN.width && world.height === SCREEN.height &&
+            camera.width === SCREEN.width && camera.height === SCREEN.height) {
+          ctx.drawImage(backdrop, 0, 0);
+        } else {
+          panorama(ctx, camera, world);
+        }
+      },
+      world: (ctx, frame) => drawWorld(ctx, frame, picture),
+      hud: drawSpeech,
+    });
+    this.reset(idleText);
+  }
+
+  reset(idleText, level = this.preview) {
+    this.preview = level;
+    this.state = gameFrame({ ...level, text: idleText });
+    this.viewport.present(this.state);
+  }
+
+  // Paint drag feedback against a fixed camera without changing the level or
+  // writing to Blockly. Recenter from the new blocks only on commit.
+  edit(item, colours) {
+    if (!item) return this.viewport.present(this.state);
+    const frame = { ...this.state, selection: { item, ...colours } };
+    if (item.id === 0) { frame.x = item.x; frame.y = item.y; }
+    else frame.sprites = frame.sprites.map(s => s.id === item.id ? item : s);
+    this.viewport.present(frame);
+  }
+
+  update(frame) {
+    this.state = gameFrame(frame, this.state);
+    this.viewport.present(this.state);
+  }
+}

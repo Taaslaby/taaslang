@@ -1,0 +1,134 @@
+import { ProjectAssets } from '../project/assets.js';
+import { PREFIX, moduleForBlock, requireModules } from '../modules/registry.js';
+import { assetsFor, checkPicture, useAssets } from './asset-fields.js';
+import { STORY_BLOCKS } from '../story/blocks.js';
+import { TOOLBOX } from './blocks.js';
+import { createTaasGenerator, generateTaasProgram } from './generator.js';
+import { MAX_BYTES, MAX_PROJECT_BYTES, checkManifest, encodeProject, invalid, only,
+  parseProject, record, sameData } from '../project/bundle-format.js';
+
+export { MAX_BYTES, MAX_PROJECT_BYTES };
+
+const MAX_BLOCKS = 512;
+const MAX_DEPTH = 96;
+const TYPES = new Set(TOOLBOX.contents.flatMap(category =>
+  category.contents.filter(c => c.kind === 'block').map(c => c.type)));
+const boundedText = value => typeof value === 'string' && value.length <= 8192;
+const coordinate = value => Number.isFinite(value) && Math.abs(value) <= 1_000_000;
+
+function checkWorkspace(state, assets) {
+  only(state, ['blocks']);
+  only(state.blocks, ['languageVersion', 'blocks']);
+  if (state.blocks.languageVersion !== 0 || !Array.isArray(state.blocks.blocks)) invalid();
+  const ids = new Set();
+  const required = new Map();
+  let story = false;
+
+  function connection(conn, depth, isNext) {
+    only(conn, isNext ? ['block'] : ['block', 'shadow']);
+    if (!Object.keys(conn).length) invalid();
+    if (Object.hasOwn(conn, 'shadow')) {
+      if (!['taas_number', 'taas_text'].includes(conn.shadow?.type)) invalid();
+      visit(conn.shadow, depth + 1);
+    }
+    if (Object.hasOwn(conn, 'block')) visit(conn.block, depth + 1);
+  }
+
+  function visit(block, depth) {
+    if (depth > MAX_DEPTH || ids.size >= MAX_BLOCKS) invalid('bundleLarge');
+    only(block, ['type', 'id', 'x', 'y', 'fields', 'inputs', 'next', 'collapsed', 'inline',
+      'disabledReasons', 'icons']);
+    const { type, id } = block;
+    let external = false;
+    if (typeof type === 'string' && type.startsWith(PREFIX)) {
+      const module = moduleForBlock(type);
+      if (!module) invalid('bundleExternal');
+      required.set(module.name, { name: module.name, fingerprint: module.sha256 });
+      external = true;
+    }
+    if ((!external && !TYPES.has(type)) || typeof id !== 'string' || !id || id.length > 128 ||
+        /[\s\x00-\x1f"'<>]/.test(id) || Object.hasOwn(Object.prototype, id) || ids.has(id)) invalid();
+    ids.add(id);
+    checkPicture(block, assets);
+    if (STORY_BLOCKS.includes(type)) story = true;
+    if (depth === 1) {
+      if (!coordinate(block.x) || !coordinate(block.y)) invalid();
+    } else if ('x' in block || 'y' in block) invalid();
+    for (const prop of ['collapsed', 'inline']) {
+      if (prop in block && typeof block[prop] !== 'boolean') invalid();
+    }
+    if ('disabledReasons' in block && (!Array.isArray(block.disabledReasons) ||
+        block.disabledReasons.length > 4 || !block.disabledReasons.every(boundedText))) invalid();
+    if ('icons' in block) {
+      only(block.icons, ['comment']);
+      const c = block.icons.comment;
+      only(c, ['text', 'pinned', 'height', 'width']);
+      if (!boundedText(c.text) || typeof c.pinned !== 'boolean' ||
+          ![c.height, c.width].every(n => Number.isFinite(n) && n > 0 && n <= 4096)) invalid();
+    }
+    for (const group of ['fields', 'inputs']) {
+      if (!(group in block)) continue;
+      if (!record(block[group])) invalid();
+      for (const [slot, value] of Object.entries(block[group])) {
+        if (!/^[A-Z][A-Z_0-9]{0,31}$/.test(slot)) invalid();
+        if (group === 'inputs') connection(value, depth, false);
+        else if (slot === 'NUM' ? !Number.isFinite(value) : !boundedText(value)) invalid();
+      }
+    }
+    if ('next' in block) connection(block.next, depth, true);
+  }
+  for (const block of state.blocks.blocks) visit(block, 1);
+  const modules = [...required.values()].sort((a, b) => a.name < b.name ? -1 : a.name === b.name ? 0 : 1);
+  return { story, modules };
+}
+
+function snapshot(B, workspace) {
+  const state = B.serialization.workspaces.save(workspace);
+  if (!state.blocks) state.blocks = { languageVersion: 0, blocks: [] };
+  return state;
+}
+
+export function saveBundle(B, workspace) {
+  const state = snapshot(B, workspace);
+  const assets = assetsFor(workspace);
+  return encodeProject(state, checkWorkspace(state, assets), assets?.records);
+}
+
+function validate(B, file, assets) {
+  const { workspace } = file;
+  checkManifest(file, checkWorkspace(workspace, assets), assets?.records);
+  // Load into a separate Blockly instance before changing the current project.
+  const scratch = new B.Workspace();
+  useAssets(scratch, assets);
+  try {
+    B.serialization.workspaces.load(workspace, scratch);
+    if (!sameData(workspace, snapshot(B, scratch))) invalid();
+    generateTaasProgram(scratch, createTaasGenerator());
+  } catch {
+    invalid();
+  } finally {
+    scratch.dispose();
+  }
+  return workspace;
+}
+
+// Synchronous API for existing v1 tools. The browser uses readProject so
+// a corrupt bitmap cannot be accepted just because its JSON looked right.
+export function readBundle(B, text) {
+  const file = parseProject(text, MAX_BYTES);
+  if (file.manifest.version !== 1) invalid('bundleVersion');
+  return validate(B, file);
+}
+
+export async function readProject(B, text, decode) {
+  const file = parseProject(text);
+  requireModules(file.manifest.modules);
+  const records = file.manifest.assets;
+  const assets = records.length ? await ProjectAssets.open(records, decode) : new ProjectAssets(decode);
+  try {
+    return { workspace: validate(B, file, assets), assets };
+  } catch (error) {
+    assets.dispose();
+    throw error;
+  }
+}

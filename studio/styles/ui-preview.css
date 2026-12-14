@@ -1,0 +1,44 @@
+/* Presentation only. Every state and interactive control comes from ui-kit.css. */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--ui-paper);
+  background-image: radial-gradient(var(--ui-shadow) var(--stroke-thin), transparent var(--stroke-thin));
+  background-size: var(--type-title) var(--type-title);
+  color: var(--ui-ink);
+  font: var(--type-body)/var(--leading-body) var(--font-ui);
+}
+main { width: min(64rem, 100%); margin-inline: auto; padding: 5vh var(--space-16); }
+header, footer, .row, label { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-10); }
+header { justify-content: space-between; margin-bottom: var(--size-glyph); }
+h1, h2 { margin: 0; line-height: var(--leading-hint); }
+h1 { font-size: clamp(var(--type-symbol), 4vw, 2rem); }
+h2 { font-size: var(--type-title); }
+a { text-decoration: none; }
+.sheet {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: var(--stroke-heavy) solid var(--ui-ink);
+  border-radius: var(--space-16) var(--radius-tab) var(--space-14) var(--radius-tab);
+  box-shadow: var(--space-4) var(--space-5) var(--ui-ink);
+  overflow: hidden;
+  background: var(--ui-surface);
+}
+section { min-width: 0; padding: var(--size-key); }
+section:nth-child(even) { border-left: var(--stroke-thin) solid var(--ui-ink); }
+section:nth-child(n+3) { border-top: var(--stroke-thin) solid var(--ui-ink); }
+section p { margin: var(--space-16) 0 var(--space-7); color: var(--muted); }
+.row { min-height: var(--size-touch); }
+.row + .row, h2 + .row { margin-top: var(--space-9); }
+label { gap: var(--space-6); font-weight: var(--weight-emphasis); }
+input { width: 9ch; font: var(--weight-emphasis) var(--type-control) var(--font-mono); }
+footer { margin-top: var(--size-glyph); color: var(--muted); font-size: var(--type-control); }
+#show { margin-top: var(--space-8); }
+@media (max-width: 790px) {
+  main { padding-block: var(--size-glyph); }
+  .sheet { grid-template-columns: 1fr; }
+  section { padding: var(--space-16); }
+  section:nth-child(even) { border-left: none; }
+  section + section { border-top: var(--stroke-thin) solid var(--ui-ink); }
+}

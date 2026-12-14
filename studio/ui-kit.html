@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Элементы Studio</title>
+  <link rel="icon" href="assets/taas.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/ui-kit.css">
+  <link rel="stylesheet" href="styles/ui-preview.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Элементы Studio</h1>
+      <a class="ui-btn ui-btn--secondary" href="./">В редактор →</a>
+    </header>
+    <div class="sheet">
+      <section>
+        <h2>Кнопки</h2>
+        <p>Пуск и остановка</p>
+        <div class="row">
+          <button type="button" class="ui-btn ui-btn--primary" id="start">▶ Ыыт (Пуск)</button>
+          <button type="button" class="ui-btn ui-btn--danger" id="stop" disabled>■ Тохтот (Стоп)</button>
+        </div>
+        <p>Обычная · вторичная · неактивная</p>
+        <div class="row">
+          <button type="button" class="ui-btn" data-note="Открыть"><svg width="16" height="16" aria-hidden="true"><use href="assets/icons/ui-controls.svg#open"/></svg> Открыть</button>
+          <button type="button" class="ui-btn ui-btn--secondary" data-note="Сохранить"><svg width="16" height="16" aria-hidden="true"><use href="assets/icons/ui-controls.svg#save"/></svg> Сохранить</button>
+          <button type="button" class="ui-btn" disabled>↶ Продолжить</button>
+        </div>
+        <p>Клавиши саха</p>
+        <div class="row" id="letters" role="group" aria-label="Буквы саха">
+          <button type="button" class="ui-btn ui-btn--key" data-letter="ҕ">ҕ</button>
+          <button type="button" class="ui-btn ui-btn--key" data-letter="ҥ">ҥ</button>
+          <button type="button" class="ui-btn ui-btn--key" data-letter="ө">ө</button>
+          <button type="button" class="ui-btn ui-btn--key" data-letter="һ">һ</button>
+          <button type="button" class="ui-btn ui-btn--key" data-letter="ү">ү</button>
+          <button type="button" class="ui-btn ui-btn--key ui-btn--toggle" id="case" aria-label="Заглавные буквы" aria-pressed="false">⇧</button>
+        </div>
+      </section>
+      <section>
+        <h2>Выбор</h2>
+        <p>Кнопки со значком</p>
+        <div class="row" data-group role="group" aria-label="Категории">
+          <button type="button" class="ui-btn ui-btn--toggle ui-btn--icon" aria-label="События" aria-pressed="true"><img width="22" height="22" alt="" src="assets/icons/events.svg"></button>
+          <button type="button" class="ui-btn ui-btn--toggle ui-btn--icon" aria-label="Движение" aria-pressed="false"><img width="22" height="22" alt="" src="assets/icons/motion.svg"></button>
+          <button type="button" class="ui-btn ui-btn--toggle ui-btn--icon" aria-label="Управление" aria-pressed="false"><img width="22" height="22" alt="" src="assets/icons/control.svg"></button>
+          <button type="button" class="ui-btn ui-btn--toggle ui-btn--icon" aria-label="Операторы" aria-pressed="false"><img width="22" height="22" alt="" src="assets/icons/operators.svg"></button>
+          <button type="button" class="ui-btn ui-btn--toggle ui-btn--icon" aria-label="Функции" aria-pressed="false"><img width="22" height="22" alt="" src="assets/icons/functions.svg"></button>
+        </div>
+        <p>Переключатели</p>
+        <div class="row" data-group role="group" aria-label="Примеры">
+          <button type="button" class="ui-btn ui-btn--quiet" aria-pressed="false">Монеты</button>
+          <button type="button" class="ui-btn ui-btn--quiet" aria-pressed="true">Ключ и дверь</button>
+          <button type="button" class="ui-btn ui-btn--quiet" aria-pressed="false">Кэпсээн</button>
+        </div>
+        <p>Поля координат</p>
+        <div class="row">
+          <label>X <input class="ui-field" aria-label="X" type="number" value="210"></label>
+          <label>Y <input class="ui-field" aria-label="Y" type="number" value="192"></label>
+        </div>
+      </section>
+      <section>
+        <h2>Плашки</h2>
+        <div class="row">
+          <span class="ui-pill" id="state" role="status">■ Стоп</span>
+          <span class="ui-pill ui-pill--selected">★ 3 / 5</span>
+          <span class="ui-pill ui-pill--success">✓ Сохранено</span>
+        </div>
+        <div class="row">
+          <span class="ui-pill ui-pill--warning">! Не сохранено</span>
+          <span class="ui-pill ui-pill--alert">Ошибка в строке 8</span>
+        </div>
+        <div class="row">
+          <button type="button" class="ui-btn ui-btn--secondary" data-note="Ключ найден">Уведомление</button>
+          <span role="status" id="note" class="ui-pill ui-pill--toast">Ключ найден</span>
+        </div>
+      </section>
+      <section>
+        <h2>Подтверждение</h2>
+        <p>Попробуйте Tab, Shift + Tab и Esc. Пример не меняет ваш проект и черновик.</p>
+        <div class="row">
+          <button type="button" class="ui-btn ui-btn--primary" id="show" aria-haspopup="dialog">Открыть окно</button>
+          <span role="status" id="answer" class="ui-pill"></span>
+        </div>
+      </section>
+    </div>
+    <footer>Локальный стенд · Действия на этой странице не сохраняются.</footer>
+  </main>
+  <script type="module" src="src/ui/preview.js"></script>
+</body>
+</html>
