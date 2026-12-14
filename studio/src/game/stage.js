@@ -112,7 +112,7 @@ function panorama(ctx, view, world) {
   ctx.restore();
 }
 
-export function drawOverview(canvas, { world, camera, coins, platforms = [], x, y }) {
+export function drawOverview(canvas, { world, camera, coins, platforms = [], x, y, actors }) {
   const { width, height } = canvas;
   const ctx = canvas.getContext('2d');
   const sx = width / world.width, sy = height / world.height;
@@ -133,6 +133,7 @@ export function drawOverview(canvas, { world, camera, coins, platforms = [], x, 
   for (const coin of coins) {
     if (!coin.collected) ctx.fillRect(Math.round(coin.x * sx) - 2, Math.round(coin.y * sy) - 2, 4, 4);
   }
+  if (actors?.[0]?.hidden) return;
   ctx.fillStyle = '#2459b5';
   ctx.fillRect(Math.round(x * sx) - 3, Math.round(y * sy) - 3, 6, 6);
 }

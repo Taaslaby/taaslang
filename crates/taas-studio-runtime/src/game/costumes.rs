@@ -30,6 +30,9 @@ pub(super) fn add(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     };
     let asset = actor_picture(&args[1])?.unwrap_or_else(|| "default".into());
     insert(&mut scene.wardrobes.0[id as usize], asset)?;
+    if id == 0 {
+        scene.events.hero = true;
+    }
     Ok(Value::Nil)
 }
 

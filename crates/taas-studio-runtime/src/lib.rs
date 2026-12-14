@@ -289,7 +289,12 @@ fn format_game_frame(
     };
     let sounds: Vec<String> = std::mem::take(&mut s.sounds);
     let w = &s.world;
-    let camera = w.camera();
+    let mut camera = w.camera();
+    if !s.events.hero {
+        // Reserved x/y for the old line protocol are not a camera target.
+        camera.x = 0.0;
+        camera.y = 0.0;
+    }
     let mut coins_json = String::from("[");
     for (i, coin) in w.coins.iter().enumerate() {
         if i > 0 {

@@ -19,6 +19,9 @@ struct Entry {
 #[derive(Default)]
 pub(crate) struct Handlers {
     slots: [Entry; SLOTS],
+    // Slot 0 has reserved coordinates in the wire format, but the actor
+    // itself only exists if the program uses it.
+    pub(crate) hero: bool,
     pub(super) sealed: bool,
     pub(super) inbox: super::signals::Inbox,
     pub(super) tasks: tasks::Tasks,
@@ -35,6 +38,9 @@ impl Handlers {
     }
 
     pub(crate) fn is_visible(&self, id: u8) -> bool {
+        if id == 0 && !self.hero {
+            return false;
+        }
         self.slots
             .get(id as usize)
             .is_some_and(|e| !e.hidden && e.blink_us == 0)
@@ -78,7 +84,8 @@ impl Handlers {
         use std::fmt::Write as _;
         let mut any = false;
         for (id, e) in self.slots.iter().enumerate() {
-            if e.click.is_none() && !e.hidden && e.blink_us == 0 {
+            let hidden = e.hidden || (id == 0 && !self.hero);
+            if e.click.is_none() && !hidden && e.blink_us == 0 {
                 continue;
             }
             if any {
@@ -91,7 +98,7 @@ impl Handlers {
                 out,
                 r#""{id}":{{"click":{},"hidden":{},"blink":{}}}"#,
                 e.click.is_some(),
-                e.hidden,
+                hidden,
                 e.blink_us > 0
             );
         }
@@ -138,6 +145,7 @@ pub(crate) fn begin(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) -> Result<(), String
     let mut start = Vec::new();
     {
         let mut scene = scene.lock().map_err(|_| LOCK)?;
+        super::setup::finish(vm, &mut scene);
         super::costumes::finish(&mut scene)?;
         scene.events.sealed = true;
         scene.events.tasks.advance(0);
@@ -146,6 +154,9 @@ pub(crate) fn begin(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) -> Result<(), String
             let has_event = entry.start.is_some()
                 || entry.click.is_some()
                 || scene.events.inbox.has_listener(id as u8);
+            if id == 0 && has_event {
+                scene.events.hero = true;
+            }
             if has_event && !exists(&scene, id as u8) {
                 return Err(format!("Сначала добавьте спрайт №{id} в начало игры."));
             }
@@ -282,6 +293,11 @@ mod tests {
             assert!(frame.contains(r#""ok":false"#), "{tail}: {frame}");
         }
         let clean = rt.start(BASE);
-        assert!(clean.contains(r#""ok":true"#) && !clean.contains("actors"));
+        // BASE declares two decorations, not the player. Neither should
+        // retain an old event. The player slot only marks its absence.
+        assert!(clean.contains(r#""ok":true"#));
+        assert!(clean.contains(r#""actors":{"0":{"click":false,"hidden":true,"blink":false}}"#));
+        let hero = rt.start(&format!("{BASE}о.таас(50, 150)"));
+        assert!(hero.contains(r#""ok":true"#) && !hero.contains("actors"));
     }
 }

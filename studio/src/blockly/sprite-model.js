@@ -10,8 +10,11 @@ const enabled = b => b.isEnabled() && !b.getInheritedDisabled();
 // ambiguous setup: keep its expressions and let the user edit those blocks.
 export function spriteModel(B, workspace) {
   const blocks = workspace.getAllBlocks(false);
+  // An empty start can receive a numbered sprite from the inspector.
+  // This is distinct from the explicit first-fox action on a blank sheet.
+  const setup = blocks.length === 1 && blocks[0].type === 'taas_on_start' && enabled(blocks[0]);
   if (blocks.some(b => STORY_BLOCKS.includes(b.type) && enabled(b)) ||
-      !blocks.some(b => GAME_BLOCKS.has(b.type) && enabled(b))) return null;
+      (!setup && !blocks.some(b => GAME_BLOCKS.has(b.type) && enabled(b)))) return null;
   const state = B.serialization.workspaces.save(workspace);
   const loose = workspace.getTopBlocks(false).some(b =>
     enabled(b) && b.previousConnection && !b.outputConnection);

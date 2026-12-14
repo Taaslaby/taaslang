@@ -1,6 +1,7 @@
 mod costumes;
 pub mod descriptor;
 pub(crate) mod handlers;
+mod setup;
 mod signals;
 mod tasks;
 pub mod touch_lint;
@@ -37,6 +38,8 @@ pub(crate) struct Sprite {
 
 pub(crate) struct Scene {
     pub(crate) world: World,
+    // Explicit levels own their pickup list even if that list is empty.
+    explicit_level: bool,
     keys: u8,
     pub(crate) text: String,
     pub(crate) background: Option<String>,
@@ -50,7 +53,8 @@ pub(crate) struct Scene {
 impl Scene {
     pub(crate) fn new() -> Self {
         Self {
-            world: World::classic(),
+            world: World::empty(50.0, 150.0).unwrap(),
+            explicit_level: false,
             keys: 0,
             text: String::new(),
             background: None,
@@ -98,7 +102,10 @@ fn key_pressed(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
 fn move_player(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     let (dx, dy) = (number(&args[0])?, number(&args[1])?);
     match scene.events.active {
-        None | Some(0) => scene.world.move_by(dx, dy),
+        None | Some(0) => {
+            scene.events.hero = true;
+            scene.world.move_by(dx, dy);
+        }
         Some(id) => {
             let item = scene
                 .sprites
@@ -154,11 +161,13 @@ fn set_background(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
 
 fn set_costume(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     scene.costume = actor_picture(&args[0])?;
+    scene.events.hero = true;
     Ok(Value::Nil)
 }
 
 fn place_hero(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     scene.world.place(number(&args[0])?, number(&args[1])?)?;
+    scene.events.hero = true;
     Ok(Value::Nil)
 }
 
@@ -181,6 +190,8 @@ fn place_sprite(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
 
 fn new_scene(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     scene.world = World::empty(number(&args[0])?, number(&args[1])?)?;
+    scene.events.hero = true;
+    scene.explicit_level = true;
     scene.text.clear();
     scene.sprites.clear();
     scene.sounds.clear();
@@ -195,6 +206,8 @@ fn new_world(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
         number(&args[2])?,
         number(&args[3])?,
     )?;
+    scene.events.hero = true;
+    scene.explicit_level = true;
     scene.text.clear();
     scene.sprites.clear();
     scene.sounds.clear();
@@ -308,11 +321,13 @@ fn play_sound(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
 
 fn gravity(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     scene.world.set_gravity(number(&args[0])?)?;
+    scene.events.hero = true;
     Ok(Value::Nil)
 }
 
 fn jump(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     scene.world.jump(number(&args[0])?)?;
+    scene.events.hero = true;
     Ok(Value::Nil)
 }
 

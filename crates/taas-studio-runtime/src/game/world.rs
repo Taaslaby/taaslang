@@ -53,8 +53,15 @@ pub(crate) struct World {
 }
 
 impl World {
-    pub(super) fn classic() -> Self {
+    #[cfg(test)]
+    fn classic() -> Self {
         let mut world = Self::empty(50.0, 150.0).unwrap();
+        world.seed_classic();
+        world
+    }
+
+    pub(super) fn seed_classic(&mut self) {
+        debug_assert!(self.coins.is_empty());
         for (x, y) in [
             (115.0, 150.0),
             (185.0, 60.0),
@@ -62,9 +69,8 @@ impl World {
             (345.0, 220.0),
             (390.0, 95.0),
         ] {
-            world.add_coin(x, y).unwrap();
+            self.add_coin(x, y).unwrap();
         }
-        world
     }
 
     pub(super) fn check_position(&self, x: f64, y: f64) -> Result<(), String> {

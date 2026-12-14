@@ -6,13 +6,39 @@ const valid = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
 export const inWorld = ({ x, y }, world) =>
   valid(x, 12, world.width - 12) && valid(y, 12, world.height - 12);
 
+// Mirror game/setup.rs. Only player controls in the common frame can
+// request the old Coins level. Movement inside a numbered sprite's own hat
+// moves that sprite, never an implicit player. Never execute a user script.
+const classicActions = new Set(['taas_game_move', 'taas_game_target_dx', 'taas_game_target_dy']);
+const playerActions = new Set(['taas_game_hero', 'taas_game_look', 'taas_game_gravity', 'taas_game_jump',
+  'taas_game_x', 'taas_game_y', 'taas_game_vy', 'taas_game_grounded']);
+function frameSetup(tops) {
+  let player = false;
+  const pending = tops.filter(b => b.type === 'taas_on_tick');
+  while (pending.length) {
+    const b = pending.pop();
+    if (b.next?.block) pending.push(b.next.block);
+    if (b.disabledReasons?.length) continue;
+    if (classicActions.has(b.type)) return { player: true, classic: true };
+    if (playerActions.has(b.type)) player = true;
+    for (const input of Object.values(b.inputs ?? {})) {
+      const child = input.block ?? input.shadow;
+      if (child) pending.push(child);
+    }
+  }
+  return { player, classic: false };
+}
+
 export function layout(state) {
-  const starts = state.blocks?.blocks?.filter(b => b.type === 'taas_on_start' && !b.disabledReasons?.length) ?? [];
+  const tops = state.blocks?.blocks?.filter(b => !b.disabledReasons?.length) ?? [];
+  const starts = tops.filter(b => b.type === 'taas_on_start');
   if (starts.length !== 1) return null;
   const start = starts[0];
+  const frame = frameSetup(tops);
   let hero, look, background;
+  let explicitLevel = false, gravitySet = false;
   let world = SCREEN, view = SCREEN, x = 50, y = 150;
-  let coins = [...DEFAULT_COINS], platforms = [], gravity = 0;
+  let coins = [], platforms = [], gravity = 0;
   const objects = new Map(), wardrobes = new Map();
 
   for (let b = start.inputs?.BODY?.block; b; b = b.next?.block) {
@@ -30,6 +56,7 @@ export function layout(state) {
         world = b.type === 'taas_game_scene' ? SCREEN : size;
         if (!Number.isInteger(world.width) || !Number.isInteger(world.height) ||
             !valid(world.width, 420, 16384) || !valid(world.height, 300, 16384)) return null;
+        explicitLevel = true;
         view = SCREEN;
         gravity = 0;
         coins = [];
@@ -77,7 +104,7 @@ export function layout(state) {
             !valid(size.height, 96, Math.min(world.height, 1024))) return null;
         view = size;
         break;
-      case 'taas_game_gravity': gravity = value('G') ?? 0; break;
+      case 'taas_game_gravity': gravitySet = true; gravity = value('G') ?? 0; break;
       case 'taas_game_background': background = b.fields?.ASSET; break;
       case 'taas_game_say': case 'taas_game_sound':
       case 'taas_var_decl': case 'taas_const_decl': case 'taas_var_set': break;
@@ -85,22 +112,27 @@ export function layout(state) {
     }
   }
 
+  const owned = tops.some(b => ['taas_sprite_start', 'taas_sprite_click', 'taas_sprite_receive']
+    .includes(b.type) && Number(b.fields?.OWNER) === 0);
+  const hasPlayer = !!(hero || look || gravitySet || owned || wardrobes.has(0) || frame.player);
+  if (!explicitLevel && !coins.length && frame.classic) coins = [...DEFAULT_COINS];
+  const actors = hasPlayer ? {} : { 0: { hidden: true } };
   const camera = {
     ...view,
-    x: Math.max(0, Math.min(world.width - view.width, x - view.width / 2)),
-    y: Math.max(0, Math.min(world.height - view.height, y - view.height / 2)),
+    x: hasPlayer ? Math.max(0, Math.min(world.width - view.width, x - view.width / 2)) : 0,
+    y: hasPlayer ? Math.max(0, Math.min(world.height - view.height, y - view.height / 2)) : 0,
   };
   const sprites = [...objects.values()];
   const costume = look?.fields?.ASSET ?? 'default';
   const player = { id: 0, asset: costume, x, y, block: hero?.id, look: look?.id };
   // Match game/costumes.rs: explicit slots keep their numbers, even when
   // a different initial costume is selected. Keep lists out of frames.
-  const items = [player, ...sprites].map(item => {
+  const items = (hasPlayer ? [player, ...sprites] : sprites).map(item => {
     const declared = wardrobes.get(item.id) ?? [];
     const costumes = declared.includes(item.asset) ? declared : [...declared, item.asset];
     return { ...item, costumes, registered: declared.length };
   });
-  return { start: start.id, items, level: { x, y, world, camera, coins, platforms, gravity, background, costume, sprites } };
+  return { start: start.id, items, level: { x, y, world, camera, coins, platforms, gravity, background, costume, sprites, actors } };
 }
 
 export function previewLevel(state) {

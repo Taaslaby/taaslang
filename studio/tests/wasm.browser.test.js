@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { verifyFirstSprite } from './first-sprite-helpers.js';
 import { verifyFiles } from './file-helpers.js';
+import { verifyDecor } from './decor-helpers.js';
 import { verifyKit } from './ui-kit-helpers.js';
 import { verifySignals } from './signal-helpers.js';
 import { verifyCostumes } from './costume-helpers.js';
@@ -605,6 +606,16 @@ test('Studio WASM: Файл: имя, два скачивания, разные �
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyFiles(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: декор и фон без неявного героя и пяти монет', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyDecor(browser, studio.url);
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);
 });

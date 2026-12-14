@@ -103,9 +103,12 @@ function hit(item, point, picture) {
 
 export function hitSprite(items, point, picture) {
   if (!point?.inside) return;
-  // The hero paints last; decorations paint back to front in creation order.
-  for (const item of [items[0], ...items.slice(1).reverse()]) {
-    if (hit(item, point, picture)) return item;
+  // Only actor 0 paints above every decoration. With no hero, item 0 of
+  // the array is the *bottom* decoration, or there may be no items at all.
+  const hero = items[0]?.id === 0;
+  if (hero && hit(items[0], point, picture)) return items[0];
+  for (let i = items.length - 1; i >= (hero ? 1 : 0); i--) {
+    if (hit(items[i], point, picture)) return items[i];
   }
 }
 

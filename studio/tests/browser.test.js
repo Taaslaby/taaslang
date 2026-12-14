@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { verifyFirstSprite } from './first-sprite-helpers.js';
 import { verifyFiles } from './file-helpers.js';
+import { verifyDecor } from './decor-helpers.js';
 import { verifyKit } from './ui-kit-helpers.js';
 import { verifySignals } from './signal-helpers.js';
 import { verifyCostumes } from './costume-helpers.js';
@@ -204,6 +205,14 @@ test('Studio HTTP: Файл: имя, два скачивания, разные �
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyFiles(browser, url, true);
+});
+
+test('Studio HTTP: декор и фон без неявного героя и пяти монет', { timeout: 50000 }, async t => {
+  const url = await startStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyDecor(browser, url, true);
 });
 
 test('Studio HTTP: первый спрайт из пустого проекта, дерево, два костюма, клик, Undo и перенос', { timeout: 65000 }, async t => {

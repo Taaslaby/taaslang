@@ -148,6 +148,57 @@ test('Спрайты: обратная проекция учитывает об�
     { x: 12, y: 288 });
 });
 
+test('Пустой старт и фон: добавляется только запрошенный спрайт; декор сверху выбирается первым', t => {
+  const ws = load(t, PRESETS.empty);
+  ws.newBlock('taas_on_start');
+  const empty = model(ws);
+  assert.deepEqual(empty.items, []);
+  assert.equal(empty.level.actors[0].hidden, true);
+  assert.deepEqual(nextSprite(empty), { id: 1, point: { x: 210, y: 150 } });
+  assert.equal(hitSprite([], { inside: true, x: 50, y: 150 }, () => null), undefined);
+  assert.ok(add(ws));
+  assert.deepEqual(model(ws).items.map(o => o.id), [1]);
+  assert.deepEqual(model(ws).level.coins, []);
+  assert.equal(code(ws), 'киллэр "оонньуу" о курдук\n\nо.спрайт(1, "default", 210, 150)\n');
+  const file = saveBundle(B, ws);
+  assert.deepEqual(model(load(t, readBundle(B, file))), model(ws));
+  assert.ok(add(ws));
+  assert.ok(move(ws, 210, 150, 2));
+  const top = hitSprite(model(ws).items, { inside: true, x: 210, y: 150 }, () => null);
+  assert.equal(top.id, 2);
+  assert.ok(!move(ws, 80, 80, 0), 'нет скрытого объекта для перетаскивания');
+});
+
+test('Ёлка: пустой и декоративный кадры не возвращают Тааса; явный герой и монеты независимы', t => {
+  const number = NUM => ({ shadow: { type: 'taas_number', fields: { NUM } } });
+  const point = { X: number(210), Y: number(150) };
+  const sprite = { type: 'taas_game_sprite', fields: { ASSET: 'default', INDEX: '1' }, inputs: point };
+  const root = (type, block) => ({ type, inputs: block ? { BODY: { block } } : {} });
+  const project = (initial, tick) => {
+    const tops = [root('taas_on_start', initial), root('taas_on_tick', tick)];
+    return model(load(t, { blocks: { languageVersion: 0, blocks: structuredClone(tops) } }));
+  };
+  for (const tick of [null, { type: 'taas_game_say' }]) {
+    const plan = project(sprite, tick);
+    assert.deepEqual(plan.items.map(o => o.id), [1]);
+    assert.deepEqual(plan.level.coins, []);
+    assert.equal(plan.level.actors[0].hidden, true);
+  }
+  const background = project({ type: 'taas_game_background', fields: { ASSET: 'default' } });
+  assert.deepEqual(background.items, []);
+  assert.deepEqual(background.level.coins, []);
+  const hero = { type: 'taas_game_hero', inputs: point };
+  const one = project(hero);
+  assert.deepEqual(one.items.map(o => o.id), [0]);
+  assert.deepEqual(one.level.coins, []);
+  const joined = project({ ...sprite, next: { block: hero } });
+  assert.deepEqual(joined.items.map(o => o.id), [0, 1]);
+  assert.equal(joined.level.coins.length, 0);
+  const coin = project({ ...sprite, next: { block: { type: 'taas_game_coin', inputs: point } } });
+  assert.deepEqual(coin.items.map(o => o.id), [1]);
+  assert.deepEqual(coin.level.coins, [{ x: 210, y: 150 }]);
+});
+
 test('Спрайты: герой сверху, затем последняя декорация; за рамками клика нет', () => {
   const items = [0, 1, 2].map(id => ({ id, x: 150, y: 70 }));
   const hit = (x, inside = true) => hitSprite(items, { x, y: 70, inside }, () => null)?.id;

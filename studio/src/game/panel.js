@@ -9,6 +9,7 @@ import { drawOverview, StageView } from './stage.js';
 
 // Game-specific preview, scene and labels. No runner, input or timer here.
 export function mountStagePanel(t, picture) {
+  const blank = { coins: [], actors: { 0: { hidden: true } } };
   const canvas = document.getElementById('stage-canvas');
   const stage = new StageView(canvas, t('stageIdle'), picture);
   const story = mountStory({ t, viewport: stage.viewport, canvas, picture });
@@ -30,6 +31,7 @@ export function mountStagePanel(t, picture) {
     const showMap = world.width !== camera.width || world.height !== camera.height;
     if (worldInfo.hidden === showMap) worldInfo.hidden = !showMap;
     if (showMap) {
+      heroPosition.parentElement.hidden = !!stage.state.actors[0]?.hidden;
       const position = ({ x, y }) => Math.round(x) + ', ' + Math.round(y);
       const hero = position(stage.state), origin = position(camera);
       if (heroPosition.textContent !== hero || cameraPosition.textContent !== origin) {
@@ -63,12 +65,9 @@ export function mountStagePanel(t, picture) {
     },
     preview(state, initial) {
       if (story.preview(state)) return;
-      // No legacy coins, implicit hero or idle prompt on a genuinely empty sheet.
-      if (!state?.blocks?.blocks?.length) {
-        stage.reset('', { coins: [], actors: { 0: { hidden: true } } });
-      } else {
-        stage.reset(t('stageIdle'), initial ?? previewLevel(state));
-      }
+      // Unknown/dynamic layouts must not borrow the old frame fallback.
+      const level = initial ?? (state && previewLevel(state));
+      stage.reset(level ? t('stageIdle') : '', level ?? blank);
       updateSceneLabels();
     },
     frame(data) {
@@ -79,7 +78,7 @@ export function mountStagePanel(t, picture) {
     translate(playing) {
       stageSize.label();
       if (story.translate()) return;
-      if (!playing && stage.state.score === 0) stage.reset(stage.preview?.actors?.[0]?.hidden ? '' : t('stageIdle'));
+      if (!playing && stage.state.score === 0) stage.reset(stage.preview === blank ? '' : t('stageIdle'));
       updateSceneLabels();
     },
   };

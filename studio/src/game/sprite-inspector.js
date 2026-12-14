@@ -93,7 +93,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
 
   function showState() {
     panel.disabled = playing || (!blank && !plan);
-    panel.toggleAttribute('data-empty', blank);
+    panel.toggleAttribute('data-empty', blank || plan?.items.length === 0);
     tree.running(playing);
     note.textContent = t(playing ? 'spritePlaying' : !plan ? 'spriteLocked' : 'spriteDrag');
     canvas.toggleAttribute('data-editable', !!active());
@@ -125,7 +125,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   let lastReceiver;
   for (const { button, event } of actions) {
     button.addEventListener('click', () => {
-      if (!editable()) return;
+      if (!editable() || !item) return;
       const script = ensureScript(B, workspace, item.id, event,
         event === 'receive' ? lastReceiver : null, item.costumes.length > 1);
       lastReceiver = event === 'receive' ? script?.id : null;
@@ -276,9 +276,14 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     list.setAttribute('aria-label', t('spriteList'));
     list.replaceChildren(...(plan?.items.map(buttonFor) ?? []));
     choices();
-    add.disabled = !plan || plan.items.length > 16;
+    add.disabled = !plan || plan.items.filter(o => o.id !== 0).length >= 16;
     add.title = t('spriteAdd');
-    if (!plan) { coords(null); scripts(); return; }
+    if (!plan?.items.length) {
+      coords(null);
+      tree.select();
+      scripts();
+      return;
+    }
     x.max = plan.level.world.width - 12;
     y.max = plan.level.world.height - 12;
     const selectedItem = plan.items.find(o => o.id === selected) ?? plan.items[0];
@@ -308,10 +313,10 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     list.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
   });
   look.addEventListener('change', () => {
-    if (editable()) commit({ kind: 'look', id: item.id, asset: look.value });
+    if (editable() && item) commit({ kind: 'look', id: item.id, asset: look.value });
   });
   addCostume.addEventListener('change', () => {
-    if (!editable() || !addCostume.value) return;
+    if (!editable() || !item || !addCostume.value) return;
     commit({ kind: 'add-costume', id: item.id, asset: addCostume.value });
     if (addCostume.hidden) costumes.lastElementChild?.focus({ preventScroll: true });
   });
@@ -322,7 +327,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
       if (event.key === 'Enter' || event.key === 'Escape') field.blur();
     });
     field.addEventListener('change', () => {
-      if (!editable() || !Number.isFinite(field.valueAsNumber)) return coords(item);
+      if (!editable() || !item || !Number.isFinite(field.valueAsNumber)) return coords(item);
       const n = Math.min(Number(field.max), Math.max(12, field.valueAsNumber));
       commit({ kind: 'move', id: item.id, point: { x: item.x, y: item.y, [axis]: n } });
     });
