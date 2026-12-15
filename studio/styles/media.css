@@ -82,3 +82,35 @@
 @media (max-width: 420px) {
   .media-frame-list li { grid-template-columns: minmax(0, 1fr) 3.6rem auto auto auto; }
 }
+.media-sfx-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-block: var(--space-5);
+}
+.media-sfx-wave {
+  display: block;
+  width: 100%;
+  height: 56px;
+  margin-block: var(--space-5);
+  border: var(--stroke-thin) solid var(--line);
+  border-radius: var(--radius-tab);
+  background: var(--ui-recess);
+}
+.media-sfx-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+  margin-block: var(--space-5);
+}
+.media-sfx-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--type-detail);
+}
+.media-sfx-label {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}

@@ -1,6 +1,7 @@
 import { WAV_ID } from '../project/media-registry.js';
 import { animateMedia, paintMediaPicture } from './media-preview.js';
 import { editMediaAnimation } from './media-animation.js';
+import { createRetroSound } from './media-sfx.js';
 
 const make = (type, klass, text) => {
   const el = document.createElement(type);
@@ -40,10 +41,12 @@ export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, onErro
   }
 
   const wave = button('', 'secondary', () => file.click());
+  const sfx = button('', 'secondary', () => openSfx());
   const animation = button('', 'secondary', () => edit());
   wave.id = 'media-import-wav';
+  sfx.id = 'media-create-sfx';
   animation.id = 'media-add-animation';
-  toolbar.append(wave, animation);
+  toolbar.append(wave, sfx, animation);
   root.append(toolbar, file, list);
   file.addEventListener('change', () => {
     const wav = file.files[0];
@@ -53,6 +56,17 @@ export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, onErro
   const visibility = new MutationObserver(() => { if (root.closest('[hidden]')) cancel(); });
   const panel = root.closest('#panel-assets');
   if (panel) visibility.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+
+  function openSfx() {
+    if (!canEdit()) return;
+    transaction((project, signal, valid) => createRetroSound({
+      t, opener: sfx, signal,
+      save(fileObj) {
+        if (!valid()) throw new Error('assetObjectLocked');
+        return project.importSound(fileObj, signal);
+      },
+    }));
+  }
 
   function edit(previous, opener = animation) {
     if (!canEdit()) return;
@@ -91,8 +105,10 @@ export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, onErro
   function refresh() {
     const project = assets(), allowed = canEdit();
     wave.textContent = t('mediaImportWav');
+    sfx.textContent = t('mediaCreateSfx');
     animation.textContent = t('mediaNewAnimation');
     wave.disabled = !allowed;
+    sfx.disabled = !allowed;
     animation.disabled = !allowed || !project?.size;
     caption(animation, t(project?.size ? 'mediaNewAnimation' : 'mediaNeedPictures'));
     const next = JSON.stringify([document.documentElement.lang, allowed, project?.revision]);

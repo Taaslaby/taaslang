@@ -107,3 +107,18 @@ test('Web Audio makes sample-accurate buffers, reuses decode and can stop them',
   assert.ok(started.every(source => source.stopped === true));
   assert.equal(completed, 2);
 });
+
+test('Retro SFX synth builds valid PCM16 WAV for every preset and imports into ProjectAssets', async () => {
+  const { SFX_PRESETS, synthesizeWav } = await import('../src/project/media-synth.js');
+  const assets = new ProjectAssets(decoder);
+  for (const [name, spec] of Object.entries(SFX_PRESETS)) {
+    const bytes = synthesizeWav(spec);
+    const info = inspectWav(bytes);
+    assert.equal(info.channels, 1);
+    assert.equal(info.rate, 22050);
+    assert.ok(info.seconds > 0.1 && info.seconds < 1);
+    const entry = await assets.importSound({ name: name + '.wav', size: bytes.length, arrayBuffer: async () => bytes.buffer });
+    assert.match(entry.id, /^wav_/);
+  }
+  assert.equal(assets.media.length, Object.keys(SFX_PRESETS).length);
+});
