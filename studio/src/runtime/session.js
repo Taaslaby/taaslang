@@ -175,6 +175,8 @@ export function createRunSession({ runtime, input, stage, output, status, t, deb
         output.show();
       }
       finish();
+      // The program is over but its looping music is not: Stop must still end it.
+      if (stage.looping?.()) status('idle', true);
     } catch (error) {
       if (ticket === active) fail(t('runtimeError') + ': ' + error);
     }

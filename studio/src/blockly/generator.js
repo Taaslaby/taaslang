@@ -193,6 +193,8 @@ export function createTaasGenerator() {
     return [`"${text}"`, ORDER.ATOMIC];
   };
 
+  gen.forBlock['taas_colour'] = block => [JSON.stringify(block.getFieldValue('TEXT')), ORDER.ATOMIC];
+
   gen.forBlock['taas_bool'] = (block) => {
     return [block.getFieldValue('VAL') || 'кырдьык', ORDER.ATOMIC];
   };

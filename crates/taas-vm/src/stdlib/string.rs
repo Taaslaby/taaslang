@@ -86,6 +86,25 @@ pub fn build() -> Value {
             arity(args, 1, 1, usage)?;
             Ok(string(text(args, 0, usage)?.trim().to_string()))
         })
+        .native("часть", |args| {
+            let usage = "строка.часть(текст, начало, длина)";
+            arity(args, 3, 3, usage)?;
+            let value = text(args, 0, usage)?;
+            let (Some(Value::Int(start)), Some(Value::Int(count))) = (args.get(1), args.get(2))
+            else {
+                return Err(format!("{usage}: начало и длина должны быть целыми числами"));
+            };
+            if *start < 0 || *count < 0 {
+                return Err(format!("{usage}: начало и длина не могут быть отрицательными"));
+            }
+            Ok(string(
+                value
+                    .chars()
+                    .skip(*start as usize)
+                    .take(*count as usize)
+                    .collect(),
+            ))
+        })
         .native("нижний", |args| {
             let usage = "строка.нижний(текст)";
             arity(args, 1, 1, usage)?;

@@ -69,7 +69,7 @@ impl Info {
         Self::Value(KnownType::Annotated(ty))
     }
 
-    fn as_value(self) -> Self {
+    fn into_value(self) -> Self {
         match self {
             Self::AnnotatedBinding(ty) => Self::from_annotation(ty),
             info => info,
@@ -693,7 +693,7 @@ impl Analyzer<'_> {
                 self.at = saved;
                 result
             }
-            Expr::Var(name) => self.require(name).map(Info::as_value),
+            Expr::Var(name) => self.require(name).map(Info::into_value),
             Expr::Fn { params, body } => {
                 self.function(params, body)?;
                 Ok(Info::Function(Arity::exact(params.len())))
@@ -701,7 +701,7 @@ impl Analyzer<'_> {
             Expr::GetProp { target, name } => {
                 if let Info::Module(exports) = self.expression(target)? {
                     if let Some(info) = exports.get(name) {
-                        return Ok(info.clone().as_value());
+                        return Ok(info.clone().into_value());
                     }
                     let suggestion = suggest(name, exports.keys().map(String::as_str));
                     let mut message = format!("В модуле нет имени «{name}».");
@@ -972,8 +972,8 @@ fn suggest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<
             for (i, row) in table.iter_mut().enumerate() {
                 row[0] = i;
             }
-            for j in 0..=other.len() {
-                table[0][j] = j;
+            for (j, cell) in table[0].iter_mut().enumerate() {
+                *cell = j;
             }
             for i in 1..=chars.len() {
                 for j in 1..=other.len() {
@@ -1027,9 +1027,15 @@ pub fn check(path: &Path, profile: Profile) -> Result<usize, String> {
 fn library_module(spec: &str) -> Option<Info> {
     use taas_studio_runtime::library;
     if spec == library::SOUND {
-        let exports = [("тон", 6), ("чуумпур", 0), ("алҕас", 1)]
+        let exports = library::HOST_FUNCTIONS
             .into_iter()
-            .map(|(name, arity)| (name.to_owned(), Info::Function(Arity::exact(arity))))
+            .map(|(name, min, max)| {
+                let arity = Arity {
+                    min,
+                    max: Some(max),
+                };
+                (name.to_owned(), Info::Function(arity))
+            })
             .collect();
         return Some(Info::Module(Arc::new(exports)));
     }

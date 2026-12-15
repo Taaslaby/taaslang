@@ -495,7 +495,7 @@ mod tests {
             "[[58, 64], [139, 154]]"
         );
         assert_eq!(
-            transpose(&[a.clone()]).unwrap().to_string(),
+            transpose(std::slice::from_ref(&a)).unwrap().to_string(),
             "[[1, 4], [2, 5], [3, 6]]"
         );
         assert_eq!(
@@ -527,7 +527,7 @@ mod tests {
                 .to_string(),
             "[[1, 4, 9], [16, 25, 36]]"
         );
-        assert_eq!(sum_rows(&[a.clone()]).unwrap().to_string(), "[[5, 7, 9]]");
+        assert_eq!(sum_rows(std::slice::from_ref(&a)).unwrap().to_string(), "[[5, 7, 9]]");
         assert_eq!(a.to_string(), "[[1, 2, 3], [4, 5, 6]]");
         assert_eq!(
             mse(&[matrix(&[&[1., 3.]]), matrix(&[&[0., 1.]])])
@@ -605,7 +605,7 @@ mod tests {
             panic!("array")
         };
         array.lock().unwrap().push(cyclic.clone());
-        assert!(transpose(&[cyclic.clone()]).is_err());
+        assert!(transpose(std::slice::from_ref(&cyclic)).is_err());
         array.lock().unwrap().clear();
         for args in [
             vec![Value::Int(0), Value::Int(2)],

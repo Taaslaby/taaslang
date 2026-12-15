@@ -35,8 +35,10 @@ function manifestFor({ story, modules, game = 'оонньуу@2' }, assets, medi
 
 // Image bytes and WAV data have their own bounded registry. Animation
 // timelines, audio metadata, module references and blocks still count here.
+const plainModules = modules => modules.map(({ name, fingerprint }) => ({ name, fingerprint }));
+
 function body(manifest, workspace) {
-  const clean = { ...manifest, assets: [] };
+  const clean = { ...manifest, assets: [], modules: plainModules(manifest.modules) };
   if (manifest.media) clean.media = manifest.media.map(asset => asset.mime === 'audio/wav'
     ? { id: asset.id, name: asset.name, mime: asset.mime } : asset);
   return checked(JSON.stringify({ manifest: clean, workspace }), MAX_BYTES);
@@ -45,7 +47,7 @@ function body(manifest, workspace) {
 export function encodeProject(workspace, requirements, records = [], media = []) {
   const manifest = manifestFor(requirements, records, media);
   const text = body(manifest, workspace);
-  if (!records.length && !media.length) return text;
+  if (!records.length && !media.length && !manifest.modules.some(ref => ref.data)) return text;
   return checked(JSON.stringify({ manifest, workspace }), MAX_PROJECT_BYTES);
 }
 
@@ -68,6 +70,9 @@ export function parseProject(text, limit = MAX_PROJECT_BYTES) {
 }
 
 export function checkManifest({ manifest, workspace }, requirements, records = [], media = []) {
-  if (!sameData(manifestFor(requirements, records, media), manifest)) invalid();
+  // Embedded module files are verified by hash when they are connected.
+  const expected = manifestFor(requirements, records, media);
+  if (!sameData({ ...expected, modules: plainModules(expected.modules) },
+    { ...manifest, modules: plainModules(manifest.modules) })) invalid();
   if (manifest.version >= 2) body(manifest, workspace);
 }

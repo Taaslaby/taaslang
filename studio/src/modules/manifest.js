@@ -1,6 +1,7 @@
 // Shared manifest validator and Blockly adapter used by BOTH first-party
 // /modules (library.js) and user-loaded TAASMOD2 .taasm files (registry.js).
 import { isPianoNote, PIANO_OPTIONS } from './piano-field.js';
+import { COLOUR, stepTokens } from './picker-fields.js';
 
 const IDENT = /^[\p{Alphabetic}_][\p{Alphabetic}0-9_]*$/u;
 const SHAPES = 'rect|circle|ellipse|line|polyline|polygon|path';
@@ -38,8 +39,71 @@ function checkBilingual(pair, max) {
   return { sah: pair.sah, ru: pair.ru };
 }
 
+// Picker arguments: a value input whose shadow block carries a special field
+// (slider, colour, melody grid, pattern grid). Returns undefined for other types.
+export function checkPickerArg(arg) {
+  const fail = () => { throw new Error('moduleInvalid'); };
+  if (arg.type === 'slider') {
+    const step = arg.step ?? 1;
+    if (![arg.min, arg.max, arg.default, step].every(Number.isFinite) || arg.min >= arg.max || step <= 0 ||
+        arg.default < arg.min || arg.default > arg.max) fail();
+    return { slot: arg.slot, type: 'slider', default: arg.default, min: arg.min, max: arg.max, step };
+  }
+  if (arg.type === 'colour') {
+    if (typeof arg.default !== 'string' || !COLOUR.test(arg.default)) fail();
+    return { slot: arg.slot, type: 'colour', default: arg.default };
+  }
+  if (arg.type === 'melody') {
+    const tokens = stepTokens(arg.default);
+    if (!tokens) fail();
+    return { slot: arg.slot, type: 'melody', default: tokens.join(' ') };
+  }
+  if (arg.type === 'pattern') {
+    if (!Array.isArray(arg.options) || arg.options.length < 1 || arg.options.length > 8) fail();
+    const seen = new Set();
+    const options = arg.options.map(option => {
+      if (!isRecord(option) || !isText(option.value, 8) || /[\s-]/.test(option.value) || seen.has(option.value) ||
+          !isText(option.sah, 32) || !isText(option.ru, 32)) fail();
+      seen.add(option.value);
+      return { value: option.value, sah: option.sah, ru: option.ru };
+    });
+    const tokens = stepTokens(arg.default, seen);
+    if (!tokens) fail();
+    return { slot: arg.slot, type: 'pattern', default: tokens.join(' '), options };
+  }
+  return undefined;
+}
+
+const PICKERS = new Set(['slider', 'colour', 'melody', 'pattern']);
+const isPicker = arg => PICKERS.has(arg.type);
+export const shadowType = (type, arg) => type + '__' + arg.slot.toLowerCase();
+
+// A ready program built from the module's own blocks: [{ block, args? }].
+export function checkExample(example, blocks) {
+  if (example === undefined) return undefined;
+  if (!Array.isArray(example) || example.length < 1 || example.length > 12) throw new Error('moduleInvalid');
+  const byId = new Map(blocks.map(block => [block.id, block]));
+  return example.map(step => {
+    if (!isRecord(step) || Object.keys(step).some(key => key !== 'block' && key !== 'args')) throw new Error('moduleInvalid');
+    const block = byId.get(step.block);
+    if (!block) throw new Error('moduleInvalid');
+    const args = step.args ?? {};
+    if (!isRecord(args)) throw new Error('moduleInvalid');
+    for (const [slot, value] of Object.entries(args)) {
+      const arg = block.args.find(item => item.slot === slot);
+      if (!arg) throw new Error('moduleInvalid');
+      // Same rules as a default value of that argument.
+      const checked = checkPickerArg({ ...arg, default: value }) ?? checkArg({ ...arg, default: value });
+      args[slot] = checked.default;
+    }
+    return { block: step.block, ...(Object.keys(args).length && { args: { ...args } }) };
+  });
+}
+
 function checkArg(arg) {
   if (!isRecord(arg) || !/^[A-Z][A-Z_0-9]{0,15}$/.test(arg.slot)) throw new Error('moduleInvalid');
+  const picker = checkPickerArg(arg);
+  if (picker) return picker;
   if (arg.type === 'number') {
     if (!Number.isFinite(arg.default)) throw new Error('moduleInvalid');
     return { slot: arg.slot, type: 'number', default: arg.default };
@@ -103,6 +167,7 @@ export function validateCompiledManifest(manifest, expectedName, exportsList) {
       args,
     };
   });
+  const example = checkExample(manifest.example, blocks);
   return {
     id: manifest.id,
     name: manifest.name,
@@ -113,6 +178,7 @@ export function validateCompiledManifest(manifest, expectedName, exportsList) {
     colour: manifest.colour,
     icon,
     blocks,
+    ...(example && { example }),
   };
 }
 
@@ -132,7 +198,41 @@ function blockField(arg) {
       options: () => PIANO_OPTIONS,
     };
   }
-  return { type: 'input_value', name: arg.slot, ...(arg.type === 'number' && { check: 'Number' }) };
+  const check = arg.type === 'number' || arg.type === 'slider' ? 'Number' : isPicker(arg) ? 'String' : undefined;
+  return { type: 'input_value', name: arg.slot, ...(check && { check }) };
+}
+
+function pickerField(arg) {
+  if (arg.type === 'slider') {
+    return { type: 'field_taas_slider', name: 'NUM', value: arg.default, min: arg.min, max: arg.max, precision: arg.step };
+  }
+  if (arg.type === 'colour') return { type: 'field_taas_colour', name: 'TEXT', text: arg.default };
+  return { type: 'field_taas_steps', name: 'TEXT', text: arg.default, rows: arg.type === 'pattern' ? arg.options : 'notes' };
+}
+
+// Shadow blocks that carry the picker fields of one module block.
+export function buildShadows(type, module, block, ORDER) {
+  return block.args.filter(isPicker).map(arg => ({
+    type: shadowType(type, arg),
+    def: {
+      type: shadowType(type, arg),
+      message0: '%1',
+      args0: [pickerField(arg)],
+      output: arg.type === 'slider' ? 'Number' : 'String',
+      colour: module.colour,
+      tooltip: () => sayPair(block.tip),
+    },
+    gen: node => arg.type === 'slider'
+      ? [String(Number(node.getFieldValue('NUM'))), ORDER.ATOMIC]
+      : [JSON.stringify(node.getFieldValue('TEXT')), ORDER.ATOMIC],
+  }));
+}
+
+function shadowFor(type, arg, value = arg.default) {
+  if (arg.type === 'number') return { type: 'taas_number', fields: { NUM: value } };
+  if (arg.type === 'slider') return { type: shadowType(type, arg), fields: { NUM: value } };
+  if (isPicker(arg)) return { type: shadowType(type, arg), fields: { TEXT: value } };
+  return { type: 'taas_text', fields: { TEXT: value } };
 }
 
 export function buildBlockDefinition(type, module, block) {
@@ -156,17 +256,32 @@ export function buildBlockDefinition(type, module, block) {
 
 const isInlineField = arg => arg.type === 'choice' || arg.type === 'piano';
 
-export function buildToolboxItem(type, block) {
+export function buildToolboxItem(type, block, values = {}) {
+  const value = arg => Object.hasOwn(values, arg.slot) ? values[arg.slot] : arg.default;
   return {
     kind: 'block',
     type,
-    fields: Object.fromEntries(block.args.filter(isInlineField).map(arg => [arg.slot, arg.default])),
+    fields: Object.fromEntries(block.args.filter(isInlineField).map(arg => [arg.slot, value(arg)])),
     inputs: Object.fromEntries(block.args.filter(arg => !isInlineField(arg)).map(arg => [arg.slot, {
-      shadow: arg.type === 'number'
-        ? { type: 'taas_number', fields: { NUM: arg.default } }
-        : { type: 'taas_text', fields: { TEXT: arg.default } },
+      shadow: shadowFor(type, arg, value(arg)),
     }])),
   };
+}
+
+// Workspace state of the manifest example (or of the first block when there is none).
+export function buildExample(module, makeType) {
+  const steps = module.example ?? [{ block: module.blocks[0].id }];
+  const nodes = steps.map(step => {
+    const block = module.blocks.find(item => item.id === step.block);
+    const { kind, fields, inputs, ...node } = buildToolboxItem(makeType(module, block), block, step.args);
+    if (Object.keys(fields).length) node.fields = fields;
+    if (Object.keys(inputs).length) node.inputs = inputs;
+    return block.kind === 'statement' ? node : { type: 'taas_print', inputs: { VAL: { block: node } } };
+  });
+  const body = nodes.reduceRight((next, node) => ({ ...node, ...(next && { next: { block: next } }) }), undefined);
+  return { blocks: { languageVersion: 0, blocks: [
+    { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: body } } },
+  ] } };
 }
 
 export function buildCategory(module, makeType, iconClass) {
@@ -198,7 +313,7 @@ export function buildBlockGenerator(module, block, ORDER) {
     const args = block.args.map(arg => {
       if (isInlineField(arg)) return JSON.stringify(node.getFieldValue(arg.slot) ?? arg.default);
       return g.valueToCode(node, arg.slot, ORDER.NONE) ||
-        (arg.type === 'number' ? String(arg.default) : JSON.stringify(arg.default));
+        (arg.type === 'number' || arg.type === 'slider' ? String(arg.default) : JSON.stringify(arg.default));
     });
     const call = alias + '.' + block.call + '(' + args.join(', ') + ')';
     return block.kind === 'value' ? [call, ORDER.ATOMIC] : call + '\n';

@@ -9,7 +9,7 @@ import { download } from '../ui/download.js';
 export { download }; // Compatibility for callers of the old project API.
 
 export function mountProject({ B, workspace, open, onError, onApply, onAssets, t, toast, sprites, isBusy,
-  mediaAudio, onMediaUse, onExportHtml }) {
+  mediaAudio, onMediaUse, onExportHtml, installModule }) {
   const session = createSession(() => window.localStorage);
   const openButton = document.getElementById('btn-open-project');
   const fileMenu = document.getElementById('btn-file');
@@ -178,7 +178,7 @@ export function mountProject({ B, workspace, open, onError, onApply, onAssets, t
         return;
       }
       const file = kind === 'draft' ? readLocalProject(text) : { text, name: projectTitle(filename) };
-      candidate = await readProject(B, file.text);
+      candidate = await readProject(B, file.text, undefined, installModule);
       if (ticket !== opening) return;
       const trigger = kind === 'draft' ? resume : fileMenu;
       // After a version upgrade the normalized snapshot differs from the

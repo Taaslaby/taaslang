@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 
 const file = path => fileURLToPath(new URL(path, import.meta.url));
@@ -122,19 +122,35 @@ test('Внешний registry: несколько taasm, сохранение, �
   const open = () => page.locator('#project-file').setInputFiles({
     name: 'registry.taasbundle', mimeType: 'application/json', buffer: project,
   });
-  await open();
-  await page.getByText('Подключите точный файл модуля', { exact: false }).waitFor();
-  assert.equal(await page.locator('#code-view').textContent(), original);
-  await load('arif', arif);
-  await page.waitForFunction(() => document.getElementById('module-name').textContent === 'arif');
+  // The project carries both files. Another module already connected under
+  // the same name is never replaced: the project does not open and nothing
+  // it brought stays connected.
+  assert.deepEqual(manifest.modules.map(ref => ref.data), [arif, ikki].map(bytes => bytes.toString('base64')));
   await load('икки', other);
-  await page.waitForFunction(() => document.getElementById('module-name').textContent.includes('икки'));
+  await page.waitForFunction(() => document.getElementById('module-name').textContent === 'икки');
   await open();
   await page.getByText('«икки.taasm»', { exact: false }).waitFor();
   assert.equal(await page.locator('#code-view').textContent(), original);
+  assert.equal(await page.locator('#module-name').textContent(), 'икки');
 
+  // A clean Studio: opening the project alone connects its modules and it runs.
   await page.reload();
   await page.waitForFunction(() => !!document.querySelector('#code-view .hl-keyword'));
+  await open();
+  await page.waitForFunction(source => document.getElementById('code-view').textContent === source, code);
+  assert.deepEqual((await page.locator('#module-name').textContent()).split(' · ').sort(), ['arif', 'икки']);
+  await run();
+
+  // An older project file without embedded data still asks for the exact file.
+  const bare = JSON.parse(project);
+  for (const ref of bare.manifest.modules) delete ref.data;
+  await page.reload();
+  await page.waitForFunction(() => !!document.querySelector('#code-view .hl-keyword'));
+  await page.locator('#btn-lang').click();
+  await page.locator('#project-file').setInputFiles({
+    name: 'bare.taasbundle', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bare)),
+  });
+  await page.getByText('Подключите точный файл модуля', { exact: false }).waitFor();
   await load('arif', arif);
   await page.waitForFunction(() => document.getElementById('module-name').textContent === 'arif');
   await load('икки', ikki);
@@ -253,7 +269,7 @@ test('TAASMOD2: компилируемый модуль из папки — ик
   const taasm = await readFile(out);
 
   const { fresh, rejected, errors } = await staticStudio(t);
-  const page = await fresh();
+  let page = await fresh();
   await page.addInitScript(() => {
     window.v2Tones = [];
     const create = AudioContext.prototype.createOscillator;
@@ -302,6 +318,41 @@ test('TAASMOD2: компилируемый модуль из папки — ик
   await page.locator('#btn-run').click();
   await page.waitForFunction(() => window.v2Tones.some(tone => tone.hz === 523));
   assert.deepEqual(await page.locator('#output-view .output-err').allTextContents(), []);
+
+  // The checked-in example module: slider pickers, its manifest example and a
+  // standalone HTML file that carries the module inside.
+  await page.close();
+  page = await fresh();
+  await page.locator('#module-file').setInputFiles(file('../../examples/modules/сигнал.taasm'));
+  await page.waitForFunction(() => document.getElementById('module-name').textContent === 'сигнал');
+  await page.locator('#btn-module-example').click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('сиг.морзе("... --- ...")'));
+  assert.ok((await page.locator('#code-view').textContent()).includes('сиг.бип(660)'));
+  await page.locator('#btn-file').click();
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.locator('#btn-export-html').click()]);
+  const html = join(root, 'signal.html');
+  await saved.saveAs(html);
+  // The same tab leaves Studio for the exported file (file://, nothing else to load).
+  const standalone = page;
+  const exportErrors = errors;
+  await standalone.addInitScript(() => {
+    window.v2Tones = [];
+    const create = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () {
+      const osc = create.call(this);
+      const start = osc.start.bind(osc), set = osc.frequency.setValueAtTime.bind(osc.frequency);
+      let hz = 0;
+      osc.frequency.setValueAtTime = (v, w) => { hz = Math.round(v); return set(v, w); };
+      osc.start = w => { window.v2Tones.push({ hz }); start(w); };
+      return osc;
+    };
+  });
+  await standalone.goto(pathToFileURL(html).href);
+  // One beep and nine Morse signals, with no Studio and no module file next to the page.
+  await standalone.waitForFunction(() => window.v2Tones.length === 10);
+  assert.deepEqual(await standalone.evaluate(() => [...new Set(window.v2Tones.map(tone => tone.hz))]), [660, 700]);
+  assert.equal(await standalone.locator('#console.is-error').count(), 0);
+  assert.deepEqual(exportErrors, []);
   assert.deepEqual(rejected, []);
   assert.deepEqual(errors, []);
 });

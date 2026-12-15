@@ -1,12 +1,12 @@
 import { LEGACY_GAME, LEGACY_TYPES, migrateGame } from '../project/game-v1.js';
 import { GAME_BUILTIN } from '../modules/game.js';
 import { ProjectAssets } from '../project/assets.js';
-import { PREFIX, moduleForBlock, requireModules } from '../modules/registry.js';
+import { PREFIX, connectModules, isModuleShadow, moduleData, moduleForBlock } from '../modules/registry.js';
 import { assetsFor, checkPicture, useAssets } from './asset-fields.js';
 import { STORY_BLOCKS } from '../story/blocks.js';
 import { checkScene } from '../game/scene.js';
 import { TOOLBOX } from './blocks.js';
-import { LIBRARY_TYPES } from '../modules/library.js';
+import { LIBRARY_SHADOWS, LIBRARY_TYPES } from '../modules/library.js';
 import { createTaasGenerator, generateTaasProgram } from './generator.js';
 import { MAX_BYTES, MAX_PROJECT_BYTES, checkManifest, encodeProject, invalid, only,
   parseProject, record, sameData } from '../project/bundle-format.js';
@@ -37,7 +37,8 @@ function checkWorkspace(state, assets, legacy = false) {
     only(conn, isNext ? ['block'] : ['block', 'shadow']);
     if (!Object.keys(conn).length) invalid();
     if (Object.hasOwn(conn, 'shadow')) {
-      if (!['taas_number', 'taas_text'].includes(conn.shadow?.type)) invalid();
+      const kind = conn.shadow?.type;
+      if (!['taas_number', 'taas_text', 'taas_colour'].includes(kind) && !LIBRARY_SHADOWS.has(kind) && !isModuleShadow(kind)) invalid();
       visit(conn.shadow, depth + 1);
     }
     if (Object.hasOwn(conn, 'block')) visit(conn.block, depth + 1);
@@ -52,7 +53,7 @@ function checkWorkspace(state, assets, legacy = false) {
     if (typeof type === 'string' && type.startsWith(PREFIX)) {
       const module = moduleForBlock(type);
       if (!module) invalid('bundleExternal');
-      required.set(module.name, { name: module.name, fingerprint: module.sha256 });
+      required.set(module.name, { name: module.name, fingerprint: module.sha256, data: moduleData(module.name) });
       external = true;
     }
     if (!external && !TYPES.has(type) && !(legacy && LEGACY_TYPES.has(type))) invalid('bundleUnknownBlock');
@@ -141,23 +142,48 @@ function validate(B, file, assets) {
 
 // Synchronous API for existing v1 tools. The browser uses readProject so
 // a corrupt bitmap cannot be accepted just because its JSON looked right.
+// «Фон өҥө» used to keep its colour in a field; it is a colour socket now.
+function upgrade(file) {
+  const walk = block => {
+    if (!record(block)) return;
+    if (block.type === 'taas_game_background_color' && typeof block.fields?.COLOR === 'string' && !block.inputs?.COLOR) {
+      const { COLOR, ...fields } = block.fields;
+      if (Object.keys(fields).length) block.fields = fields;
+      else delete block.fields;
+      block.inputs = { ...block.inputs, COLOR: { shadow: { type: 'taas_colour', id: block.id + '_c', fields: { TEXT: COLOR.toLowerCase() } } } };
+    }
+    for (const input of Object.values(record(block.inputs) ? block.inputs : {})) {
+      walk(input?.block);
+      walk(input?.shadow);
+    }
+    walk(block.next?.block);
+  };
+  const blocks = file.workspace?.blocks?.blocks;
+  if (Array.isArray(blocks)) blocks.forEach(walk);
+  return file;
+}
+
 export function readBundle(B, text) {
-  const file = parseProject(text, MAX_BYTES);
+  const file = upgrade(parseProject(text, MAX_BYTES));
   if (file.manifest.version !== 1) invalid('bundleVersion');
   return validate(B, file);
 }
 
-export async function readProject(B, text, decode) {
-  const file = parseProject(text);
-  requireModules(file.manifest.modules);
-  const records = file.manifest.assets;
-  const assets = records.length ? await ProjectAssets.open(records, decode) : new ProjectAssets(decode);
+// `install(bytes)` connects a module file the project carries (see connectModules).
+export async function readProject(B, text, decode, install) {
+  const file = upgrade(parseProject(text));
+  const disconnect = await connectModules(file.manifest.modules, install);
+  let assets;
   try {
+    const records = file.manifest.assets;
+    assets = records.length ? await ProjectAssets.open(records, decode) : new ProjectAssets(decode);
     if (file.manifest.media) assets.loadMedia(file.manifest.media);
     const workspace = validate(B, file, assets);
     return { workspace, assets, migrated: workspace !== file.workspace };
   } catch (error) {
-    assets.dispose();
+    assets?.dispose();
+    // A project that did not open leaves no modules behind.
+    disconnect();
     throw error;
   }
 }

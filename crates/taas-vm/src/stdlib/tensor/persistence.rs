@@ -502,16 +502,16 @@ mod tests {
     fn file_errors_invalid_utf8_and_bad_arguments_are_reported() {
         let fixture = Fixture::new();
         let path = fixture.path();
-        assert!(load(&[path.clone()]).is_err());
+        assert!(load(std::slice::from_ref(&path)).is_err());
         fs::write(fixture.0.join("модель.json"), [0xff]).unwrap();
-        assert!(load(&[path.clone()]).unwrap_err().contains("UTF-8"));
+        assert!(load(std::slice::from_ref(&path)).unwrap_err().contains("UTF-8"));
         File::create(fixture.0.join("модель.json"))
             .unwrap()
             .set_len(MAX_BYTES as u64 + 1)
             .unwrap();
-        assert!(load(&[path.clone()]).unwrap_err().contains("64 МиБ"));
+        assert!(load(std::slice::from_ref(&path)).unwrap_err().contains("64 МиБ"));
         assert!(save(&[Value::Int(1), model("w", vec![1.])]).is_err());
-        assert!(save(&[path.clone()]).is_err());
+        assert!(save(std::slice::from_ref(&path)).is_err());
         assert!(load(&[]).is_err());
         assert!(load(&[Value::Nil]).is_err());
         assert!(load(&[path.clone(), path]).is_err());

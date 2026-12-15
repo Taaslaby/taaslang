@@ -39,13 +39,13 @@ async function fetchWasmBase64() {
   return cachedWasmBase64;
 }
 
-export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase64, images = {}, sounds = {}, lang = 'sah' }) {
+export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase64, images = {}, sounds = {}, modules = [], lang = 'sah' }) {
   const isRu = lang === 'ru';
   const safeTitle = escapeHtml(title || 'TaasLang');
   const labels = isRu
     ? { run: '▶ Пуск', stop: '■ Стоп', hint: 'Стрелки, WASD, пробел или мышь', restart: 'Сначала', badge: 'Сделано в TaasLang Studio', loading: 'Загрузка…' }
     : { run: '▶ Ыыт', stop: '■ Тохтот', hint: 'Стрелкалар, WASD, пробел эбэтэр мышка', restart: 'Саҥаттан', badge: 'TaasLang Studio оҥоһуга', loading: 'Хачайданар…' };
-  const payload = safeJson({ title: title || 'TaasLang', code, usesGame: !!usesGame, usesStory: !!usesStory, images, sounds, wasmBase64, labels });
+  const payload = safeJson({ title: title || 'TaasLang', code, usesGame: !!usesGame, usesStory: !!usesStory, images, sounds, modules, wasmBase64, labels });
   return `<!DOCTYPE html>
 <html lang="${isRu ? 'ru' : 'sah'}">
 <head>
@@ -67,6 +67,8 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   main { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
   .stage-wrap { position: relative; width: 100%; aspect-ratio: 420 / 300; background: #e1f3f5; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
   canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; }
+  canvas.scope { height: 56px; border-radius: 10px; image-rendering: auto; background: #0d1321; }
+  canvas.scope[hidden] { display: none; }
   .pad { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   .pad-keys { display: flex; gap: 6px; flex-wrap: wrap; }
   .pad-btn { min-width: 42px; min-height: 40px; padding: 6px 10px; user-select: none; touch-action: none; }
@@ -92,6 +94,7 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   </header>
   <main>
     <div class="stage-wrap" id="stage-wrap" hidden><canvas id="stage" width="420" height="300"></canvas></div>
+    <canvas id="scope" class="scope" width="420" height="56" hidden></canvas>
     <div class="pad" id="pad-wrap" hidden>
       <div class="pad-keys">
         <button type="button" class="pad-btn" data-key="Left">←</button>
@@ -117,7 +120,7 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
 <script>
 (() => {
   const DATA = JSON.parse(document.getElementById('taas-game-data').textContent);
-  const OPS = { run: 1, start: 2, step: 3, stop: 4, storyStart: 7, storyNext: 8 };
+  const OPS = { run: 1, start: 2, step: 3, stop: 4, installModule: 5, storyStart: 7, storyNext: 8 };
   const KEY_BITS = { Left: 1, Right: 2, Up: 4, Down: 8, Space: 16, W: 32, A: 64, S: 128, D: 256 };
   const KEY_MAP = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Space: 'Space', KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D' };
   const enc = new TextEncoder(), dec = new TextDecoder('utf-8', { fatal: true });
@@ -140,12 +143,15 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   const imgReady = Promise.all(Object.entries(DATA.images || {}).map(([id, b64]) => new Promise(res => {
     const img = new Image(); img.onload = () => { sprites.set(id, img); res(); }; img.onerror = res; img.src = 'data:image/png;base64,' + b64;
   })));
-  let audioCtx = null;
+  let audioCtx = null, master = null, analyser = null;
   const wavBuffers = new Map();
   function getAudio() {
     const Ctor = window.AudioContext || window.webkitAudioContext;
     if (!Ctor) return null;
-    if (!audioCtx) try { audioCtx = new Ctor(); } catch { return null; }
+    if (!audioCtx) try {
+      audioCtx = new Ctor(); master = audioCtx.createGain(); analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 2048; master.connect(analyser); analyser.connect(audioCtx.destination);
+    } catch { audioCtx = null; return null; }
     if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     return audioCtx;
   }
@@ -154,58 +160,114 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     o.type = type; o.frequency.setValueAtTime(f0, t);
     if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + d);
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + Math.min(0.012, d * 0.25)); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + d + 0.01);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.01);
   }
-  const live = new Set();
+  const live = new Set(), loops = new Set();
+  let loopTimer = 0;
+  const KINDS = { sine: 'sine', square: 'square', saw: 'sawtooth', triangle: 'triangle' };
+  function playTone(c, now, n) {
+    const peak = 0.35 * n.v, t0 = now + n.t, t1 = t0 + n.d;
+    if (!(peak > 0) || !(n.d > 0) || !(n.f >= 20)) return;
+    const g = c.createGain(); let s;
+    if (n.w === 'noise') {
+      s = c.createBufferSource();
+      const buf = c.createBuffer(1, Math.max(1, Math.ceil(c.sampleRate * n.d)), c.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      s.buffer = buf;
+      const flt = c.createBiquadFilter(); flt.type = 'bandpass'; flt.frequency.value = n.f; flt.Q.value = 0.8;
+      s.connect(flt); flt.connect(g);
+    } else {
+      s = c.createOscillator(); s.type = KINDS[n.w] || 'square'; s.frequency.setValueAtTime(n.f, t0);
+      if (n.g >= 20) s.frequency.exponentialRampToValueAtTime(n.g, t1);
+      s.connect(g);
+    }
+    const att = Math.min(typeof n.a === 'number' ? n.a : 0.008, n.d * 0.45);
+    const rel = Math.min(typeof n.r === 'number' ? n.r : Math.min(0.05, n.d * 0.3), n.d - att);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(peak, t0 + Math.max(0.001, att));
+    if (t1 - rel > t0 + att) g.gain.setValueAtTime(peak, t1 - rel);
+    g.gain.exponentialRampToValueAtTime(0.0001, t1);
+    g.connect(master); live.add(s); s.onended = () => live.delete(s);
+    s.start(t0); s.stop(t1 + 0.01);
+  }
+  function playClip(c, now, clip) {
+    const peak = 0.5 * (clip.v ?? 1);
+    if (!(peak > 0) || !clip.b || !(clip.sr >= 4000)) return;
+    const raw = b64Bytes(clip.b), count = Math.floor(raw.length / 2);
+    if (!count) return;
+    const buf = c.createBuffer(1, count, clip.sr), ch = buf.getChannelData(0);
+    for (let i = 0; i < count; i++) { let v = raw[i * 2] | (raw[i * 2 + 1] << 8); if (v >= 0x8000) v -= 0x10000; ch[i] = v / 32768; }
+    const s = c.createBufferSource(), g = c.createGain();
+    s.buffer = buf; g.gain.value = peak; s.connect(g); g.connect(master);
+    live.add(s); s.onended = () => live.delete(s); s.start(now + (clip.t || 0));
+  }
+  // Repeat groups: schedule a little ahead; a late timer skips missed repeats.
+  function pumpLoops() {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    for (const loop of loops) {
+      if (loop.next < now) loop.next += Math.ceil((now - loop.next) / loop.period) * loop.period;
+      for (let i = 0; loop.next < now + 1.2 && i < 64; i++) { loop.play(loop.next); loop.next += loop.period; }
+    }
+  }
+  function addLoop(period, first, play) {
+    if (loops.size >= 256) return;
+    loops.add({ period, next: first + period, play });
+    if (!loopTimer) loopTimer = setInterval(pumpLoops, 250);
+    pumpLoops();
+  }
+  function silence() {
+    loops.clear(); if (loopTimer) { clearInterval(loopTimer); loopTimer = 0; }
+    for (const s of live) { try { s.stop(); } catch {} } live.clear();
+  }
+  const scopeEl = document.getElementById('scope'), scopeCtx = scopeEl.getContext('2d');
+  let scopeFrame = 0, scopeBuf = null;
+  function drawScope() {
+    scopeFrame = 0;
+    if (scopeEl.hidden) return;
+    const dpr = Math.min(3, window.devicePixelRatio || 1), w = scopeEl.clientWidth, h = scopeEl.clientHeight;
+    if (scopeEl.width !== Math.round(w * dpr) || scopeEl.height !== Math.round(h * dpr)) { scopeEl.width = Math.round(w * dpr); scopeEl.height = Math.round(h * dpr); }
+    scopeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    scopeCtx.fillStyle = '#0d1321'; scopeCtx.fillRect(0, 0, w, h);
+    scopeCtx.strokeStyle = 'rgba(138, 170, 229, 0.28)'; scopeCtx.lineWidth = 1;
+    scopeCtx.beginPath(); scopeCtx.moveTo(0, h / 2); scopeCtx.lineTo(w, h / 2); scopeCtx.stroke();
+    if (analyser) {
+      if (!scopeBuf) scopeBuf = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(scopeBuf);
+      const size = 600; let from = 0, peak = 0;
+      for (let i = 1; i < scopeBuf.length - size; i++) if (scopeBuf[i - 1] < 0 && scopeBuf[i] >= 0) { from = i; break; }
+      for (let i = 0; i < scopeBuf.length; i++) peak = Math.max(peak, Math.abs(scopeBuf[i]));
+      let gain = 1; while (peak > 0.01 && gain < 8 && peak * gain * 2 <= 0.95) gain *= 2;
+      scopeCtx.strokeStyle = '#5eead4'; scopeCtx.lineWidth = 2; scopeCtx.beginPath();
+      for (let i = 0; i < size; i++) {
+        const x = i / (size - 1) * w, y = h / 2 - Math.max(-1, Math.min(1, scopeBuf[from + i] * gain)) * h * 0.44;
+        if (i) scopeCtx.lineTo(x, y); else scopeCtx.moveTo(x, y);
+      }
+      scopeCtx.stroke();
+    }
+    scopeFrame = requestAnimationFrame(drawScope);
+  }
+  function showScope(show) {
+    scopeEl.hidden = !show;
+    if (show && !scopeFrame) scopeFrame = requestAnimationFrame(drawScope);
+  }
   function playTones(res) {
-    if (res && res.tones_stop) { for (const s of live) { try { s.stop(); } catch {} } live.clear(); }
+    if (res && typeof res.scope === 'boolean') showScope(res.scope);
+    if (res && res.tones_stop) silence();
     const list = res && Array.isArray(res.tones) ? res.tones : [];
     const pcm = res && Array.isArray(res.pcm) ? res.pcm : [];
     if (!list.length && !pcm.length) return;
     const c = getAudio(); if (!c) return;
-    const now = c.currentTime + 0.01, kinds = { sine: 'sine', square: 'square', saw: 'sawtooth', triangle: 'triangle' };
-    for (const n of list.slice(0, 256)) {
-      const peak = 0.35 * n.v, t0 = now + n.t, t1 = t0 + n.d;
-      if (!(peak > 0) || !(n.d > 0) || !(n.f >= 20)) continue;
-      const g = c.createGain(); let s;
-      if (n.w === 'noise') {
-        s = c.createBufferSource();
-        const buf = c.createBuffer(1, Math.max(1, Math.ceil(c.sampleRate * n.d)), c.sampleRate), d = buf.getChannelData(0);
-        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-        s.buffer = buf;
-        const flt = c.createBiquadFilter(); flt.type = 'bandpass'; flt.frequency.value = n.f; flt.Q.value = 0.8;
-        s.connect(flt); flt.connect(g);
-      } else {
-        s = c.createOscillator(); s.type = kinds[n.w] || 'square'; s.frequency.setValueAtTime(n.f, t0);
-        if (n.g >= 20) s.frequency.exponentialRampToValueAtTime(n.g, t1);
-        s.connect(g);
-      }
-      const att = Math.min(typeof n.a === 'number' ? n.a : 0.008, n.d * 0.45);
-      const rel = Math.min(typeof n.r === 'number' ? n.r : Math.min(0.05, n.d * 0.3), n.d - att);
-      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(peak, t0 + Math.max(0.001, att));
-      if (t1 - rel > t0 + att) g.gain.setValueAtTime(peak, t1 - rel);
-      g.gain.exponentialRampToValueAtTime(0.0001, t1);
-      g.connect(c.destination); live.add(s); s.onended = () => live.delete(s);
-      s.start(t0); s.stop(t1 + 0.01);
-    }
-    for (const clip of pcm.slice(0, 32)) {
-      const peak = 0.5 * (clip.v ?? 1);
-      if (!(peak > 0) || !clip.b || !(clip.sr >= 4000)) continue;
-      const raw = b64Bytes(clip.b), count = Math.floor(raw.length / 2);
-      if (!count) continue;
-      const buf = c.createBuffer(1, count, clip.sr), ch = buf.getChannelData(0);
-      for (let i = 0; i < count; i++) { let v = raw[i * 2] | (raw[i * 2 + 1] << 8); if (v >= 0x8000) v -= 0x10000; ch[i] = v / 32768; }
-      const s = c.createBufferSource(), g = c.createGain();
-      s.buffer = buf; g.gain.value = peak; s.connect(g); g.connect(c.destination);
-      live.add(s); s.onended = () => live.delete(s); s.start(now + (clip.t || 0));
-    }
+    const now = c.currentTime + 0.01;
+    for (const n of list.slice(0, 256)) { playTone(c, now, n); if (n.p > 0) addLoop(n.p, now, when => playTone(c, when, n)); }
+    for (const clip of pcm.slice(0, 32)) { playClip(c, now, clip); if (clip.p > 0) addLoop(clip.p, now, when => playClip(c, when, clip)); }
+    if (loops.size) btnStop.disabled = false;
   }
   async function playSound(name) {
     const c = getAudio(); if (!c) return;
     if (DATA.sounds && DATA.sounds[name]) {
       let buf = wavBuffers.get(name);
       if (!buf) { buf = await c.decodeAudioData(b64Bytes(DATA.sounds[name]).buffer.slice(0)); wavBuffers.set(name, buf); }
-      const s = c.createBufferSource(); s.buffer = buf; s.connect(c.destination); s.start(); return;
+      const s = c.createBufferSource(); s.buffer = buf; s.connect(master); s.start(); return;
     }
     const t = c.currentTime;
     if (name === 'монета') { tone(c, t, 0.09, 987.77, 987.77, 'sine', 0.13); tone(c, t + 0.07, 0.16, 1318.51, 1318.51, 'sine', 0.13); }
@@ -218,10 +280,16 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   async function bootVm() {
     if (vm) return vm;
     const { instance } = await WebAssembly.instantiate(b64Bytes(DATA.wasmBase64), { taas_host: { now_millis: Date.now } });
-    vm = instance.exports; return vm;
+    vm = instance.exports;
+    // Compiled modules of the project travel inside the file; the VM verifies each one.
+    for (const b64 of DATA.modules || []) {
+      const res = callVm('installModule', b64Bytes(b64));
+      if (!res.ok) throw new Error(res.error || 'module');
+    }
+    return vm;
   }
   function callVm(op, payload) {
-    const input = enc.encode(payload);
+    const input = typeof payload === 'string' ? enc.encode(payload) : payload;
     const ptr = vm.taas_input(input.length);
     new Uint8Array(vm.memory.buffer, ptr >>> 0, input.length).set(input);
     vm.taas_dispatch(OPS[op]);
@@ -418,6 +486,7 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   function stop() {
     if (timer) { clearInterval(timer); timer = null; }
     held.clear(); syncKeys(); btnStop.disabled = true;
+    silence(); showScope(false);
     if (vm && DATA.usesGame) try { callVm('stop', ''); } catch {}
   }
   function showStory(page) {
@@ -475,7 +544,7 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
 </html>`;
 }
 
-export async function exportStandaloneHtml({ title, program, assets, lang, t, toast, onError }) {
+export async function exportStandaloneHtml({ title, program, assets, modules = [], lang, t, toast, onError }) {
   if (!program?.code?.trim()) {
     onError(new Error('exportHtmlEmpty'));
     return false;
@@ -498,6 +567,7 @@ export async function exportStandaloneHtml({ title, program, assets, lang, t, to
       wasmBase64,
       images,
       sounds,
+      modules: modules.map(bytesToBase64),
       lang,
     });
     const safe = (title || 'taas_game').replace(/[\\/:*?"<>|]/g, '_');

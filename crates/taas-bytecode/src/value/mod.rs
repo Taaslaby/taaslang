@@ -186,10 +186,10 @@ pub enum Vector32 {
 
 impl Vector32 {
     pub fn from_components(values: &[f32]) -> Option<Self> {
-        match values {
-            &[a, b] => Some(Self::Two([a, b])),
-            &[a, b, c] => Some(Self::Three([a, b, c])),
-            &[a, b, c, d] => Some(Self::Four([a, b, c, d])),
+        match *values {
+            [a, b] => Some(Self::Two([a, b])),
+            [a, b, c] => Some(Self::Three([a, b, c])),
+            [a, b, c, d] => Some(Self::Four([a, b, c, d])),
             _ => None,
         }
     }

@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "colour",
+  "name": "өҥ",
+  "version": 1,
+  "alias": "өҥ",
+  "needs": ["строка"],
+  "title": { "sah": "Өҥ", "ru": "Цвет" },
+  "about": {
+    "sah": "Өҥнөрү оҥор, булкуй, сырдат; кустук өҥнөрө",
+    "ru": "Собрать цвет из RGB, смешать, осветлить, цвета радуги"
+  },
+  "colour": "#0e7490",
+  "icon": "icon.svg",
+  "blocks": [
+    {
+      "id": "rainbow", "call": "кустук", "kind": "value", "output": "String",
+      "section": { "sah": "Өҥү оҥор", "ru": "Создать цвет" },
+      "label": "кустук өҥө %1 °",
+      "tip": {
+        "sah": "Кустук эргимтэтин өҥө: 0 — кыһыл, 120 — от күөҕэ, 240 — халлаан күөҕэ",
+        "ru": "Цвет на круге радуги: 0 — красный, 120 — зелёный, 240 — синий"
+      },
+      "args": [
+        { "slot": "HUE", "type": "slider", "default": 200, "min": 0, "max": 360, "step": 1 }
+      ]
+    },
+    {
+      "id": "rgb", "call": "rgb", "kind": "value", "output": "String",
+      "label": "өҥ: кыһыл %1 от күөҕэ %2 халлаан күөҕэ %3",
+      "tip": {
+        "sah": "Үс каналтан өҥ оҥорор, хас биирдиитэ 0–255",
+        "ru": "Собрать цвет из красного, зелёного и синего каналов, каждый 0–255"
+      },
+      "args": [
+        { "slot": "R", "type": "slider", "default": 255, "min": 0, "max": 255, "step": 1 },
+        { "slot": "G", "type": "slider", "default": 160, "min": 0, "max": 255, "step": 1 },
+        { "slot": "B", "type": "slider", "default": 40, "min": 0, "max": 255, "step": 1 }
+      ]
+    },
+    {
+      "id": "random", "call": "түбэһиэх_өҥ", "kind": "value", "output": "String",
+      "label": "түбэһиэх өҥ",
+      "tip": {
+        "sah": "Хас ыҥырыы аайы саҥа түбэһиэх өҥ",
+        "ru": "Новый случайный цвет при каждом вызове"
+      },
+      "args": []
+    },
+    {
+      "id": "mix", "call": "булкуй", "kind": "value", "output": "String",
+      "section": { "sah": "Өҥү уларыт", "ru": "Изменить цвет" },
+      "label": "%1 уонна %2 булкуй, иккис %3 %",
+      "tip": {
+        "sah": "Икки өҥү булкуйар: 0 % — бастакы өҥ, 100 % — иккис өҥ",
+        "ru": "Смешать два цвета: 0 % — первый цвет, 100 % — второй"
+      },
+      "args": [
+        { "slot": "A", "type": "colour", "default": "#ef4444" },
+        { "slot": "B", "type": "colour", "default": "#3b82f6" },
+        { "slot": "PART", "type": "slider", "default": 50, "min": 0, "max": 100, "step": 1 }
+      ]
+    },
+    {
+      "id": "lighten", "call": "сырдат", "kind": "value", "output": "String",
+      "label": "%1 өҥү %2 % сырдат",
+      "tip": {
+        "sah": "Плюс — маҥаҥҥа чугаһатар, минус — хараардар",
+        "ru": "Плюс — осветлить к белому, минус — затемнить к чёрному"
+      },
+      "args": [
+        { "slot": "COLOUR", "type": "colour", "default": "#22c55e" },
+        { "slot": "PART", "type": "slider", "default": 40, "min": -100, "max": 100, "step": 1 }
+      ]
+    }
+  ],
+  "example": [
+    { "block": "rainbow", "args": { "HUE": 30 } },
+    { "block": "mix" },
+    { "block": "lighten", "args": { "PART": -40 } },
+    { "block": "random" }
+  ]
+}

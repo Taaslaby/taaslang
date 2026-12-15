@@ -3,7 +3,8 @@
 // and <name>.taas. Only validated data reaches the browser — never scripts.
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import { checkExample, checkPickerArg } from '../src/modules/manifest.js';
 
 const root = fileURLToPath(new URL('../../modules/', import.meta.url));
 const target = fileURLToPath(new URL('../src/modules/library.json', import.meta.url));
@@ -55,8 +56,23 @@ const PIANO_NAMES = ['до', 'до#', 'ре', 'ре#', 'ми', 'фа', 'фа#', 
 const PIANO_NOTES = new Set([3, 4, 5].flatMap(oct => PIANO_NAMES.map(n => oct === 4 ? n : n + oct)));
 
 function checkArg(arg, where) {
-  only(arg, ['slot', 'type', 'default', 'options'], where);
+  only(arg, ['slot', 'type', 'default', 'options', 'min', 'max', 'step'], where);
   expect(/^[A-Z][A-Z_0-9]{0,15}$/.test(arg.slot), where, 'slot: A–Z, цифры и _');
+  if (['slider', 'colour', 'melody', 'pattern'].includes(arg.type)) {
+    expect(arg.type === 'slider' || !('min' in arg || 'max' in arg || 'step' in arg), where, 'min, max и step только у slider');
+    expect(arg.type === 'pattern' || !('options' in arg), where, 'options только у choice и pattern');
+    try {
+      return checkPickerArg(arg);
+    } catch {
+      expect(false, where, {
+        slider: 'slider: числа min < max, step > 0 и default в этих границах',
+        colour: 'colour: default — цвет #rrggbb строчными',
+        melody: 'melody: default — 1–32 ноты или «-» через пробел (до, ре#, ля5)',
+        pattern: 'pattern: 1–8 строк options (value без пробелов и «-», подписи sah/ru) и default из них',
+      }[arg.type]);
+    }
+  }
+  expect(!('min' in arg || 'max' in arg || 'step' in arg), where, 'min, max и step только у slider');
   if (arg.type === 'number') {
     expect(Number.isFinite(arg.default) && !('options' in arg), where, 'числу нужен числовой default');
     return { slot: arg.slot, type: 'number', default: arg.default };
@@ -69,7 +85,7 @@ function checkArg(arg, where) {
     expect(PIANO_NOTES.has(arg.default) && !('options' in arg), where, 'piano: default — нота 3–5 октавы');
     return { slot: arg.slot, type: 'piano', default: arg.default };
   }
-  expect(arg.type === 'choice', where, 'type: number, text, piano или choice');
+  expect(arg.type === 'choice', where, 'type: number, text, choice, piano, slider, colour, melody или pattern');
   expect(Array.isArray(arg.options) && arg.options.length >= 1 && arg.options.length <= 32, where, 'нужно 1–32 варианта');
   const seen = new Set();
   const options = arg.options.map((option, i) => {
@@ -111,7 +127,7 @@ function checkBlock(block, source, where) {
 
 export function checkModule(folder, manifest, source, icon) {
   const where = 'modules/' + folder;
-  only(manifest, ['schema', 'id', 'name', 'version', 'alias', 'title', 'about', 'colour', 'icon', 'needs', 'blocks'], where);
+  only(manifest, ['schema', 'id', 'name', 'version', 'alias', 'title', 'about', 'colour', 'icon', 'needs', 'blocks', 'example'], where);
   expect(manifest.schema === 1, where, 'schema должен быть 1');
   expect(/^[a-z][a-z0-9]{1,15}$/.test(manifest.id), where, 'id: 2–16 знаков a–z и цифр');
   expect(manifest.name === folder && identifier.test(folder), where, 'name должен совпадать с именем папки');
@@ -127,10 +143,17 @@ export function checkModule(folder, manifest, source, icon) {
   expect(Array.isArray(manifest.blocks) && manifest.blocks.length >= 1 && manifest.blocks.length <= 64, where, 'нужно 1–64 блока');
   const blocks = manifest.blocks.map((block, i) => checkBlock(block, source, where + '.blocks[' + i + ']'));
   expect(new Set(blocks.map(block => block.id)).size === blocks.length, where, 'повтор id блока');
+  let example;
+  try {
+    example = checkExample(manifest.example, blocks);
+  } catch {
+    expect(false, where + '.example', 'нужно 1–12 шагов { block, args? } из блоков этого модуля с допустимыми значениями');
+  }
   return {
     id: manifest.id, name: manifest.name, version: manifest.version, alias: manifest.alias,
     title: bilingual(manifest.title, where + '.title', 24), about: bilingual(manifest.about, where + '.about', 120),
     colour: manifest.colour, icon: checkIcon(icon, where + '/icon.svg'), ...(needs && { needs }), blocks,
+    ...(example && { example }),
   };
 }
 
@@ -156,9 +179,22 @@ export async function syncLibrary(write = false) {
   }
 }
 
+// Checks any module folder (for example your own, before `taas module build`).
+export async function checkFolder(path) {
+  const folder = basename(resolve(path));
+  const file = name => readFile(join(path, name), 'utf8');
+  return checkModule(folder, JSON.parse(await file('module.json')),
+    (await file(folder + '.taas')).replace(/\r\n/g, '\n'), await file('icon.svg'));
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const mode = process.argv[2];
-  if (mode !== '--build' && mode !== '--check') throw new Error('modules.js --build | --check');
+  if (mode === '--folder' && process.argv[3]) {
+    const module = await checkFolder(process.argv[3]);
+    console.log('Модуль «' + module.name + '» в порядке: блоков ' + module.blocks.length);
+    process.exit(0);
+  }
+  if (mode !== '--build' && mode !== '--check') throw new Error('modules.js --build | --check | --folder <папка>');
   await syncLibrary(mode === '--build');
   console.log('Studio modules ' + mode + ': ' + JSON.parse(await readLibrary()).modules.length);
 }

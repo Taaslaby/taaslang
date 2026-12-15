@@ -54,9 +54,11 @@ fn build(input: &str, output: &Path) -> Result<(), String> {
             .file_name()
             .and_then(|s| s.to_str())
             .ok_or("Недопустимое имя папки модуля")?;
-        let source = read_text(&input.join(format!("{name}.taas")))?;
-        let manifest_raw = read_text(&input.join("module.json"))?;
-        let icon_raw = read_text(&input.join("icon.svg"))?;
+        // The same folder gives the same file on every platform and checkout.
+        let unix = |text: String| text.replace("\r\n", "\n");
+        let source = unix(read_text(&input.join(format!("{name}.taas")))?);
+        let manifest_raw = unix(read_text(&input.join("module.json"))?);
+        let icon_raw = unix(read_text(&input.join("icon.svg"))?);
         let manifest = embed_icon_in_manifest(&manifest_raw, &icon_raw)?;
         compiled::compile_v2(name, &source, &manifest)?
     } else {

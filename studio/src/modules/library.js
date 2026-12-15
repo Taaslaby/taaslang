@@ -1,7 +1,7 @@
 // First-party module library: custom blocks, colours and icons described by
 // /modules/<name>/module.json. library.json is generated (npm run modules:build)
 // and shares the exact same manifest builder as user-loaded TAASMOD2 files.
-import { buildBlockDefinition, buildBlockGenerator, buildCategory, buildIconStyle } from './manifest.js';
+import { buildBlockDefinition, buildBlockGenerator, buildCategory, buildExample, buildIconStyle, buildShadows } from './manifest.js';
 
 const catalogue = new URL('./library.json', import.meta.url);
 async function readCatalogue() {
@@ -18,15 +18,26 @@ if (library.schema !== 1) throw new Error('Unsupported module library catalogue'
 
 export const LIBRARY = library.modules;
 const blockType = (module, block) => 'taas_' + module.id + '_' + block.id;
-const owners = new Map(LIBRARY.flatMap(module => module.blocks.map(block => [blockType(module, block), module])));
+const ORDERS = { ATOMIC: 0, NONE: 99 };
+const shadows = LIBRARY.flatMap(module => module.blocks.flatMap(block =>
+  buildShadows(blockType(module, block), module, block, ORDERS).map(shadow => ({ ...shadow, module }))));
+const owners = new Map([
+  ...LIBRARY.flatMap(module => module.blocks.map(block => [blockType(module, block), module])),
+  ...shadows.map(shadow => [shadow.type, shadow.module]),
+]);
 export const LIBRARY_TYPES = new Set(owners.keys());
+// Shadow blocks with picker fields; a project may keep them inside value inputs.
+export const LIBRARY_SHADOWS = new Set(shadows.map(shadow => shadow.type));
+export const libraryExample = module => buildExample(module, blockType);
 export const libraryModuleOf = type => owners.get(type);
 export const libraryIcon = module => 'taas-icon-lib-' + module.id;
 
 export function libraryBlocks() {
-  return LIBRARY.flatMap(module =>
-    module.blocks.map(block => buildBlockDefinition(blockType(module, block), module, block)),
-  );
+  return [
+    ...LIBRARY.flatMap(module =>
+      module.blocks.map(block => buildBlockDefinition(blockType(module, block), module, block))),
+    ...shadows.map(shadow => shadow.def),
+  ];
 }
 
 export function libraryCategory(module) {
@@ -39,6 +50,7 @@ export function installLibraryGenerator(generator, ORDER) {
       generator.forBlock[blockType(module, block)] = buildBlockGenerator(module, block, ORDER);
     }
   }
+  for (const shadow of shadows) generator.forBlock[shadow.type] = shadow.gen;
 }
 
 export function libraryStyles() {

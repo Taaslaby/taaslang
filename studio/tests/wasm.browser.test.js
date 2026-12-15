@@ -966,7 +966,7 @@ test('Studio WASM: библиотека модулей — «Синтез» с �
   // 3. Custom blocks (with sections & mini-piano) are in the flyout and the program plays real tones + RT oscilloscope.
   await category().click();
   await page.waitForFunction(() => Blockly.getMainWorkspace().getFlyout().getWorkspace()
-    .getTopBlocks(false).filter(b => b.type.startsWith('taas_synth_')).length === 15);
+    .getTopBlocks(false).filter(b => b.type.startsWith('taas_synth_')).length === 18);
   await page.keyboard.press('Escape');
 
   // Oscilloscope auto-opens for the music example and renders live frames.
@@ -1017,6 +1017,102 @@ test('Studio WASM: библиотека модулей — «Синтез» с �
   const afterPreview = await page.evaluate(() => window.testTones.length);
   assert.ok(afterPreview > beforePreview, 'mini-piano click plays live preview tone');
   await page.keyboard.press('Escape');
+
+  // 4. The module's own example from the menu: looping music, pickers and the scope block.
+  const code = () => page.locator('#code-view').textContent();
+  const openPicker = (type, field) => page.evaluate(([type, field]) => {
+    Blockly.getMainWorkspace().getAllBlocks(false).find(b => b.type === type).getField(field).showEditor_();
+  }, [type, field]);
+  await page.locator('#library-menu > summary').click();
+  await page.locator('[data-library-example="synth"]').click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('синт.осциллограф("көрдөр")'));
+  assert.ok((await code()).includes('синт.мелодия_эргит("до ми соль ми фа ля соль -", 0.27)'));
+
+  // Melody grid: a click places a note, the same click again makes a rest, keys edit too.
+  await openPicker('taas_synth_melody_loop__text', 'TEXT');
+  await page.locator('.taas-steps-popup').waitFor();
+  const grid = await page.locator('.taas-steps-popup').boundingBox();
+  assert.ok(grid.x >= 0 && grid.y >= 0 && grid.x + grid.width <= 1440 && grid.y + grid.height <= 960, JSON.stringify(grid));
+  await page.locator('.taas-steps-cell[data-step="7"][data-row="до5"]').click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('"до ми соль ми фа ля соль до5"'));
+  await page.locator('.taas-steps-cell[data-step="7"][data-row="до5"]').click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('"до ми соль ми фа ля соль -"'));
+  await page.keyboard.press('+');
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('"до ми соль ми фа ля соль - -"'));
+  await page.keyboard.press('-');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('"до ми соль ми фа ля соль си"'));
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('"до ми соль ми фа ля соль -"'));
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.taas-steps-popup'));
+
+  // Drum grid uses the rows of the manifest; the slider keeps the value in range.
+  await openPicker('taas_synth_rhythm_loop__text', 'TEXT');
+  assert.deepEqual(await page.locator('.taas-steps-label').allTextContents(), ['хэт', 'хлопок', 'малай', 'бочка']);
+  assert.equal(await page.locator('.taas-steps-tool', { hasText: '▶' }).count(), 0);
+  await page.locator('.taas-steps-cell[data-step="1"][data-row="к"]').click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('синт.ритм_эргит("б к м х б х м х")'));
+  await page.keyboard.press('Escape');
+  await openPicker('taas_synth_tempo__bpm', 'NUM');
+  await page.locator('.taas-slider-popup input[type=range]').waitFor();
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('синт.тэтим(240)'));
+  await page.locator('.taas-slider-number').fill('90');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('синт.тэтим(90)'));
+  await page.waitForFunction(() => !document.querySelector('.taas-slider-popup'));
+
+  // Run: the loops keep scheduling new sounds until Stop; the block opened the scope.
+  await page.locator('#btn-scope').click();
+  await page.waitForFunction(() => document.getElementById('audio-scope').hidden);
+  await page.evaluate(() => { window.testTones.length = 0; });
+  await page.locator('#btn-run').click();
+  await page.waitForFunction(() => window.testTones.length > 0);
+  await page.locator('#audio-scope:not([hidden])').waitFor();
+  const first = await page.evaluate(() => window.testTones.length);
+  await page.waitForFunction(n => window.testTones.length >= n * 2, first, { timeout: 15_000 });
+  await page.locator('#btn-stop').click();
+  await page.waitForTimeout(300);
+  const stopped = await page.evaluate(() => window.testTones.length);
+  await page.waitForTimeout(2600);
+  assert.equal(await page.evaluate(() => window.testTones.length), stopped, 'Stop ends every repeat');
+
+  // 5. Module «өҥ»: colour swatches on blocks and the rainbow game on the real stage.
+  await page.locator('#btn-examples').click();
+  await page.locator('[data-preset="rainbow"]').click();
+  // The edited example is a draft: leaving it asks first.
+  await page.locator('[data-popup-action="accept"]').click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('о.фон_өҥ(өҥ.кустук(кыраадыс))'));
+  await page.locator('#blockly-div .blocklyToolboxCategory:has(.taas-icon-lib-colour)').waitFor();
+  const pixel = () => page.locator('#stage-canvas').evaluate(c => [...c.getContext('2d').getImageData(8, 8, 1, 1).data].join());
+  await page.locator('#btn-run').click();
+  const colours = new Set();
+  for (let i = 0; i < 12 && colours.size < 3; i++) {
+    colours.add(await pixel());
+    await page.waitForTimeout(150);
+  }
+  assert.ok(colours.size >= 3, 'фон меняет цвет по кадрам: ' + [...colours].join(' | '));
+  await page.locator('#btn-stop').click();
+  await page.locator('#library-menu > summary').click();
+  await page.locator('[data-library-example="colour"]').click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('өҥ.булкуй("#ef4444", "#3b82f6", 50)'));
+  await openPicker('taas_colour_mix__a', 'TEXT');
+  await page.locator('.taas-colour-swatch[data-colour="#22c55e"]').click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('өҥ.булкуй("#22c55e", "#3b82f6", 50)'));
+  await page.locator('.taas-colour-hex').fill('#FFAA00');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('өҥ.булкуй("#ffaa00", "#3b82f6", 50)'));
+  assert.equal(await page.evaluate(() => {
+    const block = Blockly.getMainWorkspace().getAllBlocks(false).find(b => b.type === 'taas_colour_mix__a');
+    return getComputedStyle(block.pathObject.svgPath).fill;
+  }), 'rgb(255, 170, 0)');
+  await page.locator('#btn-run').click();
+  await page.waitForFunction(() => document.querySelectorAll('#output-view .output-line').length === 4);
+  const lines = await page.locator('#output-view .output-line').allTextContents();
+  assert.deepEqual(lines.slice(0, 3), ['#ff8000', '#9d967b', '#147638']);
+  assert.match(lines[3], /^#[0-9a-f]{6}$/);
 
   assert.deepEqual(errors, []);
   assert.deepEqual(studio.apiCalls, []);

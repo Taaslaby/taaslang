@@ -100,7 +100,7 @@ export function layout(state, activeScene) {
     const textVal = (slot, fallback = '…') => {
       const input = b.inputs?.[slot];
       const child = input?.block ?? input?.shadow;
-      return child?.type === 'taas_text' && !child.disabledReasons?.length ? String(child.fields?.TEXT ?? '') : fallback;
+      return ['taas_text', 'taas_colour'].includes(child?.type) && !child.disabledReasons?.length ? String(child.fields?.TEXT ?? '') : fallback;
     };
     const owner = () => {
       const id = Number(b.fields?.OWNER);

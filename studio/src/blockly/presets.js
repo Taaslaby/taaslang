@@ -654,8 +654,25 @@ function musicPreset() {
   ] } };
 }
 
+// The stage background walks around the rainbow; the colour comes from module «өҥ».
+function rainbowPreset() {
+  const hue = { shadow: { type: 'taas_colour_rainbow__hue', fields: { NUM: 200 } }, ...vget('кыраадыс') };
+  const frame = stack(
+    { type: 'taas_var_set', fields: { NAME: 'кыраадыс', OP: '+=' }, inputs: { VAL: num(2) } },
+    block('taas_game_background_color', { COLOR: { block: block('taas_colour_rainbow', { HUE: hue }) } }),
+  );
+  return { blocks: { languageVersion: 0, blocks: [
+    { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: stack(
+      { type: 'taas_var_decl', fields: { NAME: 'кыраадыс' }, inputs: { VAL: num(0) } },
+      sprite(1, 'fox', 210, 170),
+    ) } } },
+    hat('taas_sprite_frame', 0, frame, 24, 200),
+  ] } };
+}
+
 export const PRESETS = {
   music: musicPreset(),
+  rainbow: rainbowPreset(),
   bodies: withScene(bodiesPreset()),
   meet: withScene(meetPreset()),
   actors: withScene(actorsPreset()),

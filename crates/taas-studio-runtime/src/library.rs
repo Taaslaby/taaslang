@@ -14,6 +14,16 @@ include!(concat!(env!("OUT_DIR"), "/library_modules.rs"));
 /// compiled modules build synthesis on top of it without hardcoding instruments in core.
 pub const SOUND: &str = "дорҕоон";
 pub const WAVES: [&str; 5] = ["sine", "square", "saw", "triangle", "noise"];
+/// Functions of the host module with the fewest and most arguments they take
+/// (`taas check` reads the same table).
+pub const HOST_FUNCTIONS: [(&str, usize, usize); 6] = [
+    ("тон", 6, 8),
+    ("сэмпл", 2, 4),
+    ("чуумпур", 0, 0),
+    ("хатылаа", 1, 1),
+    ("көрдөр", 1, 1),
+    ("алҕас", 1, 1),
+];
 const MAX_TONES: usize = 256;
 const MAX_PCM_CLIP: usize = 24_000;
 const MAX_PCM_TOTAL: usize = 48_000;
@@ -31,6 +41,7 @@ struct Tone {
     glide: f64,
     attack: Option<f64>,
     release: Option<f64>,
+    period: f64,
 }
 
 struct PcmClip {
@@ -38,6 +49,7 @@ struct PcmClip {
     volume: f64,
     delay: f64,
     pcm16_le: Vec<u8>,
+    period: f64,
 }
 
 #[derive(Default)]
@@ -46,6 +58,10 @@ struct Queue {
     pcm: Vec<PcmClip>,
     pcm_samples: usize,
     stop: bool,
+    /// Sounds queued while this is positive repeat with this period (seconds).
+    period: f64,
+    /// Request to show or hide the host's signal view.
+    scope: Option<bool>,
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
@@ -74,7 +90,9 @@ impl Sound {
         let Ok(mut queue) = self.0.lock() else {
             return json;
         };
-        if (queue.tones.is_empty() && queue.pcm.is_empty() && !queue.stop)
+        // A repeat group never leaks into the next response of this VM.
+        queue.period = 0.0;
+        if (queue.tones.is_empty() && queue.pcm.is_empty() && !queue.stop && queue.scope.is_none())
             || !json.starts_with('{')
         {
             return json;
@@ -82,6 +100,9 @@ impl Sound {
         let mut head = String::from("{");
         if queue.stop {
             head.push_str(r#""tones_stop":true,"#);
+        }
+        if let Some(show) = queue.scope.take() {
+            let _ = write!(head, r#""scope":{show},"#);
         }
         if !queue.tones.is_empty() || queue.stop {
             head.push_str(r#""tones":["#);
@@ -97,6 +118,9 @@ impl Sound {
                 if let (Some(a), Some(r)) = (tone.attack, tone.release) {
                     let _ = write!(head, r#","a":{a},"r":{r}"#);
                 }
+                if tone.period > 0.0 {
+                    let _ = write!(head, r#","p":{}"#, tone.period);
+                }
                 head.push('}');
             }
             head.push_str("],");
@@ -109,12 +133,16 @@ impl Sound {
                 }
                 let _ = write!(
                     head,
-                    r#"{{"sr":{},"v":{},"t":{},"b":"{}"}}"#,
+                    r#"{{"sr":{},"v":{},"t":{},"b":"{}""#,
                     clip.sample_rate,
                     clip.volume,
                     clip.delay,
                     base64_encode(&clip.pcm16_le)
                 );
+                if clip.period > 0.0 {
+                    let _ = write!(head, r#","p":{}"#, clip.period);
+                }
+                head.push('}');
             }
             head.push_str("],");
         }
@@ -172,6 +200,7 @@ fn tone(args: &[Value]) -> Result<Tone, String> {
         glide,
         attack,
         release,
+        period: 0.0,
     })
 }
 
@@ -218,6 +247,7 @@ fn pcm_clip(args: &[Value]) -> Result<(PcmClip, usize), String> {
             volume,
             delay,
             pcm16_le,
+            period: 0.0,
         },
         count,
     ))
@@ -231,8 +261,9 @@ pub fn install(vm: &mut Vm) -> Result<Sound, String> {
     exports.insert(
         "тон".to_owned(),
         vm.add_host_fn(&format!("{SOUND}.тон"), move |_, args| {
-            let tone = tone(args)?;
+            let mut tone = tone(args)?;
             let mut queue = queue.lock().map_err(|_| "Звук недоступен")?;
+            tone.period = queue.period;
             if queue.tones.len() >= MAX_TONES {
                 return Err(format!("тон: не более {MAX_TONES} звуков за один шаг"));
             }
@@ -244,8 +275,9 @@ pub fn install(vm: &mut Vm) -> Result<Sound, String> {
     exports.insert(
         "сэмпл".to_owned(),
         vm.add_host_fn(&format!("{SOUND}.сэмпл"), move |_, args| {
-            let (clip, count) = pcm_clip(args)?;
+            let (mut clip, count) = pcm_clip(args)?;
             let mut queue = queue.lock().map_err(|_| "Звук недоступен")?;
+            clip.period = queue.period;
             if queue.pcm_samples + count > MAX_PCM_TOTAL {
                 return Err(format!(
                     "сэмпл: не более {MAX_PCM_TOTAL} отсчётов за один шаг"
@@ -271,6 +303,38 @@ pub fn install(vm: &mut Vm) -> Result<Sound, String> {
             Ok(Value::Nil)
         }),
     );
+    // Generic repeat: sounds queued after хатылаа(секунды) restart every period
+    // until чуумпур() or the end of the run; хатылаа(0) ends the group.
+    let queue = sound.0.clone();
+    exports.insert(
+        "хатылаа".to_owned(),
+        vm.add_host_fn(&format!("{SOUND}.хатылаа"), move |_, args| {
+            if args.len() != 1 {
+                return Err("хатылаа(секунды)".into());
+            }
+            let period = number(args, 0, "период повтора", 0.0, 600.0)
+                .map_err(|e| e.replacen("тон:", "хатылаа:", 1))?;
+            if period != 0.0 && period < 0.05 {
+                return Err("хатылаа: период — 0 или от 0.05 секунды".into());
+            }
+            queue.lock().map_err(|_| "Звук недоступен")?.period = period;
+            Ok(Value::Nil)
+        }),
+    );
+    // Generic request to show or hide the host's view of the output signal.
+    let queue = sound.0.clone();
+    exports.insert(
+        "көрдөр".to_owned(),
+        vm.add_host_fn(&format!("{SOUND}.көрдөр"), move |_, args| {
+            let show = match args {
+                [Value::Bool(show)] => *show,
+                [Value::Int(n)] => *n != 0,
+                _ => return Err("көрдөр(сөп эбэтэр сымыйа)".into()),
+            };
+            queue.lock().map_err(|_| "Звук недоступен")?.scope = Some(show);
+            Ok(Value::Nil)
+        }),
+    );
     // Library modules written in Taas report their own usage errors through the host.
     exports.insert(
         "алҕас".to_owned(),
@@ -278,6 +342,11 @@ pub fn install(vm: &mut Vm) -> Result<Sound, String> {
             [Value::Str(message)] => Err(message.chars().take(240).collect()),
             _ => Err("алҕас(текст)".into()),
         }),
+    );
+    debug_assert!(
+        exports.len() == HOST_FUNCTIONS.len()
+            && HOST_FUNCTIONS.iter().all(|(name, _, _)| exports.contains_key(*name)),
+        "HOST_FUNCTIONS must list exactly the functions of the host module"
     );
     vm.register_module(
         SOUND,
@@ -381,6 +450,54 @@ mod tests {
     }
 
     #[test]
+    fn colour_module_builds_mixes_and_tolerates_bad_input() {
+        let out = StudioRuntime::run(
+            "киллэр \"өҥ\" ө курдук
+суруй(ө.rgb(255, 128, 0), ө.rgb(-5, 300, 15.6))
+суруй(ө.кустук(0), ө.кустук(120), ө.кустук(240), ө.кустук(-60), ө.кустук(390))
+суруй(ө.булкуй(\"#000000\", \"#FFFFFF\", 50), ө.булкуй(\"#ff0000\", \"#0000ff\", 25))
+суруй(ө.сырдат(\"#804020\", 50), ө.сырдат(\"#804020\", -50), ө.сырдат(\"red\", 0))
+суруй(уһуна(ө.түбэһиэх_өҥ()))",
+        );
+        for line in [
+            "#ff8000 #00ff10",
+            "#ff0000 #00ff00 #0000ff #ff00ff #ff8000",
+            "#808080 #bf0040",
+            "#c0a090 #402010 #000000",
+        ] {
+            assert!(out.contains(line), "{line}: {out}");
+        }
+        assert!(out.contains(r#""7"],"#) && out.contains(r#""ok":true"#), "{out}");
+        // A colour drives the stage background of a game every frame.
+        let mut rt = StudioRuntime::default();
+        let game = "киллэр \"оонньуу\" о курдук
+киллэр \"өҥ\" ө курдук
+баар к = 0
+үлэ кадр(dt) { к += 120
+ о.фон_өҥ(ө.кустук(к)) }
+о.кадр(0, кадр)";
+        assert!(rt.start(game).contains(r#""ok":true"#));
+        let frame = rt.step("0 0.04");
+        assert!(frame.contains("#00ff00"), "{frame}");
+    }
+
+    #[test]
+    fn synth_loops_melody_and_rhythm_and_toggles_the_scope() {
+        let run = |body: &str| StudioRuntime::run(&format!("киллэр \"синтез\" с курдук
+{body}"));
+        let melody = run("с.мелодия_эргит(\"до - ми\", 0.25)
+с.нота(\"ля\", 0.1)");
+        assert_eq!(melody.matches(r#""p":0.75"#).count(), 2, "{melody}");
+        assert_eq!(melody.matches(r#""f":"#).count(), 3, "{melody}");
+        let rhythm = run("с.тэтим(120)
+с.ритм_эргит(\"б х м х\")");
+        assert!(rhythm.contains(r#""p":1"#) && !rhythm.contains(r#""p":0"#), "{rhythm}");
+        assert!(run("с.осциллограф(\"көрдөр\")").starts_with(r#"{"scope":true,"#));
+        assert!(run("с.осциллограф(\"кистээ\")").starts_with(r#"{"scope":false,"#));
+        assert!(run("с.мелодия_эргит(\"\", 0.25)").contains(r#""ok":false"#));
+    }
+
+    #[test]
     fn host_tones_are_validated_bounded_and_reported_once() {
         let run =
             |body: &str| StudioRuntime::run(&format!("киллэр \"{SOUND}\" д курдук\n{body}"));
@@ -414,6 +531,32 @@ mod tests {
         ] {
             assert!(run(bad).contains(r#""ok":false"#), "{bad}");
         }
+
+        // A repeat group marks only the sounds queued inside it and ends with the response.
+        let looped = run(
+            "д.тон(440, 0.1, \"sine\", 1, 0, 0)
+д.хатылаа(1.5)
+д.тон(330, 0.1, \"sine\", 1, 0, 0)
+д.сэмпл([0, 0.5], 8000)
+д.хатылаа(0)
+д.тон(220, 0.1, \"sine\", 1, 0, 0)
+д.көрдөр(сөп)",
+        );
+        assert!(looped.starts_with(r#"{"scope":true,"tones":["#), "{looped}");
+        assert_eq!(looped.matches(r#""p":1.5"#).count(), 2, "{looped}");
+        assert!(looped.contains(r#""f":330,"d":0.1,"w":"sine","v":1,"t":0,"g":0,"p":1.5}"#), "{looped}");
+        let mut rt = StudioRuntime::default();
+        let game = format!("киллэр \"оонньуу\" о курдук
+киллэр \"{SOUND}\" д курдук
+д.хатылаа(2)
+үлэ к(dt) {{ д.тон(440, 0.1, \"sine\", 1, 0, 0) }}
+о.кадр(0, к)");
+        assert!(rt.start(&game).contains(r#""ok":true"#));
+        assert!(!rt.step("0 0.04").contains(r#""p":"#), "an open group must not leak into frames");
+        for bad in ["д.хатылаа(0.01)", "д.хатылаа(601)", "д.хатылаа()", "д.көрдөр(\"x\")"] {
+            assert!(run(bad).contains(r#""ok":false"#), "{bad}");
+        }
+        assert!(run("д.көрдөр(сымыйа)").starts_with(r#"{"scope":false,"ok":true"#));
 
         let adsr = run("д.тон(440, 0.5, \"triangle\", 0.4, 0, 0, 0.02, 0.25)");
         assert!(

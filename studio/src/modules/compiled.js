@@ -47,6 +47,39 @@ export function mountModulePicker({ B, workspace, toolbox, generator, runtime, t
     workspace.updateToolbox(composeToolbox(toolbox));
   }
 
+  function showConnected() {
+    const all = registeredModules();
+    if (!all.includes(selected)) selected = all.at(-1);
+    document.getElementById('module-name').textContent = all.map(m => m.info.name).join(' · ');
+    demo.hidden = !selected;
+  }
+
+  // Verifies the file in the VM, adds its blocks and returns an undo function.
+  async function accept(bytes, signal, current = () => true) {
+    if (isBusy()) throw new Error('moduleStop');
+    if (bytes.length > LIMIT) throw new Error('moduleLarge');
+    if (!globalThis.crypto?.subtle) throw new Error('moduleSecure');
+    const [info, hash] = await Promise.all([
+      runtime.request('inspectModule', bytes, signal),
+      crypto.subtle.digest('SHA-256', bytes),
+    ]);
+    const sha256 = Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('');
+    if (!current()) return undefined;
+    if (!info.ok) throw new Error(info.error);
+    if (isBusy()) throw new Error('moduleStop');
+    const { entry, undo } = addModule(B, generator, { ...info, sha256 }, bytes);
+    try {
+      displayToolbox();
+    } catch (error) {
+      undo();
+      displayToolbox();
+      throw error;
+    }
+    selected = entry;
+    showConnected();
+    return () => { undo(); displayToolbox(); showConnected(); };
+  }
+
   choose.addEventListener('click', () => input.click());
   input.addEventListener('change', async () => {
     const file = input.files[0];
@@ -57,31 +90,10 @@ export function mountModulePicker({ B, workspace, toolbox, generator, runtime, t
     pending = ticket;
     choose.disabled = demo.disabled = true;
     try {
-      if (isBusy()) throw new Error('moduleStop');
       if (file.size > LIMIT) throw new Error('moduleLarge');
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (ticket !== pending) return;
-      if (!globalThis.crypto?.subtle) throw new Error('moduleSecure');
-      const [info, hash] = await Promise.all([
-        runtime.request('inspectModule', bytes, ticket.signal),
-        crypto.subtle.digest('SHA-256', bytes),
-      ]);
-      const sha256 = Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('');
-      if (ticket !== pending) return;
-      if (!info.ok) throw new Error(info.error);
-      if (isBusy()) throw new Error('moduleStop');
-      const { entry, undo } = addModule(B, generator, { ...info, sha256 }, bytes);
-      try {
-        displayToolbox();
-      } catch (error) {
-        undo();
-        displayToolbox();
-        throw error;
-      }
-      selected = entry;
-      document.getElementById('module-name').textContent =
-        registeredModules().map(m => m.info.name).join(' · ');
-      demo.hidden = false;
+      await accept(bytes, ticket.signal, () => ticket === pending);
     } catch (error) {
       if (ticket === pending) onError(t(error.message));
     } finally {
@@ -91,9 +103,11 @@ export function mountModulePicker({ B, workspace, toolbox, generator, runtime, t
       }
     }
   });
-  demo.addEventListener('click', () => open(example(selected.blocks[0])));
+  demo.addEventListener('click', () => open(selected.example ? selected.example() : example(selected.blocks[0])));
   return {
     cancelPending,
+    // A module file carried by an opened project.
+    connect: bytes => accept(bytes),
     async prepare(signal) {
       // A stopped Worker loses its module cache. Rehydrate only accepted bytes.
       for (const { info, bytes } of registeredModules()) {

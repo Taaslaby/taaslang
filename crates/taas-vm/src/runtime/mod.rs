@@ -233,15 +233,14 @@ impl Vm {
             let src = fs::read_to_string(&path)
                 .map_err(|e| format!("Модуль '{}' ааҕыллыбата: {}", path.display(), e))?;
             let function = taas_bytecode::compile_source_named(&src, &path.to_string_lossy())
-                .map_err(|error| {
+                .inspect_err(|error| {
                     self.last_diagnostic = Some(Diagnostic::from_message(
                         Arc::new(SourceFile {
                             name: path.to_string_lossy().into_owned(),
                             text: src.clone(),
                         }),
-                        &error,
+                        error,
                     ));
-                    error
                 })?;
             (key, function, path.parent().map(Path::to_path_buf))
         };

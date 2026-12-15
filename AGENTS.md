@@ -59,7 +59,7 @@ tooltip: blockTip('onStart'),
 1. Если это короткий общий термин (пригодится в других экранах) — добавь его в `tokens` в **оба** файла (`sah.json` и `ru.json`).
 2. Если это специфическая строка одного виджета — добавь ключ в `ui` (или `tooltips` для Blockly) в **оба** файла, опираясь на уже принятые слова из `tokens`.
 3. Для игровых команд `оонньуу` источник истины — `crates/taas-studio-runtime/src/game/descriptor.rs` (из него синхронизируется `studio/src/modules/game.json`).
-4. Модули библиотеки живут в папках `modules/<имя>/` (код `.taas`, `module.json` с блоками, `icon.svg`); формат — в `modules/README.md`. После правок запускай `npm --prefix studio run modules:build`: `studio/src/modules/library.json` генерируется, руками его не править.
+4. Модули библиотеки живут в папках `modules/<имя>/` (код `.taas`, `module.json` с блоками, `icon.svg`); формат — в `modules/README.md`; проверка одной папки — `node studio/scripts/modules.js --folder <папка>`. После правок запускай `npm --prefix studio run modules:build`: `studio/src/modules/library.json` генерируется, руками его не править.
 
 ### Глоссарий и частые ошибки саха (проверяй перед правкой)
 

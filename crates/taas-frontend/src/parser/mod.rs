@@ -50,6 +50,8 @@ fn index_sov(tokens: &[Token]) -> Vec<Option<usize>> {
     next
 }
 
+type FnSignatureAndBody = (Vec<TypedParam>, Option<Type>, Vec<Stmt>);
+
 pub struct Parser {
     next_sov: Vec<Option<usize>>,
     sov_stop: Option<usize>,
@@ -195,9 +197,7 @@ impl Parser {
         ))
     }
 
-    fn parse_fn_params_and_body(
-        &mut self,
-    ) -> Result<(Vec<TypedParam>, Option<Type>, Vec<Stmt>), String> {
+    fn parse_fn_params_and_body(&mut self) -> Result<FnSignatureAndBody, String> {
         let mut params = Vec::new();
         if matches!(self.peek().kind, TokenKind::LParen) {
             self.advance();

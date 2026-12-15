@@ -124,6 +124,36 @@ fn game_catalogue_validates_types_and_keeps_old_spellings_hidden() {
 }
 
 #[test]
+fn checked_in_signal_example_is_the_current_build_of_its_folder_and_runs() {
+    let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/modules");
+    let dir = Temp::new();
+    let folder = dir.0.join("сигнал");
+    fs::create_dir(&folder).unwrap();
+    for name in ["сигнал.taas", "module.json", "icon.svg"] {
+        // A Windows checkout may have CRLF; the build must not depend on it.
+        let text = fs::read_to_string(examples.join("сигнал").join(name)).unwrap();
+        fs::write(folder.join(name), text.replace("\r\n", "\n").replace('\n', "\r\n")).unwrap();
+    }
+    dir.success(&["module", "build", "сигнал", "-o", "сигнал.taasm"]);
+    assert!(
+        fs::read(dir.0.join("сигнал.taasm")).unwrap() == fs::read(examples.join("сигнал.taasm")).unwrap(),
+        "examples/modules/сигнал.taasm устарел: пересоберите его из папки examples/modules/сигнал"
+    );
+    dir.write(
+        "demo.taas",
+        "киллэр \"сигнал\" с курдук
+с.бип(440)
+с.морзе(\"... --- ...\")
+с.сирена(2)
+суруй(\"бэлэм\")
+",
+    );
+    assert_eq!(dir.success(&["module", "run", "сигнал.taasm", "demo.taas"]).trim(), "бэлэм");
+    let info = dir.success(&["module", "inspect", "сигнал.taasm"]);
+    assert!(info.contains(r#""needs":["дорҕоон","строка"]"#), "{info}");
+}
+
+#[test]
 fn folder_module_builds_portable_taasm_v2_with_manifest_icon_and_audio_capability() {
     let dir = Temp::new();
     let folder = dir.0.join("хомус_мод");

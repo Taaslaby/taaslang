@@ -9,7 +9,7 @@ globalThis.window = { Blockly };
 const { registerTaasBlocks } = await import('../src/blockly/blocks.js');
 const { createTaasGenerator, generateTaasProgram } = await import('../src/blockly/generator.js');
 const { saveBundle, readBundle } = await import('../src/blockly/bundle.js');
-const { LIBRARY, LIBRARY_TYPES, libraryCategory, libraryIcon, libraryModuleOf, libraryStyles } =
+const { LIBRARY, LIBRARY_SHADOWS, LIBRARY_TYPES, libraryCategory, libraryIcon, libraryModuleOf, libraryStyles } =
   await import('../src/modules/library.js');
 const { addModule, compiledModuleStyles } = await import('../src/modules/registry.js');
 const { composeToolbox, enableLibrary } = await import('../src/modules/toolbox.js');
@@ -25,7 +25,7 @@ test('Библиотека: library.json совпадает с папкой /mod
   const synth = LIBRARY.find(module => module.id === 'synth');
   assert.equal(synth.name, 'синтез');
   assert.ok(synth.icon.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">'));
-  assert.equal(LIBRARY_TYPES.size, LIBRARY.reduce((n, module) => n + module.blocks.length, 0));
+  assert.equal(LIBRARY_TYPES.size, LIBRARY_SHADOWS.size + LIBRARY.reduce((n, module) => n + module.blocks.length, 0));
   for (const type of LIBRARY_TYPES) {
     assert.ok(Object.hasOwn(Blockly.Blocks, type), type);
     assert.ok(libraryModuleOf(type));

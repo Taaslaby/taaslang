@@ -39,7 +39,7 @@ function buildKeyboard(B, field) {
   const current = field.getValue();
   let octave = BY_VALUE.get(current)?.oct ?? 4;
   const root = document.createElement('div');
-  root.className = 'taas-piano-popup';
+  root.className = 'taas-pop taas-piano-popup';
   root.tabIndex = 0;
   root.setAttribute('role', 'group');
 

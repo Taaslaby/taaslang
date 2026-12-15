@@ -6,6 +6,7 @@ import { mountStagePanel } from './game/panel.js';
 import { mountSpriteInspector } from './game/sprite-inspector.js';
 import { mountModulePicker } from './modules/compiled.js';
 import { mountLibraryMenu } from './modules/library-menu.js';
+import { registeredModules } from './modules/registry.js';
 import { ProjectAssets } from './project/assets.js';
 import { createMediaAudio } from './project/media-audio.js';
 import { exportStandaloneHtml } from './project/export-html.js';
@@ -61,13 +62,20 @@ const modules = mountModulePicker({
   B, generator, workspace, toolbox, runtime, t, isBusy: session.busy,
   open: state => open('module', state), onError: output.error,
 });
-const library = mountLibraryMenu({ workspace, toolbox, t, toast: controls.toast, isBusy: session.busy });
+const library = mountLibraryMenu({
+  workspace, toolbox, t, toast: controls.toast, isBusy: session.busy,
+  open: state => open('module', state),
+});
 const project = mountProject({
   B, workspace, open, t, toast: controls.toast, sprites, isBusy: session.busy,
   mediaAudio, onMediaUse: sprites.useMedia,
+  installModule: modules?.connect,
   onExportHtml(title) {
+    const program = editor.read();
     return exportStandaloneHtml({
-      title, program: editor.read(), assets,
+      title, program, assets,
+      // Only the connected .taasm files this program really imports.
+      modules: registeredModules().filter(m => program.code.includes('киллэр "' + m.info.name + '"')).map(m => m.bytes),
       lang: document.documentElement.lang, t, toast: controls.toast,
       onError(err) { output.error(t(['exportHtmlNoWasm', 'exportHtmlEmpty'].includes(err.message) ? err.message : 'exportHtmlNoWasm')); },
     });

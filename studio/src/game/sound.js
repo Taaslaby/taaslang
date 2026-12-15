@@ -5,6 +5,12 @@ let masterGain = null;
 let analyser = null;
 const active = new Set();
 const listeners = new Set();
+const scopeListeners = new Set();
+// Repeat groups of the host module: {period, next, play(when)}.
+const loops = new Set();
+const MAX_LOOPS = 256;
+const LOOKAHEAD = 1.2;
+let loopTimer = 0;
 
 function notifyActivity() {
   for (const fn of listeners) {
@@ -17,6 +23,51 @@ export function onAudioActivity(fn) {
   return () => listeners.delete(fn);
 }
 
+// The program asked to show or hide the signal view (host «дорҕоон.көрдөр»).
+export function onScopeRequest(fn) {
+  scopeListeners.add(fn);
+  return () => scopeListeners.delete(fn);
+}
+
+// The next start times of a repeating sound that fall inside the lookahead
+// window; a late timer (hidden tab) skips missed repeats instead of bunching them.
+export function dueRepeats(next, period, now, horizon = LOOKAHEAD) {
+  const times = [];
+  if (!(period > 0)) return { times, next };
+  if (next < now) next += Math.ceil((now - next) / period) * period;
+  while (next < now + horizon && times.length < 64) {
+    times.push(next);
+    next += period;
+  }
+  return { times, next };
+}
+
+function pumpLoops() {
+  if (!audioCtx || !loops.size) return;
+  for (const loop of loops) {
+    const due = dueRepeats(loop.next, loop.period, audioCtx.currentTime);
+    for (const when of due.times) loop.play(when);
+    loop.next = due.next;
+  }
+}
+
+function addLoop(period, first, play) {
+  if (loops.size >= MAX_LOOPS) return;
+  loops.add({ period, next: first + period, play });
+  if (!loopTimer) loopTimer = setInterval(pumpLoops, 250);
+  pumpLoops();
+}
+
+function clearLoops() {
+  loops.clear();
+  if (loopTimer) clearInterval(loopTimer);
+  loopTimer = 0;
+}
+
+export function hasAudioLoops() {
+  return loops.size > 0;
+}
+
 export function getAudioAnalyser() {
   return analyser;
 }
@@ -26,10 +77,11 @@ export function getAudioSampleRate() {
 }
 
 export function hasActiveAudio() {
-  return active.size > 0;
+  return active.size > 0 || loops.size > 0;
 }
 
 export function stopGameSounds() {
+  clearLoops();
   for (const osc of active) {
     try { osc.stop(); } catch { /* already stopped */ }
     osc.disconnect();
@@ -161,14 +213,19 @@ function schedulePcm(ctx, now, clip) {
   source.start(start);
 }
 
-export function previewTone({ freq = 440, dur = 0.22, wave = 'triangle', volume = 0.45, attack = 0.006, release = 0.14 } = {}) {
+export function previewTone({ freq = 440, dur = 0.22, wave = 'triangle', volume = 0.45, attack = 0.006, release = 0.14, delay = 0 } = {}) {
   const ctx = getContext();
   if (!ctx) return;
-  scheduleTone(ctx, ctx.currentTime + 0.005, { f: freq, d: dur, w: wave, v: volume, t: 0, g: 0, a: attack, r: release });
+  scheduleTone(ctx, ctx.currentTime + 0.005 + delay, { f: freq, d: dur, w: wave, v: volume, t: 0, g: 0, a: attack, r: release });
   notifyActivity();
 }
 
 export function playTones(response) {
+  if (typeof response?.scope === 'boolean') {
+    for (const fn of scopeListeners) {
+      try { fn(response.scope); } catch { /* observer errors must not break audio */ }
+    }
+  }
   if (response?.tones_stop) stopGameSounds();
   const list = Array.isArray(response?.tones) ? response.tones : [];
   const pcm = Array.isArray(response?.pcm) ? response.pcm : [];
@@ -176,8 +233,14 @@ export function playTones(response) {
   const ctx = getContext();
   if (!ctx) return;
   const now = ctx.currentTime + 0.01;
-  for (const n of list.slice(0, 256)) scheduleTone(ctx, now, n);
-  for (const clip of pcm.slice(0, 32)) schedulePcm(ctx, now, clip);
+  for (const n of list.slice(0, 256)) {
+    scheduleTone(ctx, now, n);
+    if (n.p > 0) addLoop(n.p, now, when => scheduleTone(ctx, when, n));
+  }
+  for (const clip of pcm.slice(0, 32)) {
+    schedulePcm(ctx, now, clip);
+    if (clip.p > 0) addLoop(clip.p, now, when => schedulePcm(ctx, when, clip));
+  }
   notifyActivity();
 }
 

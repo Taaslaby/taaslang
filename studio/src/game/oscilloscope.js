@@ -1,7 +1,7 @@
 // Real-time Web Audio oscilloscope & FFT spectrum analyser.
 // Reads live PCM frames from sound.js's shared master AnalyserNode with
 // rising-edge zero-crossing trigger and autocorrelation pitch detection.
-import { getAudioAnalyser, getAudioSampleRate, hasActiveAudio, onAudioActivity } from './sound.js';
+import { getAudioAnalyser, getAudioSampleRate, hasActiveAudio, onAudioActivity, onScopeRequest } from './sound.js';
 
 const NOTE_NAMES = ['до', 'до#', 'ре', 'ре#', 'ми', 'фа', 'фа#', 'соль', 'соль#', 'ля', 'ля#', 'си'];
 
@@ -322,6 +322,10 @@ export function mountOscilloscope({ t }) {
       rafId = requestAnimationFrame(loop);
     } else if (++quietFrames < 45) {
       rafId = requestAnimationFrame(loop);
+    } else {
+      // Going idle: do not leave peak marks of the last sound on screen.
+      caps.fill(0);
+      drawFrame();
     }
   }
 
@@ -340,6 +344,8 @@ export function mountOscilloscope({ t }) {
   const unsub = onAudioActivity(() => {
     if (open) wake();
   });
+  // An explicit request of the running program wins over the remembered manual choice.
+  const unrequest = onScopeRequest(show => setOpen(show, false));
   const resize = typeof ResizeObserver === 'function'
     ? new ResizeObserver(() => { if (open) drawFrame(); })
     : null;
@@ -364,6 +370,7 @@ export function mountOscilloscope({ t }) {
     },
     dispose() {
       unsub();
+      unrequest();
       resize?.disconnect();
       if (rafId) cancelAnimationFrame(rafId);
     },

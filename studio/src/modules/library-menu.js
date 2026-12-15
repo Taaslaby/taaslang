@@ -1,11 +1,11 @@
-import { LIBRARY, libraryModuleOf, libraryStyles } from './library.js';
+import { LIBRARY, libraryExample, libraryModuleOf, libraryStyles } from './library.js';
 import { composeToolbox, enableLibrary, libraryEnabled } from './toolbox.js';
 
 const KEY = 'taas.library';
 
 // A module is switched on from this menu, or automatically when an opened
 // project already uses its blocks. Turning it off never deletes blocks.
-export function mountLibraryMenu({ workspace, toolbox, t, toast, isBusy }) {
+export function mountLibraryMenu({ workspace, toolbox, t, toast, isBusy, open }) {
   const menu = document.getElementById('library-menu');
   const list = document.getElementById('library-list');
   const style = document.createElement('style');
@@ -34,7 +34,7 @@ export function mountLibraryMenu({ workspace, toolbox, t, toast, isBusy }) {
 
   function render() {
     menu.querySelector('summary').textContent = t('libraryTitle');
-    list.replaceChildren(...LIBRARY.map(module => {
+    list.replaceChildren(...LIBRARY.flatMap(module => {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'ui-btn ui-btn--quiet library-item';
@@ -62,7 +62,20 @@ export function mountLibraryMenu({ workspace, toolbox, t, toast, isBusy }) {
         remember();
         show();
       });
-      return item;
+      if (!module.example || !open) return [item];
+      // A ready program made of this module's blocks.
+      const demo = document.createElement('button');
+      demo.type = 'button';
+      demo.className = 'ui-btn ui-btn--compact library-example';
+      demo.dataset.libraryExample = module.id;
+      demo.textContent = t('libraryExample');
+      demo.title = t('libraryExampleTip');
+      demo.addEventListener('click', () => {
+        if (isBusy()) return;
+        menu.open = false;
+        open(libraryExample(module));
+      });
+      return [item, demo];
     }));
   }
 

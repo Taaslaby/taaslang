@@ -3,6 +3,7 @@ import { registerMediaFields } from './asset-fields.js';
 import { registerActorFields } from './actor-names.js';
 import { registerValuePickerFields } from '../ui/value-picker.js';
 import { registerPianoField } from '../modules/piano-field.js';
+import { registerPickerFields } from '../modules/picker-fields.js';
 import { registerFunctionCalls } from './function-calls.js';
 import { STORY_BLOCKS, storyBlocks } from '../story/blocks.js';
 import { gameBlocks, gameToolbox } from '../modules/game.js';
@@ -96,6 +97,7 @@ export function registerTaasBlocks() {
   registerMediaFields(B);
   registerValuePickerFields(B);
   registerPianoField(B);
+  registerPickerFields(B);
   registerDataBlocks(B, createDynamicVarDropdown);
   B.defineBlocksWithJsonArray([
     // ── Түбэлтэ (События) ───────────────────────────────────────────────
@@ -225,6 +227,13 @@ export function registerTaasBlocks() {
       type: 'taas_text',
       message0: '«%1»',
       args0: [{ type: 'field_input', name: 'TEXT', text: 'Дорообо!' }],
+      output: 'String',
+      colour: COLORS.operators,
+    },
+    {
+      type: 'taas_colour',
+      message0: '%1',
+      args0: [{ type: 'field_taas_colour', name: 'TEXT', text: '#16213e' }],
       output: 'String',
       colour: COLORS.operators,
     },
@@ -607,6 +616,7 @@ export const TOOLBOX = {
       contents: [
         { kind: 'block', type: 'taas_number' },
         { kind: 'block', type: 'taas_text' },
+        { kind: 'block', type: 'taas_colour' },
         { kind: 'block', type: 'taas_bool' },
         {
           kind: 'block',

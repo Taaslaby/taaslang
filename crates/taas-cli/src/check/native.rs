@@ -48,7 +48,7 @@ pub(super) fn module(name: &str) -> Option<Info> {
                 min: 1,
                 max: Some(2),
             }),
-            ("строка", "заменить") => Some(Arity::exact(3)),
+            ("строка", "заменить" | "часть") => Some(Arity::exact(3)),
             ("строка", "найти") => Some(Arity::exact(2)),
             ("строка", "строки" | "обрезать" | "нижний" | "слова") => {
                 Some(Arity::exact(1))

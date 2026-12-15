@@ -6,7 +6,9 @@ import {
   buildBlockDefinition,
   buildBlockGenerator,
   buildCategory,
+  buildExample,
   buildIconStyle,
+  buildShadows,
   buildToolboxItem,
   validateCompiledManifest,
 } from './manifest.js';
@@ -23,6 +25,23 @@ const digest = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value
 export const registeredModules = () => [...catalog.values()];
 export const moduleByName = name => catalog.get(name)?.info;
 export const moduleForBlock = type => calls.get(type)?.info;
+
+const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
+function toBase64(bytes) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+// The exact connected file, so a saved project can carry its modules with it.
+export function moduleData(name) {
+  const entry = catalog.get(name);
+  if (!entry) return undefined;
+  entry.data ??= toBase64(entry.bytes);
+  return entry.data;
+}
+// Shadow blocks with picker fields of a connected module.
+export const isModuleShadow = type => calls.get(type)?.shadow === true;
 export const compiledModuleStyles = () =>
   registeredModules()
     .filter(entry => entry.manifest && entry.iconClass)
@@ -44,6 +63,46 @@ export function requireModules(refs) {
   for (const { name, fingerprint } of refs) {
     if (moduleByName(name)?.sha256 !== fingerprint) throw new Error('moduleReconnect:' + name);
   }
+}
+
+// References of a project file: { name, fingerprint } and, since Studio
+// embeds modules, the file itself as base64 in `data`.
+function checkRefs(refs) {
+  if (!Array.isArray(refs) || refs.length > MODULE_LIMIT) throw new Error('bundleInvalid');
+  for (const ref of refs) {
+    if (!ref || typeof ref !== 'object' || Array.isArray(ref)) throw new Error('bundleInvalid');
+    const { data, ...plain } = ref;
+    if (Object.hasOwn(ref, 'data') && (typeof data !== 'string' || !data.length ||
+        data.length > 350_000 || data.length % 4 || !B64.test(data))) throw new Error('bundleInvalid');
+    if (Object.keys(plain).length !== 2) throw new Error('bundleInvalid');
+  }
+}
+
+// Connects the modules a project brings with it. A module already connected
+// under that name must be the very same file; nothing is replaced silently.
+// `install(bytes)` verifies the file in the VM and returns an undo function.
+export async function connectModules(refs, install) {
+  checkRefs(refs);
+  const undo = [];
+  const rollback = () => { while (undo.length) undo.pop()(); };
+  try {
+    for (const { name, fingerprint, data } of refs) {
+      const current = moduleByName(name);
+      if (current?.sha256 === fingerprint) continue;
+      if (current || !data || !install) throw new Error('moduleReconnect:' + name);
+      const bytes = Uint8Array.from(atob(data), ch => ch.charCodeAt(0));
+      const hash = await crypto.subtle.digest('SHA-256', bytes);
+      const sha256 = Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('');
+      if (sha256 !== fingerprint) throw new Error('bundleInvalid');
+      undo.push(await install(bytes));
+      if (moduleByName(name)?.sha256 !== fingerprint) throw new Error('bundleInvalid');
+    }
+    requireModules(refs.map(({ name, fingerprint }) => ({ name, fingerprint })));
+  } catch (error) {
+    rollback();
+    throw error;
+  }
+  return rollback;
 }
 
 export function equalBytes(a, b) {
@@ -92,9 +151,12 @@ export function addModule(B, generator, info, bytes) {
     const manifest = validateCompiledManifest(info.manifest, info.name, info.exports);
     const makeType = (mod, block) => PREFIX + mod.name + ':' + block.id;
     const iconClass = 'taas-icon-mod-' + manifest.id;
-    const specs = manifest.blocks.map(block => {
-      const type = makeType(manifest, block);
+    const free = type => {
       if (Object.hasOwn(B.Blocks, type) || calls.has(type)) throw new Error('moduleCollision');
+    };
+    const main = manifest.blocks.map(block => {
+      const type = makeType(manifest, block);
+      free(type);
       return {
         type,
         info,
@@ -103,7 +165,12 @@ export function addModule(B, generator, info, bytes) {
         gen: buildBlockGenerator(manifest, block, ORDER),
       };
     });
-    const blocks = specs.map(({ type, block }) => ({
+    const specs = [...main, ...main.flatMap(({ type, block }) =>
+      buildShadows(type, manifest, block, ORDER).map(shadow => {
+        free(shadow.type);
+        return { ...shadow, info, shadow: true };
+      }))];
+    const blocks = main.map(({ type, block }) => ({
       ...buildToolboxItem(type, block),
       blockKind: block.kind,
     }));
@@ -121,6 +188,7 @@ export function addModule(B, generator, info, bytes) {
       manifest,
       iconClass,
       blocks,
+      example: () => buildExample(manifest, makeType),
       category: () => buildCategory(manifest, makeType, iconClass),
     };
     try {
