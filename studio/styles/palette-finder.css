@@ -1,0 +1,100 @@
+/* Header actions rest on the footprint of Blockly's own category label.
+ * No layer covers block connections, scrollbar or drop targets. */
+.ui-finder {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: var(--space-4);
+  height: calc(var(--size-key) + var(--space-6));
+  font: var(--weight-emphasis) var(--type-caption) var(--font-ui);
+  color: var(--component-palette-title);
+}
+.ui-finder[hidden], .ui-finder-controls[hidden],
+.ui-finder.is-searching > button, .ui-finder.is-searching > .ui-finder-count,
+.ui-finder.is-tight > .ui-finder-count { display: none; }
+#palette-find { position: absolute; z-index: 1000; pointer-events: none; }
+.ui-finder .ui-finder-action {
+  min-height: var(--size-key);
+  min-width: var(--size-key);
+  border-radius: var(--radius-control);
+  padding: 0;
+  font: var(--weight-emphasis) var(--type-key) var(--font-ui);
+  box-shadow: none;
+  pointer-events: auto;
+  --face: transparent; --edge: transparent;
+  --over: var(--ui-surface);
+}
+.ui-finder [data-find=open] { color: inherit; position: relative; }
+.ui-finder [data-find=open]::before, .ui-finder [data-find=open]::after {
+  content: "";
+  position: absolute;
+}
+.ui-finder [data-find=open]::before {
+  width: var(--space-9);
+  height: var(--space-9);
+  border: var(--stroke-heavy) solid currentColor;
+  border-radius: 50%;
+  transform: translate(-12%, -12%);
+}
+.ui-finder [data-find=open]::after {
+  width: var(--space-7);
+  height: var(--stroke-heavy);
+  transform: translate(var(--space-6), var(--space-6)) rotate(45deg);
+  background: currentColor;
+}
+.ui-finder-count { color: inherit; font: var(--weight-emphasis) var(--type-caption) var(--font-mono); }
+.ui-finder-controls {
+  pointer-events: auto;
+  display: flex;
+  width: 100%;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  background: var(--ui-surface);
+  border: var(--stroke-thin) solid var(--ui-ink);
+  border-radius: var(--radius-panel) var(--radius-key);
+  box-shadow: 0 var(--space-2) var(--ui-shadow);
+}
+.ui-finder-controls input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: var(--space-5) 0 var(--space-5) var(--space-8);
+  color: var(--ui-ink);
+  background: none;
+  border: 0;
+  font: var(--type-control)/var(--leading-hint) var(--font-ui);
+}
+.ui-finder-controls input::placeholder { color: var(--muted); }
+.ui-finder-controls input:focus-visible { outline: none; }
+.ui-finder-controls:focus-within { outline: var(--stroke-heavy) solid var(--component-palette-focus); }
+.ui-finder-controls input::-webkit-search-cancel-button { display: none; }
+.ui-finder-status { color: var(--muted); white-space: nowrap; font-size: var(--type-detail); }
+.ui-finder-status.is-empty { color: var(--ui-ink); }
+#blockly-div .blocklyToolboxFlyout [data-found] > .blocklyPath {
+  stroke: var(--component-palette-focus) !important;
+  stroke-width: var(--stroke-accent) !important;
+}
+#blockly-div [aria-selected=true] > .blocklyToolboxCategory { position: relative; }
+#blockly-div [aria-selected=true] > .blocklyToolboxCategory::before {
+  position: absolute;
+  content: "";
+  left: var(--space-4);
+  width: var(--space-3);
+  height: 45%;
+  background: var(--selection-ink);
+  border-radius: var(--radius-key);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #blockly-div [aria-selected=true] > .blocklyToolboxCategory::before {
+    animation: mark-tab var(--component-palette-reveal) ease-out;
+  }
+  .ui-finder-controls, .ui-finder-count {
+    animation: find-in var(--component-palette-reveal) ease-out;
+  }
+  @keyframes mark-tab { from { opacity: 0; transform: scaleY(.18); } }
+  @keyframes find-in { from { opacity: 0; } }
+}

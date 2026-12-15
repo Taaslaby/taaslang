@@ -1,5 +1,7 @@
 import { mountSceneInspector } from './scene-inspector.js';
 import { moveNode } from './scene.js';
+import { worldPoint } from '../render/viewport.js';
+import { SCREEN } from './frame.js';
 import { afterSceneRecorded, sceneOf, setScene } from './scene-store.js';
 import { askPopup } from '../ui/popup.js';
 import { scriptContext, scriptOutline } from '../blockly/script-index.js';
@@ -73,7 +75,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   function outline(reset) {
     refreshActorLabels(workspace, plan?.items ?? []);
     const items = (plan?.items ?? []).map(o => ({
-      id: o.id, label: name(o), asset: o.asset, ...(o.scene && { scene: true, parent: o.parent ?? 0 }),
+      id: o.id, label: name(o), asset: o.asset, version: picture(o.asset)?.version, ...(o.scene && { scene: true, parent: o.parent ?? 0 }),
     }));
     rows = scriptOutline(workspace, items, t);
     tree.update(items, rows, reset);
@@ -131,8 +133,11 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     rename.title = t('actorRename') + ': ' + owner.textContent;
     rename.setAttribute('aria-label', rename.title);
     physics.disabled = !item?.canTogglePhysics;
-    physics.setAttribute('aria-pressed', String((item?.gravity ?? 0) > 0));
-    physics.setAttribute('aria-label', t('actorPhysics') + ': ' + owner.textContent);
+    const physical = (item?.gravity ?? 0) > 0;
+    const mode = t(physical ? 'assetPhysicsOn' : 'assetPhysicsOff');
+    element('sprite-physics-label').textContent = mode;
+    physics.setAttribute('aria-pressed', String(physical));
+    physics.setAttribute('aria-label', mode + ' · ' + owner.textContent);
     physics.title = t(physics.disabled ? 'actorPhysicsBlock' : 'actorPhysics');
     element('sprite-main').hidden = !plan?.start;
     const contact = lastContact && workspace.getBlockById(lastContact);
@@ -364,6 +369,60 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     refresh(true, changed ? change.id : item?.id);
   }
 
+  function canPlaceAsset() {
+    return !playing && !gesture.busy() && (blank || !!(plan && nextSprite(plan)));
+  }
+
+  function assetDropPoint(event) {
+    if (!canPlaceAsset()) return null;
+    const camera = plan?.level.camera ?? stage.state().camera;
+    const point = worldPoint(event, canvas.getBoundingClientRect(), canvas, SCREEN, camera);
+    return point?.inside ? point : null;
+  }
+
+  // Commit only one scene/Blockly edit. The caller publishes the matching
+  // image and refreshes the UI after the transaction succeeds.
+  function placeAsset(record, drop, label = record.name) {
+    if (!canPlaceAsset() || !picture(record.id)) return false;
+    const scene = sceneOf(workspace);
+    const current = spriteModel(B, workspace)?.plan;
+    const vacant = !workspace.getTopBlocks(false).length && !scene.nodes.length;
+    if (!current && !vacant) return false;
+    const next = current ? nextSprite(current) : { id: 1, point: { x: 210, y: 150 } };
+    if (!next) return false;
+    const world = current?.level.world ?? scene.world;
+    const point = {
+      x: Math.round(Math.max(16, Math.min(world.width - 16, (drop ?? next.point).x))),
+      y: Math.round(Math.max(16, Math.min(world.height - 16, (drop ?? next.point).y))),
+    };
+    const base = [...label.normalize('NFC').replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ +/g, ' ').trim()].slice(0, 24).join('') || t('assetObjectName');
+    const items = current?.items ?? [];
+    let name = base, n = 1;
+    while (actorNameError(items, next.id, name) === 'actorNameTaken') {
+      const suffix = ' ' + ++n;
+      name = [...base].slice(0, 24 - suffix.length).join('').trimEnd() + suffix;
+    }
+    const asset = record.id;
+    if (!current && vacant) {
+      if (!setScene(B, workspace, { ...scene, nodes: [{ id: next.id, ...point, costume: asset, name }] })) return false;
+    } else {
+      // A legacy 'world size' block must run before any object exists.
+      // Keep that setup in its original stack instead of prepending a node.
+      const modern = !workspace.getBlocksByType('taas_game_world', false).length &&
+        point.x <= scene.world.width && point.y <= scene.world.height;
+      if (!editSprite(B, workspace, current, { ...next, point, kind: 'add', asset, name, scene: modern })) return false;
+    }
+    return next.id;
+  }
+
+  function revealAssetObject(id) {
+    selectedBlock = undefined;
+    refresh(true, id);
+    showScene();
+    if (matchMedia('(max-width: 960px)').matches) panel.scrollIntoView({ block: 'center' });
+    physics.focus({ preventScroll: true });
+  }
+
   add.addEventListener('click', () => {
     if (blank && !playing) {
       if (!first.create()) return;
@@ -404,7 +463,8 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     if (event.key === 'Escape') gesture.cancel();
     const local = event.target === canvas || event.target === element('first-sprite') ||
       element('scene-tree').contains(event.target) || panel.contains(event.target) ||
-      element('script-scope').contains(event.target);
+      element('script-scope').contains(event.target) ||
+      element('panel-assets').contains(event.target) || element('sidebar-tabs').contains(event.target);
     if (!local || playing || event.altKey || !(event.ctrlKey || event.metaKey) ||
         event.target.matches('input,textarea') || event.target.isContentEditable) return;
     const redoY = event.ctrlKey && !event.shiftKey && event.code === 'KeyY';
@@ -434,7 +494,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     queueMicrotask(() => { if (queued && !playing) refresh(true, item?.id, true); });
   });
   return {
-    refresh, choices,
+    refresh, choices, canPlaceAsset, placeAsset, revealAssetObject, assetDropPoint,
     loaded() { lastContact = lastReceiver = null; refresh(false, 1, false, true); },
     running(on) {
       if (playing === on) return;

@@ -12,11 +12,24 @@ async function readJson(name) {
 
 const [sah, ru] = await Promise.all([readJson('./sah.json'), readJson('./ru.json')]);
 
-export const UI_TEXT = { sah: sah.ui, ru: ru.ui };
+// null is reserved for pending UI translations only. Keep the corresponding
+// Russian copy in ru.ui, never a guess or a duplicated foreign string in sah.ui.
+// Missing keys stay missing, so dictionary parity is still checked by tests.
+const sakhaUI = Object.fromEntries(Object.entries(sah.ui).map(([key, text]) =>
+  [key, text === null ? ru.ui[key] : text]));
+export const UI_TEXT = { sah: sakhaUI, ru: ru.ui };
+export const TOKENS = { sah: sah.tokens, ru: ru.tokens };
 export const BLOCKLY_MSG = { sah: sah.blockly, ru: ru.blockly };
 export const TOOLTIPS = { sah: sah.tooltips, ru: ru.tooltips };
 
 const activeLang = () => (typeof document !== 'undefined' && document.documentElement.lang === 'ru' ? 'ru' : 'sah');
+
+/** Look up any UI string or shared token key in the given language (falls back to Sakha, then key). */
+export const resolveText = (key, lang = activeLang()) =>
+  UI_TEXT[lang]?.[key] ?? TOKENS[lang]?.[key] ?? UI_TEXT.sah[key] ?? TOKENS.sah[key] ?? key;
+
+/** Direct lookup of a shared text token from sah.json / ru.json ("action.save", "editor.grid", ...). */
+export const tok = (key, lang = activeLang()) => TOKENS[lang]?.[key] ?? TOKENS.sah[key] ?? key;
 
 /** Dynamic Blockly tooltip backed by sah.json / ru.json. */
 export const blockTip = (key) => () => TOOLTIPS[activeLang()][key] ?? TOOLTIPS.sah[key] ?? key;

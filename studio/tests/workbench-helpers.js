@@ -201,6 +201,7 @@ export async function verifyWorkbench(browser, url, native = false) {
     document.querySelector('#blockly-div .blocklyToolbox').getBoundingClientRect().right));
   await el('#dock-code').tap();
   await mode('closed');
+  await el('#sidebar-properties > summary').tap();
   await el('#node-delete').tap();
   await el('#scripts-orphans [data-orphan=true]').waitFor();
   await el('#scripts-orphans [data-orphan=true]').tap();

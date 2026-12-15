@@ -22,6 +22,12 @@ import { verifyTouch } from './touch-helpers.js';
 import { verifySpriteEvents } from './sprite-events-helpers.js';
 import { verifySprites } from './sprite-helpers.js';
 import { verifyAssets } from './assets-helpers.js';
+import { verifyTextTools } from './text-tools-helpers.js';
+import { verifyPixelEditor } from './pixel-editor-helpers.js';
+import { verifyValuePickers } from './picker-helpers.js';
+import { verifyLayout } from './layout-helpers.js';
+import { verifyAssetWorkbench } from './asset-workbench-helpers.js';
+import { verifySidebar } from './sidebar-helpers.js';
 import { verifyStory } from './story-helpers.js';
 import { verifyRestart } from './restart-helpers.js';
 import { verifyDiagnostics } from './diagnostics-helpers.js';
@@ -668,6 +674,66 @@ test('Studio WASM: владелец стопки, группы скриптов 
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyWorkbench(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('compact sidebar: object tree, assets, properties and responsive Blockly', { timeout: 60_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifySidebar(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('asset workbench: draw, reuse, physics, reopen and drop', { timeout: 60_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyAssetWorkbench(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: размеры панелей, клавиатура и локальная раскладка', { timeout: 60_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyLayout(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: рисунок, слои, две ссылки, копия и общая замена', { timeout: 60_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyPixelEditor(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: инструменты кода, вывода, поиска и UI kit', { timeout: 60_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyTextTools(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: выбор значений, Undo, действие и открытие на телефоне', { timeout: 60_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyValuePickers(browser, studio.url);
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);
 });

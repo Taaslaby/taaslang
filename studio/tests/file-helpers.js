@@ -98,6 +98,7 @@ export async function verifyFiles(browser, url, native = false) {
   assert.equal(JSON.parse(first.buffer).manifest.version, 1);
   assert.ok(!('draftName' in JSON.parse(first.buffer)));
 
+  await click('#sidebar-properties > summary');
   await click('[data-costume="2"]');
   await color(true);
   await page.locator('#project-changes[data-changed]').waitFor();
@@ -161,6 +162,7 @@ export async function verifyFiles(browser, url, native = false) {
     await click('#btn-open-project');
     await (await chooser).setFiles(file);
     await page.waitForFunction(name => document.getElementById('project-name').textContent.includes(name), winter ? copy : original);
+    await click('#sidebar-properties > summary');
     await page.locator('[data-costume="' + (winter ? 2 : 1) + '"][aria-pressed=true]').waitFor();
     assert.equal(await title(), winter ? copy : original);
     assert.equal(await state(), '');

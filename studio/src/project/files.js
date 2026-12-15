@@ -8,7 +8,7 @@ import { download } from '../ui/download.js';
 
 export { download }; // Compatibility for callers of the old project API.
 
-export function mountProject({ B, workspace, open, onError, onApply, onAssets, t, toast }) {
+export function mountProject({ B, workspace, open, onError, onApply, onAssets, t, toast, sprites, isBusy }) {
   const session = createSession(() => window.localStorage);
   const openButton = document.getElementById('btn-open-project');
   const fileMenu = document.getElementById('btn-file');
@@ -26,7 +26,7 @@ export function mountProject({ B, workspace, open, onError, onApply, onAssets, t
   let opening = 0;
   let pending;
   let revision = 0;
-  const picker = mountAssetPicker({ B, workspace, onError, onApply, onAssets, t, cancelOpen, onChange: flush });
+  const picker = mountAssetPicker({ B, workspace, onError, onApply, onAssets, t, cancelOpen, onChange: flush, sprites, isBusy });
 
   function cancelOpen() {
     pending?.abort();
@@ -209,7 +209,7 @@ export function mountProject({ B, workspace, open, onError, onApply, onAssets, t
   });
 
   return {
-    display, command, name,
+    display, command, name, assetsChanged: picker.refreshShelf,
     cancelOpen,
     switchWhenSafe(apply, opener) {
       if (pending) return false;

@@ -33,8 +33,24 @@ section p { margin: var(--space-16) 0 var(--space-7); color: var(--muted); }
 .row + .row, h2 + .row { margin-top: var(--space-9); }
 label { gap: var(--space-6); font-weight: var(--weight-emphasis); }
 input { width: 9ch; font: var(--weight-emphasis) var(--type-control) var(--font-mono); }
+#value-picker-demo > button { margin: var(--space-7) var(--space-7) 0 0; }
+.kit-find-item {
+  margin-block: var(--space-5);
+  padding: var(--space-6) var(--space-8);
+  border-left: var(--stroke-accent) solid var(--category-motion-tab);
+  border-radius: var(--radius-control);
+  background: var(--ui-recess);
+}
+.kit-find-item[data-found] {
+  outline: var(--stroke-heavy) solid var(--component-palette-focus);
+}
 footer { margin-top: var(--size-glyph); color: var(--muted); font-size: var(--type-control); }
 #show { margin-top: var(--space-8); }
+.kit-panel .ui-text-panel {
+  height: 13rem;
+  margin-block: var(--space-12);
+  border-radius: var(--radius-panel);
+}
 @media (max-width: 790px) {
   main { padding-block: var(--size-glyph); }
   .sheet { grid-template-columns: 1fr; }

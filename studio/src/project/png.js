@@ -12,6 +12,12 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, n) => {
   return n;
 });
 
+export function pngCrc(bytes, start, end) {
+  let crc = 0xffffffff;
+  for (let j = start; j < end; j++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[j]) & 255];
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 export function inspectPng(bytes) {
   if (bytes.length > MAX_IMAGE_BYTES) throw new Error('assetLarge');
   if (signature.some((b, i) => bytes[i] !== b)) bad();
@@ -24,9 +30,7 @@ export function inspectPng(bytes) {
     if (end + 4 > bytes.length || ++pieces > 4096) bad();
     const type = String.fromCharCode(...bytes.subarray(i + 4, start));
     if (!/^[A-Za-z]{2}[A-Z][A-Za-z]$/.test(type)) bad();
-    let crc = 0xffffffff;
-    for (let j = i + 4; j < end; j++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[j]) & 255];
-    if (((crc ^ 0xffffffff) >>> 0) !== view.getUint32(end)) bad();
+    if (pngCrc(bytes, i + 4, end) !== view.getUint32(end)) bad();
 
     if (type === 'IHDR') {
       if (i !== 8 || length !== 13) bad();

@@ -1,5 +1,6 @@
 import { registerScene } from '../game/scene-store.js';
 import { registerActorFields } from './actor-names.js';
+import { registerValuePickerFields } from '../ui/value-picker.js';
 import { registerFunctionCalls } from './function-calls.js';
 import { STORY_BLOCKS, storyBlocks } from '../story/blocks.js';
 import { gameBlocks, gameToolbox } from '../modules/game.js';
@@ -88,6 +89,7 @@ export function registerTaasBlocks() {
   registerScene(B);
   registerFunctionCalls(B, COLORS.functions);
   registerActorFields(B);
+  registerValuePickerFields(B);
   B.defineBlocksWithJsonArray([
     // ── Түбэлтэ (События) ───────────────────────────────────────────────
     {
@@ -207,7 +209,7 @@ export function registerTaasBlocks() {
     {
       type: 'taas_number',
       message0: '%1',
-      args0: [{ type: 'field_number', name: 'NUM', value: 0 }],
+      args0: [{ type: 'field_taas_context_number', name: 'NUM', value: 0 }],
       output: 'Number',
       colour: COLORS.operators,
     },

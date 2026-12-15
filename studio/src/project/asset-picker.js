@@ -1,5 +1,8 @@
 import { assetsFor, refreshPictureFields } from '../blockly/asset-fields.js';
+import { syncBookmarks } from '../blockly/bookmarks.js';
 import { STORY_BLOCKS } from '../story/blocks.js';
+import { mountAssetShelf } from './asset-shelf.js';
+import { drawAsset } from './pixel-editor.js';
 
 // Edit the actual portable blocks, never a hidden "current background" flag.
 // A direct insertion preserves the whole previous stack, including its IDs.
@@ -46,23 +49,53 @@ export function applyBackground(B, workspace, id, selected) {
   return target;
 }
 
-export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChange, onApply, onAssets }) {
+export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChange, onApply, onAssets, sprites, isBusy }) {
   const button = document.getElementById('btn-asset');
   const input = document.getElementById('asset-file');
   const select = document.getElementById('asset-select');
   const apply = document.getElementById('btn-asset-apply');
+  const objectInput = document.getElementById('asset-object-file');
+  const canvas = document.getElementById('stage-canvas');
   let task;
+  const canPlace = () => !task && !isBusy() && sprites.canPlaceAsset();
+  const canEdit = () => !task && !isBusy();
+  const shelf = mountAssetShelf({ workspace, t, canPlace, canEdit,
+    onPick: () => objectInput.click(),
+    onDraw: opener => editDrawing(opener),
+    onEdit: (source, uses, opener) => editDrawing(opener, source, uses),
+    place: record => {
+      if (!canPlace()) return;
+      cancelOpen();
+      try {
+        const id = sprites.placeAsset(record);
+        if (!id) throw new Error('assetObjectLocked');
+        sprites.revealAssetObject(id);
+        shelf.refresh();
+        onChange();
+      } catch (error) { onError(error); }
+    },
+  });
+  let shelfQueued = false;
+  function refreshShelf() {
+    if (shelfQueued) return;
+    shelfQueued = true;
+    queueMicrotask(() => { shelfQueued = false; shelf.refresh(); });
+  }
+  workspace.addChangeListener(event => { if (!event.isUiEvent) refreshShelf(); });
 
   function cancel() {
     task?.abort();
     task = undefined;
     button.disabled = false;
+    delete canvas.dataset.assetDrop;
+    refreshShelf();
   }
 
   function translate() {
     button.title = t('assetImport');
     select.setAttribute('aria-label', t('assetList'));
     apply.title = t('assetApply');
+    shelf.refresh();
   }
 
   function refresh(id = select.value) {
@@ -75,25 +108,110 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
   }
 
   button.addEventListener('click', () => input.click());
-  input.addEventListener('change', async () => {
-    const file = input.files[0];
-    input.value = '';
-    if (!file || button.disabled) return;
+  async function editDrawing(opener, source, uses) {
+    if (!canEdit() || (!source && !canPlace())) return;
+    cancelOpen();
+    const project = assetsFor(workspace);
+    const pending = new AbortController();
+    task = pending;
+    button.disabled = true;
+    shelf.refresh();
+    const current = () => pending === task && assetsFor(workspace) === project && !isBusy();
+    try {
+      const result = await drawAsset({
+        t, signal: pending.signal, opener, source, uses,
+        async save(file, mode) {
+          if (!current()) throw new Error('assetObjectLocked');
+          if (mode === 'replace') {
+            const record = await project.replaceFile(source, file, pending.signal);
+            return { record, replaced: true };
+          }
+          let id;
+          const original = new Set(project.records);
+          const record = await project.importFile(file, pending.signal, entry => {
+            if (!current()) throw new Error('assetObjectLocked');
+            if (source) {
+              if (original.has(entry)) throw new Error('pixelDuplicateImage');
+            } else if (!sprites.canPlaceAsset() ||
+                !(id = sprites.placeAsset(entry, undefined, file.name.replace(/\.png$/i, '')))) {
+              throw new Error('assetObjectLocked');
+            }
+          });
+          return { record, id };
+        },
+      });
+      if (!current() || !result) return;
+      refresh(result.record.id);
+      if (result.id) sprites.revealAssetObject(result.id);
+      else if (result.replaced) {
+        syncBookmarks(workspace, workspace.getAllBlocks(false));
+        sprites.refresh(true);
+      } else onAssets();
+      onChange();
+    } catch (error) {
+      if (current()) onError(error);
+    } finally {
+      if (pending === task) cancel();
+    }
+  }
+
+  async function importAsset(getFile, create, point) {
+    if (task || (create && !canPlace())) return;
     cancelOpen();
     const pending = new AbortController();
     task = pending;
     button.disabled = true;
+    shelf.refresh();
     try {
-      const record = await assetsFor(workspace).importFile(file, pending.signal);
+      const file = await getFile(pending.signal);
+      if (!file || pending !== task) return;
+      let id;
+      const record = await assetsFor(workspace).importFile(file, pending.signal, create ? entry => {
+        if (isBusy() || !sprites.canPlaceAsset() ||
+            !(id = sprites.placeAsset(entry, point, file.name.replace(/\.png$/i, '')))) {
+          throw new Error('assetObjectLocked');
+        }
+      } : undefined);
       if (pending !== task) return;
       refresh(record.id);
-      onAssets();
-      onChange(); // A file alone is a project edit even before a block uses it.
+      if (id) sprites.revealAssetObject(id);
+      else onAssets();
+      onChange();
     } catch (error) {
       if (pending === task) onError(error);
     } finally {
       if (pending === task) cancel();
     }
+  }
+
+  for (const [control, create] of [[input, false], [objectInput, true]]) {
+    control.addEventListener('change', () => {
+      const file = control.files[0];
+      control.value = '';
+      if (file) importAsset(() => file, create);
+    });
+  }
+
+  const hasFiles = event => Array.from(event.dataTransfer?.types ?? []).includes('Files');
+  canvas.addEventListener('dragover', event => {
+    if (!hasFiles(event)) return;
+    event.preventDefault(); // Don't navigate to a dropped file.
+    const allowed = canPlace() && !!sprites.assetDropPoint(event);
+    event.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
+    canvas.toggleAttribute('data-asset-drop', allowed);
+  });
+  canvas.addEventListener('dragleave', () => { delete canvas.dataset.assetDrop; });
+  canvas.addEventListener('drop', event => {
+    delete canvas.dataset.assetDrop;
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!canPlace()) return onError(new Error('assetObjectLocked'));
+    const point = sprites.assetDropPoint(event);
+    if (!point) return onError(new Error('assetDropOutside'));
+    const [file] = event.dataTransfer.files;
+    if (!file || event.dataTransfer.files.length !== 1) return onError(new Error('assetDropOne'));
+    importAsset(() => file, true, point);
   });
 
   apply.addEventListener('click', () => {
@@ -105,5 +223,5 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
       onError(error);
     }
   });
-  return { refresh, translate, cancel };
+  return { refresh, translate, cancel, refreshShelf };
 }

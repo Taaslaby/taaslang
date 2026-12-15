@@ -62,6 +62,7 @@ export async function verifyScene(browser, url, native = false) {
   // disable Add, or bind that event to the next object.
   await p.locator('[data-tab="scene"]').click();
   const id = before.blocks.blocks[0].id;
+  await p.locator('#sidebar-properties > summary').click();
   await click(p, 'node-delete');
   const orphan = () => p.locator('#scene-tree [data-orphan=true]');
   await orphan().waitFor();

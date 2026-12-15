@@ -72,14 +72,7 @@ export function mountDock() {
     dismiss(inside);
     if (inside) event.preventDefault();
   });
-  document.querySelector('[data-tab=scene]').addEventListener('click', () => {
-    dismiss();
-    const tree = document.getElementById('scene-tree');
-    const buttons = [...tree.querySelectorAll('button')].filter(b => !b.closest('[hidden]'));
-    const target = buttons.find(b => b.hasAttribute('aria-current')) ??
-      buttons.find(b => b.getAttribute('aria-pressed') === 'true') ?? buttons[0];
-    target?.focus({ preventScroll: true });
-  });
+  document.getElementById('sidebar-tabs').addEventListener('click', () => dismiss());
   show();
   return { show, dismiss, leavePreview() { if (!pinned) dismiss(); } };
 }

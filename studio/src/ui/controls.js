@@ -1,12 +1,13 @@
-import { UI_TEXT } from '../lang/messages.js';
+import { UI_TEXT, TOKENS, resolveText } from '../lang/messages.js';
 import { download } from './download.js';
+import { copyText } from './text-panes.js';
 import { mountTopbar } from './topbar.js';
 
 // The toolbar only dispatches user intent. It does not own a running
 // program, a workspace, or the choice of runtime.
 export function mountControls() {
   let uiLang = 'sah';
-  const t = (key) => UI_TEXT[uiLang][key] || key;
+  const t = (key) => resolveText(key, uiLang);
   const statusDot = document.getElementById('status-dot');
   const btnRun = document.getElementById('btn-run');
   const btnStop = document.getElementById('btn-stop');
@@ -76,21 +77,22 @@ export function mountControls() {
     });
   }
 
-  function bind({ run, stop, read, open, edits, files, onLanguage }) {
+  function bind({ run, stop, read, open, edits, files, copyFeedback, onLanguage }) {
     function translate() {
       document.documentElement.lang = uiLang;
       document.title = t('pageTitle');
+      const has = (key) => key in UI_TEXT[uiLang] || key in TOKENS[uiLang];
       document.querySelectorAll('[data-i18n]').forEach((el) => {
         const key = el.dataset.i18n;
-        if (UI_TEXT[uiLang][key]) el.textContent = UI_TEXT[uiLang][key];
+        if (has(key)) el.textContent = t(key);
       });
       document.querySelectorAll('[data-i18n-title]').forEach((el) => {
         const key = el.dataset.i18nTitle;
-        if (UI_TEXT[uiLang][key]) el.title = UI_TEXT[uiLang][key];
+        if (has(key)) el.title = t(key);
       });
       document.querySelectorAll('[data-i18n-aria]').forEach((el) => {
         const key = el.dataset.i18nAria;
-        if (UI_TEXT[uiLang][key]) el.setAttribute('aria-label', UI_TEXT[uiLang][key]);
+        if (has(key)) el.setAttribute('aria-label', t(key));
       });
       btnLang.title = t('langTitle');
       onLanguage();
@@ -105,17 +107,7 @@ export function mountControls() {
     const menus = mountTopbar({ t, open, edits, files });
     edits.onChange(menus.refresh);
 
-    btnCopy.addEventListener('click', async () => {
-      const currentProgram = read();
-      if (!currentProgram.code) return;
-      try {
-        await navigator.clipboard.writeText(currentProgram.code);
-        btnCopy.textContent = t('copied');
-        setTimeout(() => { btnCopy.textContent = t('copy'); }, 1200);
-      } catch {
-        // ignore
-      }
-    });
+    copyText(btnCopy, () => read().code || null, t, copyFeedback);
 
     btnDownload.addEventListener('click', () => {
       const { code } = read();

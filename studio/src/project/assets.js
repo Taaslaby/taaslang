@@ -25,6 +25,8 @@ function displayName(file, existing) {
 // being opened has a different registry, including during scratch Blockly load.
 export class ProjectAssets {
   #entries = new Map();
+  #version = 0;
+  get revision() { return this.#version; }
   #bytes = 0;
   #pixels = 0;
   #closed = false;
@@ -57,32 +59,52 @@ export class ProjectAssets {
     }
   }
 
-  async importFile(file, signal) {
+  async importFile(file, signal, accept) {
     if (file.size > MAX_IMAGE_BYTES) throw new Error('assetLarge');
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.length !== file.size || this.#closed || signal?.aborted) invalid();
     const data = asBase64(bytes);
     const duplicate = this.records.find(r => r.data === data);
-    if (duplicate) return duplicate;
+    if (duplicate) { accept?.(duplicate); return duplicate; }
     const record = { id: newId(), name: displayName(file.name, this.records), mime: 'image/png', data };
-    return this.#add(record, bytes, signal);
+    return this.#add(record, bytes, signal, accept);
   }
 
-  async #add(record, bytes, signal) {
+  // Pixel edits replace the image, never its portable identity. Reject a
+  // stale edit or colliding image before changing any consumer or total.
+  async replaceFile(source, file, signal) {
+    if (file.size > MAX_IMAGE_BYTES) throw new Error('assetLarge');
+    const before = this.get(source.id);
+    if (!before || before.record !== source || this.#closed || signal?.aborted) invalid();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length !== file.size) invalid();
+    return this.#add({ ...source, data: asBase64(bytes) }, bytes, signal, undefined, before);
+  }
+
+  async #add(record, bytes, signal, accept, before) {
     const { width, height } = inspectPng(bytes);
+    const delta = bytes.length - (before?.bytes ?? 0);
+    const pixels = width * height - (before ? before.image.width * before.image.height : 0);
     const check = () => {
-      if (this.#closed || signal?.aborted || this.get(record.id)) invalid();
-      if (this.size >= MAX_ASSETS || this.#bytes + bytes.length > MAX_BYTES ||
-          this.#pixels + width * height > MAX_PIXELS) full();
+      if (this.#closed || signal?.aborted || this.get(record.id) !== before) invalid();
+      if (this.records.some(r => r.data === record.data)) throw new Error('pixelDuplicateImage');
+      if ((!before && this.size >= MAX_ASSETS) || this.#bytes + delta > MAX_BYTES ||
+          this.#pixels + pixels > MAX_PIXELS) full();
     };
     check();
     const image = await this.#decode(bytes);
     try {
       check();
       if (image.width !== width || image.height !== height) invalid();
-      this.#entries.set(record.id, { record: Object.freeze(record), image });
-      this.#pixels += width * height;
-      this.#bytes += bytes.length;
+      this.#entries.set(record.id, { record: Object.freeze(record), image, bytes: bytes.length, version: this.#version + 1 });
+      // Make the decoded record available to a synchronous scene edit. If
+      // placement rejects (full scene, stale project), publish neither part.
+      try { accept?.(record); }
+      catch (error) { this.#entries.delete(record.id); throw error; }
+      this.#pixels += pixels;
+      this.#bytes += delta;
+      this.#version++;
+      before?.image.close();
       return record;
     } catch (error) {
       image.close();

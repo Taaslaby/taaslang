@@ -47,8 +47,8 @@ function input(arg) {
     options: Array.from({ length: MAX_ITEMS }, (_, n) => [String(n + 1), String(n + 1)]),
   };
   if (arg.slot === 'ASSET') return pictureField(arg.slot);
-  if (arg.slot === 'KEY') return { type: 'field_dropdown', name: arg.slot, options: keys };
-  if (arg.slot === 'SIDE') return { type: 'field_dropdown', name: arg.slot, options: sides };
+  if (arg.slot === 'KEY') return { type: 'field_taas_choice', picker: 'key', name: arg.slot, options: keys };
+  if (arg.slot === 'SIDE') return { type: 'field_taas_choice', picker: 'side', name: arg.slot, options: sides };
   if (arg.slot === 'SOUND') return { type: 'field_dropdown', name: arg.slot, options: sounds };
   // Text sockets historically allowed untyped variables. Do not disconnect old projects.
   const value = { type: 'input_value', name: arg.slot };

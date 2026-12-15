@@ -2,6 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCodeLines, parseRuntimeDiagnostic } from '../src/ui/code-markup.js';
 
+import { matchPalette } from '../src/ui/palette-finder.js';
+
+test('Поиск палитры: слова, регистр, NFC и стабильные ссылки без изменения порядка', () => {
+  const values = Object.freeze([{ text: '1: Й / 2' }, { text: '2: A B' }, { text: '3: B + A' }]);
+  assert.deepEqual(matchPalette(values, '  b   A '), values.slice(1));
+  assert.equal(matchPalette(values, 'И\u0306')[0], values[0]);
+  assert.deepEqual(matchPalette(values, ''), []);
+  assert.deepEqual(matchPalette(values, '.*'), []);
+});
+
 function reconstruct(lines) {
   return lines.map(l => l.segments.map(s => s.text).join('') + l.ending).join('');
 }

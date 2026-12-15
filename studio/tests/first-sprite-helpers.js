@@ -100,6 +100,8 @@ export async function verifyFirstSprite(browser, url, native = false) {
   const saved = await draft();
   assert.equal(await page.evaluate(() => Blockly.getMainWorkspace().getBlocksByType('taas_on_start').length), 0);
   assert.ok(await page.locator('#sprite-main').isHidden());
+  assert.ok(await page.locator('#scene-components').isHidden());
+  await click('#sidebar-properties > summary');
   assert.ok(await page.locator('#scene-components').isVisible());
   assert.ok(await page.locator('#scene-world').isVisible());
   const selected = () => page.evaluate(async () => {

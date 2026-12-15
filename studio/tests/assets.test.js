@@ -79,6 +79,25 @@ test('PNG: отмена во время decode освобождает bitmap и 
   assert.equal(assets.size, 0);
 });
 
+test('PNG: rejected scene placement leaves registry unchanged and closes only the new bitmap', async () => {
+  let closed = 0;
+  const assets = new ProjectAssets(async () => ({ width: 2, height: 1, close() { closed++; } }));
+  const reject = () => { throw new Error('assetObjectLocked'); };
+  await assert.rejects(assets.importFile(file(first), null, candidate => {
+    assert.equal(assets.get(candidate.id).record, candidate);
+    reject();
+  }), /assetObjectLocked/);
+  assert.equal(assets.size, 0);
+  assert.equal(closed, 1);
+  const old = await assets.importFile(file(first));
+  await assert.rejects(assets.importFile(file(first), null, reject), /assetObjectLocked/);
+  assert.equal(assets.get(old.id).record, old);
+  assert.equal(assets.size, 1);
+  assert.equal(closed, 1);
+  assets.dispose();
+  assert.equal(closed, 2);
+});
+
 test('Фон: общий cover по центру без искажения пропорций', () => {
   const calls = [];
   const ctx = { drawImage: (...args) => calls.push(args) };

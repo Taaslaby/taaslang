@@ -10,6 +10,9 @@
   <link rel="stylesheet" href="styles/ui-kit.css">
   <link rel="stylesheet" href="styles/ui-preview.css">
   <link rel="stylesheet" href="styles/dark.css">
+  <link rel="stylesheet" href="styles/value-picker.css">
+  <link rel="stylesheet" href="styles/text-panes.css">
+  <link rel="stylesheet" href="styles/palette-finder.css">
 </head>
 <body>
   <main>
@@ -90,6 +93,27 @@
           <button type="button" class="ui-btn ui-btn--primary" id="show" aria-haspopup="dialog">Открыть окно</button>
           <span role="status" id="answer" class="ui-pill"></span>
         </div>
+      </section>
+      <section id="value-picker-demo">
+        <h2>Выбор значения</h2>
+        <p>Прокрути список, выбери значение и подтверди.</p>
+      </section>
+      <section id="kit-finder">
+        <h2>Поиск в палитре</h2>
+        <p>Введи «камера». Стрелки переключают совпадения.</p>
+      </section>
+      <section class="kit-panel">
+        <h2>Код</h2>
+        <div id="kit-code-panel" tabindex="0" role="region" aria-label="Пример кода">
+          <pre class="code-view" id="kit-code"></pre>
+        </div>
+      </section>
+      <section class="kit-panel">
+        <h2>Вывод программы</h2>
+        <div id="kit-log-panel" tabindex="0" role="region" aria-label="Пример вывода">
+          <div class="output-view" id="kit-output"></div>
+        </div>
+        <button id="kit-log-more" type="button" class="ui-btn ui-btn--compact">Добавить две записи</button>
       </section>
     </div>
     <footer>Локальный стенд · Сохраняется только тема оформления.</footer>

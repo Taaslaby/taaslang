@@ -10,6 +10,11 @@ export function mountDiagnostics({ B, workspace, runtime, t }) {
     revealBlock(B, workspace, block);
   }
 
+  document.addEventListener('taas:diagnostic-reveal', event => {
+    const item = event.detail;
+    if (items.includes(item) && item.blockId) reveal(item.blockId);
+  });
+
   function row(item) {
     const block = item.blockId && workspace.getBlockById(item.blockId);
     const hasLine = Number.isInteger(item.line);

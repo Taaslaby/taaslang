@@ -1,0 +1,70 @@
+#sidebar-tabs { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+#sidebar-tabs [role=tab] { white-space: nowrap; }
+#sidebar-tabs [role=tab]:focus-visible { outline-color: var(--panel-focus); }
+#sidebar-properties {
+  width: 100%;
+  max-width: 50rem;
+  margin-inline: auto;
+  border-top: var(--stroke-thin) solid var(--line);
+}
+#sidebar-properties > summary { cursor: pointer; list-style: none; width: fit-content; }
+#sidebar-properties > summary::-webkit-details-marker { display: none; }
+#sidebar-properties > summary::before { content: '▸'; }
+#sidebar-properties[open] > summary::before { content: '▾'; }
+#sidebar-properties > div { margin-block-start: var(--space-5); }
+#sidebar-properties .sprite-section { padding-inline: var(--space-7); }
+#sidebar-properties .sprite-world-card { margin-block-start: var(--space-5); }
+#sidebar-properties:not(:has(> div > :not([hidden]))) { display: none; }
+.stage-card:not(.is-expanded) #sprite-inspector {
+  gap: var(--space-3);
+  padding-block: var(--space-4);
+}
+.stage-card:not(.is-expanded) .sprite-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  gap: var(--space-4);
+}
+.stage-card:not(.is-expanded) .sprite-row { gap: var(--space-3); }
+.stage-card:not(.is-expanded) #sprite-scripts { padding-block-start: var(--space-4); }
+.stage-card:not(.is-expanded) #sprite-scripts > .section-label {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.stage-card:not(.is-expanded) #sprite-note { display: none; }
+.stage-card:not(.is-expanded) .sprite-title { flex: 1; }
+.stage-card:not(.is-expanded) #sprite-x,
+.stage-card:not(.is-expanded) #sprite-y { padding-inline: var(--space-5); min-width: 0; }
+@container (min-width: 295px) {
+  .stage-card:not(.is-expanded) .sprite-core-grid {
+    grid-template-columns: minmax(0, .8fr) minmax(0, .8fr) minmax(0, 1.2fr) auto;
+    gap: var(--space-4);
+  }
+}
+#panel-assets { padding: var(--space-7); }
+#asset-shelf-list { margin: 0; }
+@media (min-width: 961px) {
+  /* The tree keeps a visible slice even if the upper tools need to scroll. */
+  .right-pane { overflow: hidden; }
+  .right-pane > .inspect-card { min-height: 194px; flex: 1 0 194px; }
+  .stage-card:not(.is-expanded) {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
+  }
+  .stage-card:not(.is-expanded) .stage-controls { padding-block: var(--space-4) var(--space-5); }
+}
+@media (min-width: 961px) and (max-height: 850px) {
+  .stage-card:not(.is-expanded):not(.is-story) #stage-canvas {
+    max-width: clamp(224px, 40vh, 420px);
+  }
+}
+@media (max-width: 700px), (pointer: coarse) {
+  #sidebar-tabs [role=tab], #asset-object-menu > summary, #sidebar-properties > summary {
+    min-height: var(--size-touch);
+  }
+}

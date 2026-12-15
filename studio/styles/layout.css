@@ -1,0 +1,75 @@
+/* Dividers use the existing gap on wide layouts and disappear when stacked. */
+.layout-divider[hidden], #layout-reset { display: none; }
+.layout-divider {
+  position: relative;
+  user-select: none;
+  touch-action: none;
+  color: var(--muted);
+}
+.layout-divider::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  border-radius: var(--space-3);
+  background: currentColor;
+  opacity: .48;
+}
+.layout-divider:hover, .layout-divider:focus-visible { color: var(--focus); }
+.layout-divider:focus-visible { outline: var(--focus-ring-width) solid var(--focus); outline-offset: -2px; }
+.layout-divider:hover::before, .layout-divider:focus-visible::before { opacity: 1; }
+.layout-divider--x { cursor: col-resize; }
+.layout-divider--y { cursor: row-resize; }
+.layout-divider--x::before { inset: 42% calc(50% - 1px); }
+.layout-divider--y::before { inset: calc(50% - 1px) 42%; }
+.workbench[data-layout-dragging=x], .workbench[data-layout-dragging=x] * { cursor: col-resize !important; }
+.workbench[data-layout-dragging=y], .workbench[data-layout-dragging=y] * { cursor: row-resize !important; }
+.workbench[data-layout-dragging] { user-select: none; }
+
+@media (min-width: 961px) {
+  .workbench[data-layout-desktop] {
+    --layout-column-grip: var(--space-12);
+    column-gap: 0;
+    grid-template-columns: minmax(0, 1fr) var(--layout-column-grip)
+      var(--layout-sidebar-px, clamp(340px, 33vw, 444px));
+  }
+  .workbench[data-layout-desktop] > .editor-pane { grid-area: 1 / 1; }
+  .workbench[data-layout-desktop] > #layout-sidebar { grid-area: 1 / 2; }
+  .workbench[data-layout-desktop] > .right-pane { grid-area: 1 / 3; }
+  .workbench[data-layout-desktop] .right-pane { row-gap: 0; }
+  #layout-stage { flex: 0 0 var(--space-12); }
+  .workbench[data-layout-desktop] .stage-card:not(.is-expanded) {
+    flex-basis: var(--layout-stage-px, auto);
+  }
+  .workbench[data-layout-stage-sized] .right-pane > .inspect-card { min-height: 144px; flex-basis: 144px; }
+  .workbench[data-layout-stage-sized] .stage-card:not(.is-expanded) #stage-canvas {
+    max-width: min(420px, max(140px, calc((var(--layout-stage-px, 400px) - 224px) * 1.4)));
+  }
+  .workbench[data-layout-desktop] .stage-card:not(.is-expanded) #layout-reset {
+    display: grid;
+    place-items: center;
+    width: var(--size-control);
+    height: var(--size-control);
+    font-size: var(--type-title);
+  }
+  .workbench[data-layout-desktop] #workspace-dock .inspect-panel {
+    height: var(--layout-dock-px, min(32%, 14rem));
+  }
+  #workspace-dock .layout-divider--y {
+    position: sticky;
+    inset-block-start: 0;
+    height: var(--space-12);
+    z-index: 1;
+    background: var(--panel-toolbar);
+    color: var(--panel-muted);
+  }
+  #workspace-dock .layout-divider--y:hover, #workspace-dock .layout-divider--y:focus-visible {
+    color: var(--panel-focus);
+  }
+}
+@media (max-width: 960px) {
+  /* No gap for a reset button that is deliberately hidden in stacked mode. */
+  .stage-card:not(.is-expanded) .stage-actions:has(> #layout-reset:only-child) { display: none; }
+}
+@media (min-width: 961px) and (max-width: 1210px) {
+  .workbench[data-layout-desktop] { --layout-column-grip: var(--space-8); }
+}

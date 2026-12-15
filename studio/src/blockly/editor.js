@@ -29,7 +29,7 @@ export function mountEditor({ B, runtime, t, display }) {
   document.addEventListener('taas:appearance', () => workspace.setTheme(createTaasTheme()));
 
   const edits = createEditActions(B, workspace);
-  mountPalette(document.getElementById('blockly-div'), workspace);
+  const palette = mountPalette(document.getElementById('blockly-div'), workspace, t);
   // Language and toolbar changes can resize the workspace without window.resize.
   new ResizeObserver(() => B.svgResize(workspace)).observe(document.getElementById('blockly-div'));
 
@@ -73,6 +73,7 @@ export function mountEditor({ B, runtime, t, display }) {
 
   function translate() {
     applyBlocklyMsg(B, document.documentElement.lang);
+    palette.translate();
     diagnostics.render();
   }
 

@@ -23,6 +23,16 @@ const pictureFields = new Map([
   ['taas_game_sprite', 'ASSET'], ['taas_game_costume', 'ASSET'],
 ]);
 
+export function pictureUses(workspace) {
+  const count = new Map();
+  for (const block of workspace.getAllBlocks(false)) {
+    const field = pictureFields.get(block.type);
+    const id = field && block.getFieldValue(field);
+    if (typeof id === 'string' && id.startsWith('png_')) count.set(id, (count.get(id) ?? 0) + 1);
+  }
+  return count;
+}
+
 export function refreshPictureFields(workspace) {
   for (const [type, field] of pictureFields) {
     for (const block of workspace.getBlocksByType(type, false)) block.getField(field).getOptions(false);

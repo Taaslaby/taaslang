@@ -2,20 +2,10 @@
 // Callers own the transaction; this component only returns an answer.
 let active = false;
 
-export function askPopup({ title, text, accept, cancel, close, opener, signal, field }) {
-  if (active || signal?.aborted) return Promise.resolve(false);
-  active = true;
-  return new Promise(resolve => {
-    const source = opener ?? document.activeElement;
-    const root = document.createElement('div');
-    root.className = 'ui-overlay';
-    const panel = document.createElement('section');
-    panel.className = 'ui-popup';
-    panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-modal', 'true');
+export function askPopup({ title, text, accept, cancel, close, opener, signal, field, extra }) {
+  return popupSurface({ opener, signal }, (panel, finish) => {
     panel.setAttribute('aria-labelledby', 'ui-popup-title');
     panel.setAttribute('aria-describedby', 'ui-popup-text');
-    root.append(panel);
     const heading = document.createElement('h2');
     heading.id = 'ui-popup-title';
     heading.textContent = title;
@@ -27,7 +17,6 @@ export function askPopup({ title, text, accept, cancel, close, opener, signal, f
 
     let input, errorText;
     function submit() {
-      if (answered) return;
       if (!input) return finish(true);
       const error = field.validate(input.value);
       if (!error) return finish(input.value);
@@ -74,8 +63,39 @@ export function askPopup({ title, text, accept, cancel, close, opener, signal, f
       label.append(input);
       footer.before(label, errorText);
     }
-    const order = [cross, input, no, yes].filter(Boolean);
+    if (extra) footer.before(extra.element);
+    const order = [cross, input, ...(extra?.order ?? []), no, yes].filter(Boolean);
 
+    return {
+      initial: () => input || no, order: () => order, start: () => input?.select(),
+      key(event) {
+        if (extra?.key?.(event)) return true;
+        if (event.key !== 'Enter' || event.target !== input) return false;
+        if (!event.repeat) submit();
+        return true;
+      },
+    };
+  });
+}
+
+// Dialogs and the drawing window share one focus boundary. Custom content
+// owns only its controls; the opener, inert siblings and Escape live here.
+export function popupSurface({ opener, signal }, render) {
+  if (active || signal?.aborted) return Promise.resolve(false);
+  active = true;
+  return new Promise(resolve => {
+    const returnTo = opener ?? document.activeElement;
+    const root = document.createElement('div');
+    root.className = 'ui-overlay';
+    const panel = document.createElement('section');
+    panel.className = 'ui-popup';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    root.append(panel);
+    let answered = false;
+    let content;
+    try { content = render(panel, finish); }
+    catch (error) { active = false; throw error; }
     // Preserve pre-existing inert regions. New Blockly popovers should not
     // become keyboard targets while the project decision is outstanding.
     const muted = new Set();
@@ -92,27 +112,27 @@ export function askPopup({ title, text, accept, cancel, close, opener, signal, f
       // Do not leak shortcuts, arrow keys or Ctrl+Z to the game or Blockly.
       event.stopImmediatePropagation();
       if (event.type !== 'keydown' || event.isComposing) return;
-      if ((event.ctrlKey || event.metaKey) && event.code === 'KeyS') {
+      if (content.key?.(event)) {
         event.preventDefault();
-      } else if (event.key === 'Enter' && event.target === input) {
+      } else if ((event.ctrlKey || event.metaKey) && event.code === 'KeyS') {
         event.preventDefault();
-        if (!event.repeat) submit();
       } else if (event.key === 'Escape') {
         event.preventDefault();
         finish(false);
       } else if (event.key === 'Tab') {
         event.preventDefault();
+        const order = content.order();
+        if (!order.length) return;
         const i = order.indexOf(document.activeElement);
         order[(i + (event.shiftKey ? -1 : 1) + order.length) % order.length].focus();
-      } else if (event.target !== input && event.repeat && (event.key === 'Enter' || event.key === ' ')) {
+      } else if (!event.target.matches?.('input,textarea') && event.repeat && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault();
       }
     }
     function stay(event) {
-      if (!panel.contains(event.target)) (input || no).focus({ preventScroll: true });
+      if (!panel.contains(event.target)) content.initial().focus({ preventScroll: true });
     }
     const abort = () => finish(false);
-    let answered = false;
     function finish(answer) {
       if (answered) return;
       answered = true;
@@ -123,6 +143,7 @@ export function askPopup({ title, text, accept, cancel, close, opener, signal, f
       document.removeEventListener('focusin', stay, true);
       document.documentElement.removeAttribute('data-ui-blocked');
       for (const element of muted) element.removeAttribute('inert');
+      content.destroy?.();
       root.remove();
       active = false;
       resolve(answer);
@@ -130,6 +151,7 @@ export function askPopup({ title, text, accept, cancel, close, opener, signal, f
       // Do not steal focus if the caller explicitly moved it elsewhere.
       requestAnimationFrame(() => {
         if (active || document.activeElement !== document.body) return;
+        const source = typeof returnTo === 'function' ? returnTo() : returnTo;
         const target = source?.isConnected && !source.matches(':disabled,[hidden]') ? source :
           document.getElementById('btn-file');
         target?.focus({ preventScroll: true });
@@ -145,7 +167,7 @@ export function askPopup({ title, text, accept, cancel, close, opener, signal, f
     window.addEventListener('keydown', key, true);
     window.addEventListener('keyup', key, true);
     document.addEventListener('focusin', stay, true);
-    (input || no).focus({ preventScroll: true });
-    input?.select();
+    content.initial().focus({ preventScroll: true });
+    content.start?.();
   });
 }

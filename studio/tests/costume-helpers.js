@@ -75,6 +75,7 @@ export async function verifyCostumes(browser, url, native = false) {
   assert.equal(await code(), expected);
   assert.equal((await download('#btn-download')).toString(), expected);
   await sprite(2);
+  await click('#sidebar-properties > summary');
   assert.equal(await page.locator('[data-costume]').count(), 3);
   assert.ok(await page.evaluate(scene, [1, true]));
   await page.locator('#btn-file').click();
@@ -101,6 +102,7 @@ export async function verifyCostumes(browser, url, native = false) {
 
   await load(changed);
   await sprite(2);
+  await click('#sidebar-properties > summary');
   assert.equal(await code(), start);
   assert.equal(await thumb(3).getAttribute('aria-pressed'), 'true');
   assert.ok(await page.evaluate(scene, [3, true]));

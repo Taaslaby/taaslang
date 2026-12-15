@@ -10,6 +10,9 @@ import { createRuntime } from './runtime/client.js';
 import { createRunSession } from './runtime/session.js';
 import { mountControls } from './ui/controls.js';
 import { mountInspector } from './ui/inspector.js';
+import { mountSidebar } from './ui/sidebar.js';
+import { mountValuePicker } from './ui/value-picker.js';
+import { mountLayout } from './ui/layout.js';
 
 const B = window.Blockly;
 const runtime = createRuntime(document.documentElement.dataset.runtime === 'wasm');
@@ -19,17 +22,24 @@ let assets = new ProjectAssets();
 const stage = mountStagePanel(t, id => assets.get(id));
 // A read-only view of what the stage shows, for tests and debugging.
 window.taasStage = () => structuredClone(stage.state());
+const sidebar = mountSidebar();
 const inspector = mountInspector({ closeStage: stage.close, t });
 const { output } = inspector;
 const editor = mountEditor({ B, runtime, t, display: inspector.source });
 const { workspace, generator, toolbox } = editor;
+mountValuePicker({ B, workspace, t });
+const layout = mountLayout({ t, resize: () => B.svgResize(workspace) });
 
-const sprites = mountSpriteInspector({ B, workspace, stage, t, showScene: inspector.showScene });
+const sprites = mountSpriteInspector({ B, workspace, stage, t, showScene() {
+  sidebar.show('scene');
+  inspector.showScene();
+} });
 const session = createRunSession({
   runtime, input: mountStageInput(stage.pick, stage.locate), stage, output, t,
   status(mode, stop) {
     controls.status(mode, stop);
     sprites.running(mode === 'running');
+    project.assetsChanged();
   },
 });
 const modules = mountModulePicker({
@@ -37,7 +47,7 @@ const modules = mountModulePicker({
   open: state => open('module', state), onError: output.error,
 });
 const project = mountProject({
-  B, workspace, open, t, toast: controls.toast,
+  B, workspace, open, t, toast: controls.toast, sprites, isBusy: session.busy,
   onAssets: sprites.choices,
   onApply(state) {
     session.stop();
@@ -52,7 +62,8 @@ const project = mountProject({
     }
     const key = ['bundleVersion', 'bundleLarge', 'bundleExternal', 'assetInvalid',
       'bundleLegacy', 'bundleLegacyCostume', 'bundleLegacyLimit', 'bundleLegacyTarget', 'bundleUnknownBlock',
-      'assetLarge', 'assetFull', 'assetMissing'].includes(error.message)
+      'assetLarge', 'assetFull', 'assetMissing', 'assetObjectLocked', 'assetDropOutside', 'assetDropOne',
+      'pixelSizeError', 'pixelFileError', 'pixelDuplicateImage'].includes(error.message)
       ? error.message : 'bundleInvalid';
     output.error(t(key));
   },
@@ -76,14 +87,16 @@ function apply(name, state, imported, stem, draft) {
   }
   project.loaded(name, stem, draft);
   stage.preview(state);
+  sidebar.show('scene');
   sprites.loaded();
+  project.assetsChanged();
   inspector.reset();
   controls.preset(name);
   return true;
 }
 
 controls.bind({
-  open, read: editor.read, edits: editor.edits, files: project,
+  open, read: editor.read, edits: editor.edits, files: project, copyFeedback: inspector.feedback,
   stop() { session.stop(); sprites.refresh(); },
   run() {
     project.cancelOpen();
@@ -91,6 +104,7 @@ controls.bind({
     return session.run(editor.read(), modules?.prepare);
   },
   onLanguage() {
+    layout.translate();
     project.display();
     editor.translate();
     inspector.translate();

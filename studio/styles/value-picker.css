@@ -1,0 +1,126 @@
+/* The normal workspace isolates Blockly. A detached wheel can extend past
+   it (e.g. across the dock on a phone). Only while it is open allow its
+   own Blockly z-index to participate in the editor stacking context. */
+#blockly-div:has(.taas-value-popup) { isolation: auto; }
+.blocklyDropDownDiv.taas-value-popup { border-radius: var(--radius-panel); }
+.taas-value-popup > .blocklyDropDownContent { max-height: none; }
+/* Blockly's separate overlay can share a stacking context with the canvas.
+   Keep the transient visual toast from obscuring options; its live text stays. */
+body:has(.taas-value-popup) #sakha-bar-toast { opacity: 0; }
+.value-picker {
+  --value-row: 34px;
+  width: min(250px, calc(100vw - 32px));
+  min-width: 0;
+  padding: var(--space-9);
+  font: var(--type-body)/var(--leading-body) var(--font-ui);
+  color: var(--ui-ink);
+  background: var(--ui-surface);
+  border-radius: var(--radius-panel);
+}
+.value-picker header, .value-picker footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+.value-picker header { margin-block-end: var(--space-6); }
+.value-picker h2 { margin: 0; font: var(--weight-strong) var(--type-title)/var(--leading-body) var(--font-ui); }
+.value-picker-current {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--ui-recess);
+}
+.value-picker-clip {
+  position: relative;
+  overflow: hidden;
+  border: var(--stroke-thin) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--ui-paper);
+}
+.value-picker-clip::before {
+  content: '';
+  position: absolute;
+  inset: calc(50% - var(--value-row) / 2) var(--space-4);
+  border-radius: var(--radius-control);
+  border: var(--stroke-thin) solid var(--focus);
+  background: color-mix(in srgb, var(--ui-accent) 32%, var(--ui-surface));
+  pointer-events: none;
+}
+.value-picker-track {
+  position: relative;
+  height: calc(var(--value-row) * 5);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: none;
+  scroll-snap-type: y mandatory;
+  -webkit-tap-highlight-color: transparent;
+  cursor: ns-resize;
+}
+.value-picker-track:focus-visible { outline: var(--focus-ring-width) solid var(--focus); outline-offset: -2px; }
+.value-picker-track::-webkit-scrollbar { display: none; }
+.value-picker-track::before, .value-picker-track::after {
+  content: '';
+  display: block;
+  height: calc(var(--value-row) * 2);
+}
+.value-picker-option {
+  height: var(--value-row);
+  display: grid;
+  place-items: center;
+  white-space: nowrap;
+  text-align: center;
+  scroll-snap-align: center;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  color: var(--ui-ink);
+}
+.value-picker-option[data-distance="2"] { color: var(--muted); font-weight: var(--weight-regular); }
+.value-picker-option[aria-selected=true] { font-weight: var(--weight-strong); }
+.value-picker[data-manual] .value-picker-clip::before { border-style: dashed; background: transparent; }
+.value-picker[data-manual] [aria-selected=true] { font-weight: var(--weight-regular); }
+.value-picker-exact {
+  display: grid;
+  margin-block-start: var(--space-7);
+  gap: var(--space-3);
+  font-size: var(--type-caption);
+}
+.value-picker-exact input { width: 100%; min-height: var(--size-control); }
+.value-picker-error:not(:empty) { display: block; color: var(--output-alert-ink); padding-top: var(--space-4); }
+.value-picker footer { margin-block-start: var(--space-8); justify-content: flex-end; }
+.value-picker footer .ui-btn { min-height: var(--size-control); }
+#value-picker-demo { position: relative; }
+.value-picker-demo-popover {
+  padding: 0;
+  background: var(--ui-surface);
+  border: var(--stroke-thin) solid var(--ui-ink);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--space-3) var(--space-4) var(--ui-ink);
+}
+.value-picker-demo-popover:not([popover]) { position: absolute; z-index: 20; }
+@media (max-width: 700px), (pointer: coarse) {
+  .blocklyDropDownDiv.taas-value-popup {
+    position: fixed !important;
+    top: auto !important;
+    bottom: calc(var(--value-viewport-bottom, 0px) + max(var(--space-10), env(safe-area-inset-bottom)));
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    max-height: calc(var(--value-viewport-height, 100dvh) - var(--space-16));
+    box-sizing: border-box;
+    overflow: auto;
+  }
+  .taas-value-popup .blocklyDropDownArrow { display: none; }
+  .value-picker { width: min(290px, calc(100vw - 32px)); }
+  .value-picker footer .ui-btn { min-height: var(--size-touch); }
+  .value-picker-exact input { min-height: var(--size-touch); font-size: 16px; }
+}
+@media (max-height: 570px) {
+  .value-picker { --value-row: 29px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .taas-value-popup, .taas-value-popup .blocklyDropDownArrow { transition: none !important; }
+  .value-picker-track { scroll-behavior: auto; }
+}

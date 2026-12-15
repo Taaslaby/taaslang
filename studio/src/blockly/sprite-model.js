@@ -120,7 +120,9 @@ export function editSprite(B, workspace, before, change) {
     if (!Number.isInteger(id) || id < 1 || id > MAX_ITEMS || plan.reserved.includes(id) || plan.items.some(o => o.id === id)) return false;
     if (change.scene || !start) {
       const scene = sceneOf(workspace);
-      return setScene(B, workspace, { ...scene, nodes: [...scene.nodes, { id, x: point.x, y: point.y, costume: asset }] });
+      if (change.name != null && actorNameError(plan.items, id, change.name)) return false;
+      return setScene(B, workspace, { ...scene, nodes: [...scene.nodes, { id, x: point.x, y: point.y,
+        costume: asset, ...(change.name && { name: change.name }) }] });
     }
     return grouped(B, () => append(B, workspace, start, 'taas_game_sprite',
       { INDEX: String(id), ASSET: asset }, point));

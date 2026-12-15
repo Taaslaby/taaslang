@@ -1,3 +1,5 @@
+import { mountFinder } from '../ui/palette-finder.js';
+
 // Keep Blockly responsible for focus, selection, dragging and flyout closing.
 // The catalogue itself stays data-only: labels exist only in the rendered copy.
 export function labelledToolbox(toolbox) {
@@ -11,9 +13,10 @@ export function labelledToolbox(toolbox) {
   };
 }
 
-export function mountPalette(root, workspace) {
+export function mountPalette(root, workspace, t) {
   const rail = root.querySelector('.blocklyToolbox');
   const flyout = root.querySelector('.blocklyToolboxFlyout');
+  const finder = flyoutFinder(root, workspace, flyout, t);
   const rows = () => [...rail.querySelectorAll('[role="treeitem"]')];
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let selection;
@@ -30,6 +33,7 @@ export function mountPalette(root, workspace) {
 
   function centerTitle() {
     // Adjust only the native label, never a block or the workspace scroll.
+    finder.position();
     const title = flyout.querySelector('.blocklyFlyoutLabel text');
     if (!title || !flyout.getBoundingClientRect().width) return;
     const matrix = title.parentNode.getScreenCTM();
@@ -49,6 +53,7 @@ export function mountPalette(root, workspace) {
     const changed = selection !== active;
     selection = active;
     if (changed) cancelReveal();
+    finder.sync(active, changed);
     if (!active) return;
     const style = getComputedStyle(active);
     root.style.setProperty('--selected-tab', style.getPropertyValue('--swatch'));
@@ -68,10 +73,91 @@ export function mountPalette(root, workspace) {
   });
   new ResizeObserver(centerTitle).observe(flyout);
   root.addEventListener('keydown', event => {
+    if (finder.key(event)) return;
     if (event.key !== 'Escape' || !workspace.getToolbox().getSelectedItem()) return;
     cancelReveal();
     workspace.getToolbox().clearSelection();
     event.preventDefault();
     event.stopPropagation();
   }, true);
+  return finder;
+}
+
+// This narrow bridge searches what Blockly actually rendered, including
+// registered modules. No XML cloning, new blocks or edits in the workspace.
+function flyoutFinder(root, workspace, flyout, t) {
+  const host = document.createElement('div');
+  host.id = 'palette-find';
+  host.hidden = true;
+  root.append(host);
+  const fly = workspace.getFlyout();
+  const space = fly.getWorkspace();
+  let active, autoClose, title, frame;
+  const finder = mountFinder(host, {
+    t,
+    entries: () => space.getTopBlocks(true).map(block => ({
+      text: block.toString() + ' ' + (block.getTooltip() || ''),
+      node: block.getSvgRoot(),
+    })),
+    // Blockly normally dismisses a flyout as soon as focus enters a
+    // non-Blockly input. Suspend only during search, restore before drag.
+    activate() { autoClose = fly.autoClose; fly.autoClose = false; },
+    release() { fly.autoClose = autoClose; queuePosition(); },
+    restore() { active?.focus({ preventScroll: true }); },
+    reveal(node) {
+      const area = flyout.getBoundingClientRect();
+      const bounds = node.getBoundingClientRect();
+      const bottom = document.querySelector('#workspace-dock .inspect-panel.is-active')?.getBoundingClientRect().top;
+      const available = Math.min(area.bottom, bottom ?? area.bottom) - area.top;
+      const y = Math.max(host.offsetHeight + 8, (available - bounds.height) / 2);
+      space.scroll(space.scrollX, space.scrollY + y - (bounds.top - area.top), false);
+    },
+  });
+  function position() {
+    frame = undefined;
+    if (!active) return;
+    const box = flyout.getBoundingClientRect(), parent = root.getBoundingClientRect();
+    const left = box.left - parent.left, top = box.top - parent.top;
+    const width = Math.min(box.width - 14, parent.width - left - 2);
+    host.style.left = left + 'px';
+    host.style.top = top + 'px';
+    host.style.width = Math.max(0, width) + 'px';
+    const bounds = title?.getBoundingClientRect();
+    host.hidden = width < 100 || !bounds || (!finder.active && (bounds.top < box.top - 2 || bounds.height === 0));
+    // Keep long translated category names intact; the block count is optional.
+    host.classList.toggle('is-tight', !!bounds && bounds.right > parent.left + left + width - 29);
+  }
+  function queuePosition() {
+    if (active && !frame) frame = requestAnimationFrame(position);
+  }
+  const observer = new MutationObserver(queuePosition);
+  new ResizeObserver(queuePosition).observe(root);
+  return {
+    sync(row, changed) {
+      if (changed) {
+        finder.close();
+        observer.disconnect();
+        active = row;
+        host.hidden = true;
+      }
+      if (!active) return;
+      title = flyout.querySelector('.blocklyFlyoutLabel text');
+      const canvas = flyout.querySelector('.blocklyBlockCanvas');
+      if (canvas) observer.observe(canvas, { attributes: true, attributeFilter: ['transform'] });
+      finder.count(space.getTopBlocks(false).length);
+      queuePosition();
+    },
+    position: queuePosition,
+    translate: finder.translate,
+    key(event) {
+      if (host.contains(event.target)) return true;
+      if (!active || !(active === event.target || active.contains(event.target))) return false;
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      host.hidden = false;
+      finder.open();
+      return true;
+    },
+  };
 }
