@@ -82,11 +82,11 @@ test('Палитра и генератор совпадают с описани�
   t.after(() => ws.dispose());
   const generator = createTaasGenerator();
   const palette = TOOLBOX.contents.flatMap(category => category.contents.map(c => c.type));
-  assert.equal(api.exports.length, 66);
+  assert.equal(api.exports.length, 67);
   const registrations = api.exports.filter(cmd => !cmd.block);
   assert.deepEqual(registrations.map(cmd => [cmd.name, cmd.arity]), [['кадр_анимации', 4]]);
   const visible = api.exports.filter(cmd => cmd.block);
-  assert.equal(visible.length, 65);
+  assert.equal(visible.length, 66);
   assert.ok(visible.some(c => c.block.id === 'taas_sprite_animation' && c.args[0].slot === 'ANIMATION'));
   assert.ok(visible.some(c => c.block.id === 'taas_sprite_animation_stop' && !c.arity));
   assert.ok(visible.some(c => c.block.id === 'taas_game_physics' && c.args[0].slot === 'OWNER'

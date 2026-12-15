@@ -539,7 +539,8 @@ export const TOOLBOX = {
             'taas_sprite_animation', 'taas_sprite_animation_stop', 'taas_game_sound',
           ]],
           ['Эйгэ уонна тутул', [
-            'taas_game_world', 'taas_game_camera', 'taas_game_follow', 'taas_game_background',
+            'taas_game_world', 'taas_game_camera', 'taas_game_follow',
+            'taas_game_background', 'taas_game_background_color',
             'taas_game_name', 'taas_game_tag', 'taas_game_parent', 'taas_game_template',
           ]],
         ]),

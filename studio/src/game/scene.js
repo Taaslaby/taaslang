@@ -1,3 +1,5 @@
+import { isValidBackground } from '../render/background.js';
+
 // The scene is project data: a tree of objects with components. Scripts
 // stay in Blockly. At Run, the tree becomes ordinary setup commands placed
 // before the scripts, so Studio and `taas game` share one execution path.
@@ -24,8 +26,7 @@ export function checkScene(scene) {
   if (!Number.isInteger(camera?.width) || !Number.isInteger(camera?.height) ||
       !num(camera.width, 96, Math.min(1024, world.width)) ||
       !num(camera.height, 96, Math.min(1024, world.height))) invalid();
-  if (!COSTUME.test(scene.background) || scene.background === 'fox' ||
-      scene.background === 'snowfox' || scene.background === 'coin') invalid();
+  if (!isValidBackground(scene.background)) invalid();
   if (scene.nodes.length > MAX_NODES) invalid();
   const ids = new Set(), names = new Set();
   for (const n of scene.nodes) {

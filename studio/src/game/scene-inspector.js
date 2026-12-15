@@ -1,5 +1,16 @@
+import { assetsFor } from '../blockly/asset-fields.js';
+import { isHexColor } from '../render/background.js';
 import { removeNode } from './scene.js';
 import { sceneOf, setScene } from './scene-store.js';
+
+const BG_OPTIONS = [
+  ['default', 'bgDefault'],
+  ['алаас', 'bgMeadow'],
+  ['түүн', 'bgNight'],
+  ['куйаар', 'bgSpace'],
+  ['хаар', 'bgWinter'],
+  ['хаспах', 'bgCave'],
+];
 
 // Components of the selected scene object and the scene's own settings.
 // Every edit is one undoable change of scene data; invalid input is undone.
@@ -13,6 +24,7 @@ export function mountSceneInspector({ B, workspace, t }) {
   const solid = el('node-solid'), template = el('node-template'), remove = el('node-delete');
   const sizes = { ww: el('world-w'), wh: el('world-h'), cw: el('camera-w'), ch: el('camera-h') };
   const follow = el('camera-follow');
+  const bgSelect = el('world-background'), bgColor = el('world-bg-color');
   let node, busy = false;
 
   const write = next => {
@@ -45,6 +57,20 @@ export function mountSceneInspector({ B, workspace, t }) {
     follow.replaceChildren(new Option('—', '0'),
       ...scene.nodes.map(n => new Option('№ ' + n.id + (n.name ? ' · ' + n.name : ''), String(n.id))));
     follow.value = String(scene.camera.follow ?? 0);
+    if (bgSelect) {
+      const records = assetsFor(workspace)?.records ?? [];
+      bgSelect.replaceChildren(
+        ...BG_OPTIONS.map(([id, key]) => new Option(t(key), id)),
+        ...records.map(file => new Option('PNG · ' + file.name, file.id)),
+        new Option(t('bgCustomColor'), 'color'),
+      );
+      const custom = isHexColor(scene.background);
+      bgSelect.value = custom ? 'color' : (scene.background || 'default');
+      if (bgColor) {
+        bgColor.hidden = !custom;
+        if (custom) bgColor.value = scene.background.toLowerCase();
+      }
+    }
   }
 
   const number = (input, lo, hi) => {
@@ -92,6 +118,20 @@ export function mountSceneInspector({ B, workspace, t }) {
     const scene = sceneOf(workspace);
     return write({ ...scene, camera: { ...scene.camera, follow: Number(follow.value) } });
   }));
+  bgSelect?.addEventListener('change', () => commit(bgSelect, () => {
+    const scene = sceneOf(workspace);
+    const val = bgSelect.value;
+    if (val === 'color') {
+      if (bgColor) bgColor.hidden = false;
+      return write({ ...scene, background: (bgColor?.value || '#16213e').toLowerCase() });
+    }
+    if (bgColor) bgColor.hidden = true;
+    return write({ ...scene, background: val });
+  }));
+  bgColor?.addEventListener('change', () => commit(bgColor, () => {
+    const scene = sceneOf(workspace);
+    return write({ ...scene, background: bgColor.value.toLowerCase() });
+  }));
 
   function translate() {
     const label = (input, key) => {
@@ -111,7 +151,10 @@ export function mountSceneInspector({ B, workspace, t }) {
     label(sizes.wh, 'worldSize');
     label(sizes.cw, 'cameraSize');
     label(sizes.ch, 'cameraSize');
+    if (bgSelect) label(bgSelect, 'game.background');
+    if (bgColor) label(bgColor, 'bgColor');
     fields.tags.placeholder = t('tagsPlaceholder');
+    if (bgSelect && !world.hidden) fill();
   }
   translate();
 

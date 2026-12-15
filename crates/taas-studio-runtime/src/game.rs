@@ -400,8 +400,40 @@ fn follow(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     Ok(Value::Nil)
 }
 
+const BACKDROP_THEMES: &[&str] = &["алаас", "түүн", "куйаар", "хаар", "хаспах"];
+
+fn is_hex_color(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 7 && b[0] == b'#' && b[1..].iter().all(u8::is_ascii_hexdigit)
+}
+
+fn background_arg(value: &Value) -> Result<Option<String>, String> {
+    if let Value::Str(id) = value {
+        let s = id.as_str();
+        if s == "default" {
+            return Ok(None);
+        }
+        if BACKDROP_THEMES.contains(&s) || super::is_picture_id(s) {
+            return Ok(Some(s.to_owned()));
+        }
+        if is_hex_color(s) {
+            return Ok(Some(s.to_ascii_lowercase()));
+        }
+    }
+    Err("Выберите тему, цвет (#rrggbb) или изображение проекта".into())
+}
+
 fn set_background(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    scene.background = picture(&args[0])?;
+    scene.background = background_arg(&args[0])?;
+    Ok(Value::Nil)
+}
+
+fn set_background_color(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let s = text_arg(&args[0], "фон_өҥ")?;
+    if !is_hex_color(s) {
+        return Err("фон_өҥ: нужен цвет вида #16213e".into());
+    }
+    scene.background = Some(s.to_ascii_lowercase());
     Ok(Value::Nil)
 }
 

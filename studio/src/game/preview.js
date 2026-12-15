@@ -12,7 +12,7 @@ export const inWorld = ({ x, y }, world) =>
 // only acts while running (or has no owner at setup) makes the stack dynamic.
 // The catalogue test fails when a new game command is not in either list.
 export const PREVIEW_STATIC = new Set([
-  'taas_game_world', 'taas_game_camera', 'taas_game_follow', 'taas_game_background',
+  'taas_game_world', 'taas_game_camera', 'taas_game_follow', 'taas_game_background', 'taas_game_background_color',
   'taas_game_say', 'taas_game_sound', 'taas_game_sprite', 'taas_game_platform', 'taas_game_name',
   'taas_game_tag', 'taas_game_costume', 'taas_game_physics', 'taas_game_solid', 'taas_game_hitbox',
   'taas_game_parent', 'taas_game_template',
@@ -125,6 +125,11 @@ export function layout(state, activeScene) {
         if (follow !== 0 && !objects.has(follow)) return null;
         break;
       case 'taas_game_background': background = b.fields?.ASSET; break;
+      case 'taas_game_background_color': {
+        const col = textVal('COLOR', '');
+        if (/^#[0-9a-fA-F]{6}$/.test(col)) background = col.toLowerCase();
+        break;
+      }
       case 'taas_game_sprite': {
         const id = Number(b.fields?.INDEX);
         const point = { x: value('X'), y: value('Y') };

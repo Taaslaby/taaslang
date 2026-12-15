@@ -195,13 +195,30 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     ridge([[0,270],[228,268],[420,253]], '#6eaba1');
     return bg;
   })();
+  function drawBgTheme(bg, cam, world) {
+    if (/^#[0-9a-fA-F]{6}$/.test(bg)) { ctx.fillStyle = bg; ctx.fillRect(0, 0, 420, 300); return true; }
+    const w = 420, h = 300, ww = Math.max(w, world.width), wh = Math.max(h, world.height);
+    const sky = (a, b) => { const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, a); g.addColorStop(1, b); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h); };
+    const hills = (hz, ls) => { for (const [sp, off, a1, a2, col] of ls) { ctx.fillStyle = col; for (let x = 0; x < w; x += 4) { const u = x + cam.x * sp + off; ctx.fillRect(x, Math.round((hz + off + Math.sin(u / 54) * a1 + Math.sin(u / 23) * a2) / 4) * 4, 4, h + 150); } } };
+    const stars = (n, sp, col, sz) => { ctx.fillStyle = col; const mh = Math.round(h * 0.72); for (let i = 0; i < n; i++) { const sx = ((i * 73 + 19 - Math.floor(cam.x * sp)) % (w + 20) + w + 20) % (w + 20) - 10; const sy = ((i * 41 + 13 - Math.floor(cam.y * sp * 0.5)) % mh + mh) % mh; ctx.fillRect(Math.round(sx), Math.round(sy), sz, sz); } };
+    const hz = h * 0.58 - cam.y * 0.12;
+    if (bg === 'алаас') { sky('#bfe9f7', '#f4f3d7'); ctx.fillStyle = '#ffe07d'; ctx.fillRect(Math.round(w * 0.82 - (cam.x / ww) * 84) - 16, Math.round(60 - (cam.y / wh) * 20) - 16, 32, 32); hills(hz, [[0.18, 0, 20, 8, '#a7d6a8'], [0.36, 32, 18, 9, '#73b87e'], [0.6, 68, 14, 6, '#488d5d']]); return true; }
+    if (bg === 'түүн') { sky('#0c1328', '#1f2e54'); stars(34, 0.06, 'rgba(255,249,224,.85)', 2); const mx = Math.round(w * 0.8 - (cam.x / ww) * 68), my = Math.round(66 - (cam.y / wh) * 18); ctx.fillStyle = '#fff1b8'; ctx.beginPath(); ctx.arc(mx, my, 16, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#131d3a'; ctx.beginPath(); ctx.arc(mx + 6, my - 3, 13, 0, Math.PI * 2); ctx.fill(); hills(hz, [[0.18, 0, 22, 9, '#1b2b4a'], [0.36, 34, 18, 8, '#14213b'], [0.6, 70, 14, 6, '#0d1629']]); return true; }
+    if (bg === 'куйаар') { sky('#060916', '#151836'); stars(42, 0.05, 'rgba(215,228,255,.55)', 1); stars(24, 0.14, 'rgba(255,250,232,.92)', 2); const px = Math.round(w * 0.78 - (cam.x / ww) * 76), py = Math.round(78 - (cam.y / wh) * 16); ctx.strokeStyle = 'rgba(244,211,146,.7)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(px, py, 32, 9, -0.25, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = '#d98a5b'; ctx.beginPath(); ctx.arc(px, py, 16, 0, Math.PI * 2); ctx.fill(); return true; }
+    if (bg === 'хаар') { sky('#c3dcf0', '#eef6fc'); hills(hz - 10, [[0.16, 0, 30, 12, '#a8c6de'], [0.34, 34, 22, 9, '#cfe3f2'], [0.58, 68, 14, 6, '#eef5fa']]); stars(24, 0.2, 'rgba(255,255,255,.85)', 2); return true; }
+    if (bg === 'хаспах') { sky('#191522', '#292235'); const sp = 84, sh = ((Math.floor(cam.x * 0.35) % sp) + sp) % sp; ctx.fillStyle = '#211c2d'; for (let x = -sh; x < w + sp; x += sp) ctx.fillRect(x, 0, 22, h); ctx.fillStyle = '#14101c'; ctx.fillRect(0, h - 18, w, 18); return true; }
+    return false;
+  }
   function drawFrame(f) {
     const world = f.world || { width: 420, height: 300 }, cam = f.camera || { x: 0, y: 0, width: 420, height: 300 };
     const bgImg = f.background && sprites.get(f.background);
     if (bgImg) {
       const s = Math.max(420 / bgImg.width, 300 / bgImg.height);
       const dw = bgImg.width * s, dh = bgImg.height * s;
-      ctx.drawImage(bgImg, (420 - dw) / 2, (300 - dh) / 2, dw, dh);
+      const tx = world.width > cam.width ? cam.x / (world.width - cam.width) : 0.5;
+      const ty = world.height > cam.height ? cam.y / (world.height - cam.height) : 0.5;
+      ctx.drawImage(bgImg, (420 - dw) * tx, (300 - dh) * ty, dw, dh);
+    } else if (f.background && drawBgTheme(f.background, cam, world)) {
     } else if (world.width > 420 || world.height > 300) {
       ctx.fillStyle = '#d7eff3'; ctx.fillRect(0, 0, 420, 300);
       const horizon = 177 - cam.y * 0.13;

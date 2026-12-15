@@ -880,6 +880,16 @@ test('Studio WASM: сцены, меню/уровни, кликабельный �
     const code = document.getElementById('code-view').textContent;
     return code.includes('о.кытаанах(') && code.includes('о.рамка(');
   });
+  // 7. Background switching: Library «На фон» button, #world-background theme & custom #rrggbb color
+  await page.locator('#sidebar-assets').click();
+  await page.locator('[data-asset-bg]').first().click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('о.фон("png_'));
+  await page.locator('#sidebar-properties > summary').click();
+  await page.locator('#world-background').selectOption('түүн');
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('о.фон("түүн")'));
+  await page.locator('#world-background').selectOption('color');
+  await page.locator('#world-bg-color').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('о.фон("#16213e")'));
   assert.deepEqual(errors, []);
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);

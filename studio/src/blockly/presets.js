@@ -481,7 +481,10 @@ function levelsPreset() {
     gotoScene('Меню'),
   );
 
+  const bg = ASSET => ({ type: 'taas_game_background', fields: { ASSET } });
+
   const menuBody = stack(
+    bg('түүн'),
     sprite(10, 'fox', 210, 126),
     hudText('аат', 'САҺЫЛ АЙАНА', 148, 26),
     hudText('быһаарыы', 'Монеталары хомуй уонна таһымнары аас!', 62, 60),
@@ -499,6 +502,7 @@ function levelsPreset() {
   );
 
   const level1Body = stack(
+    bg('алаас'),
     sprite(1, 'fox', 56, 240),
     { type: 'taas_game_name', fields: { OWNER: '1', LABEL: 'Саһыл' } },
     { type: 'taas_game_physics', fields: { OWNER: '1' }, inputs: { G: num(900) } },
@@ -513,6 +517,7 @@ function levelsPreset() {
   );
 
   const level2Body = stack(
+    bg('хаар'),
     sprite(1, 'snowfox', 52, 240),
     { type: 'taas_game_name', fields: { OWNER: '1', LABEL: 'Саһыл' } },
     { type: 'taas_game_physics', fields: { OWNER: '1' }, inputs: { G: num(900) } },
@@ -528,6 +533,7 @@ function levelsPreset() {
   );
 
   const winBody = stack(
+    bg('куйаар'),
     sprite(11, 'fox', 210, 134),
     hudText('кыайыы', 'КЫАЙЫЫ! МАЛАДЬЫАС!', 116, 30),
     hudText('түмүк', { block: block('taas_join', { A: txt('Барыта очко: '), B: vget('очко') }) }, 144, 66),

@@ -11,7 +11,14 @@ export function useAssets(workspace, assets) {
 }
 
 const places = [['Алаас', 'алаас'], ['Ойуур', 'ойуур'], ['Дьиэ', 'дьиэ']];
-const backdrops = [['Төрүт', 'default']];
+const backdrops = [
+  ['Төрүт', 'default'],
+  ['Алаас', 'алаас'],
+  ['Түүн', 'түүн'],
+  ['Куйаар', 'куйаар'],
+  ['Хаар', 'хаар'],
+  ['Хаспах', 'хаспах'],
+];
 // Must equal game.json "costumes" (checked by a test); labels are Sakha.
 export const BUILTIN_COSTUMES = [['Харыйа', 'default'], ['Саһыл', FOX], ['Маҥан саһыл', SNOW_FOX], ['Монета', COIN]];
 const skins = BUILTIN_COSTUMES;
@@ -111,6 +118,7 @@ export function checkPicture(block, assets) {
   if (block.type === 'taas_game_sprite' && !number('INDEX')) throw new Error('bundleInvalid');
   const options = builtins(block.type);
   const value = block.fields?.[field];
+  if (block.type === 'taas_game_background' && typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) return;
   if (!options.some(([, id]) => id === value) && !assets?.get(value)) {
     throw new Error(value?.startsWith?.('png_') ? 'assetMissing' : 'bundleInvalid');
   }

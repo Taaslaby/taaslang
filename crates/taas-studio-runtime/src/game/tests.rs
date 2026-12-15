@@ -752,3 +752,25 @@ fn hud_buttons_bars_text_speech_and_scenes_work_end_to_end() {
     ok(&after);
     assert!(state(&rt, 1).unwrap().1 <= 205.0, "hero lands on solid object #2");
 }
+
+#[test]
+fn background_themes_hex_colors_and_png_work_and_validate() {
+    let mut rt = StudioRuntime::default();
+    for theme in ["алаас", "түүн", "куйаар", "хаар", "хаспах"] {
+        let f = rt.start(&format!("{GAME}о.фон(\"{theme}\")\n"));
+        ok(&f);
+        assert!(f.contains(&format!(r#""background":"{theme}""#)), "{f}");
+    }
+    let hex = rt.start(&format!("{GAME}о.фон(\"#1A2B3C\")\n"));
+    ok(&hex);
+    assert!(hex.contains(r##""background":"#1a2b3c""##), "{hex}");
+    let by_color = rt.start(&format!("{GAME}о.фон_өҥ(\"#0F172A\")\n"));
+    ok(&by_color);
+    assert!(by_color.contains(r##""background":"#0f172a""##), "{by_color}");
+    let reset = rt.start(&format!("{GAME}о.фон(\"түүн\")\nо.фон(\"default\")\n"));
+    ok(&reset);
+    assert!(!reset.contains(r#""background""#), "{reset}");
+    bad(&rt.start(&format!("{GAME}о.фон(\"unknown_theme\")\n")));
+    bad(&rt.start(&format!("{GAME}о.фон(\"#123\")\n")));
+    bad(&rt.start(&format!("{GAME}о.фон_өҥ(\"түүн\")\n")));
+}

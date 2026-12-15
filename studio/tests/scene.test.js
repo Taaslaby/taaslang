@@ -282,3 +282,14 @@ test('Сцена: халыып помечается после дерева, н�
   assert.ok(!code.includes('о.халыып(2)'));
   assert.throws(() => checkScene({ ...scene, nodes: [{ ...scene.nodes[0], template: 'да' }] }), /sceneInvalid/);
 });
+
+test('Сцена: фон поддерживает темы, #rrggbb цвет и PNG, отвергает мусор', () => {
+  for (const bg of ['алаас', 'түүн', 'куйаар', 'хаар', 'хаспах', '#16213e', 'png_0123456789abcdef']) {
+    const code = sceneToTaas({ ...emptyScene(), background: bg });
+    assert.ok(code.includes(`о.фон("${bg}")`), code);
+  }
+  assert.equal(sceneToTaas({ ...emptyScene(), background: 'default' }), '');
+  for (const bad of ['fox', 'unknown', '#123', '#zzzzzz']) {
+    assert.throws(() => checkScene({ ...emptyScene(), background: bad }), /sceneInvalid/);
+  }
+});

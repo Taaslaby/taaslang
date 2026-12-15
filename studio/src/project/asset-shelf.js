@@ -8,7 +8,7 @@ export function assetUses(scene, id, references) {
   return { objects, background: scene.background === id, references };
 }
 
-export function mountAssetShelf({ workspace, t, canPlace, canEdit, place, onPick, onDraw, onEdit }) {
+export function mountAssetShelf({ workspace, t, canPlace, canEdit, place, setBackground, onPick, onDraw, onEdit }) {
   const menu = document.getElementById('asset-object-menu');
   const pick = document.getElementById('asset-object-pick');
   const draw = document.getElementById('asset-object-draw');
@@ -119,7 +119,17 @@ export function mountAssetShelf({ workspace, t, canPlace, canEdit, place, onPick
       physBtn.setAttribute('aria-label', physBtn.title);
       physBtn.disabled = !allowed;
       physBtn.addEventListener('click', () => place(record, 'physics'));
-      actions.append(edit, button, platBtn, physBtn);
+      const bgBtn = document.createElement('button');
+      bgBtn.type = 'button';
+      bgBtn.className = edit.className + ' ui-btn--toggle';
+      bgBtn.dataset.assetBg = record.id;
+      bgBtn.textContent = '▣';
+      bgBtn.setAttribute('aria-pressed', String(!!uses.background));
+      bgBtn.title = t('assetSet') + ': ' + record.name;
+      bgBtn.setAttribute('aria-label', bgBtn.title);
+      bgBtn.disabled = !canEdit();
+      bgBtn.addEventListener('click', () => setBackground?.(record));
+      actions.append(edit, button, platBtn, physBtn, bgBtn);
       row.append(thumb, info, actions);
       return row;
     }));

@@ -1,5 +1,6 @@
 import { assetsFor, refreshPictureFields } from '../blockly/asset-fields.js';
 import { syncBookmarks } from '../blockly/bookmarks.js';
+import { sceneOf, setScene } from '../game/scene-store.js';
 import { STORY_BLOCKS } from '../story/blocks.js';
 import { mountAssetShelf } from './asset-shelf.js';
 import { drawAsset } from './pixel-editor.js';
@@ -74,6 +75,26 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
         sprites.revealAssetObject(id);
         shelf.refresh();
         onChange();
+      } catch (error) { onError(error); }
+    },
+    setBackground: record => {
+      if (!canEdit()) return;
+      cancelOpen();
+      try {
+        const enabled = b => b.isEnabled() && !b.getInheritedDisabled();
+        const story = workspace.getAllBlocks(false).some(b => STORY_BLOCKS.includes(b.type) && enabled(b));
+        const hasBgBlock = workspace.getBlocksByType('taas_game_background', false).some(enabled);
+        const scene = sceneOf(workspace);
+        if (!story && !hasBgBlock && scene.nodes.length) {
+          setScene(B, workspace, { ...scene, background: record.id });
+          sprites.refresh(true);
+          shelf.refresh();
+          onChange();
+        } else {
+          const block = applyBackground(B, workspace, record.id, B.common?.getSelected?.());
+          onApply(block);
+          shelf.refresh();
+        }
       } catch (error) { onError(error); }
     },
   });

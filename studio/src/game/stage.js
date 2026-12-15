@@ -1,6 +1,6 @@
 import { paintRect, paintSprite, spriteSize } from './sprites.js';
 import { paintHudItems, paintSpriteSpeech } from './hud.js';
-import { drawBackground } from '../render/background.js';
+import { drawBackdropTheme, drawBackground } from '../render/background.js';
 import { Viewport2D } from '../render/viewport.js';
 import { gameFrame, SCREEN } from './frame.js';
 
@@ -201,7 +201,8 @@ export class StageView {
     this.viewport = new Viewport2D(canvas, SCREEN, {
       background(ctx, { world, camera, background }) {
         const image = background && picture(background)?.image;
-        if (image) return drawBackground(ctx, camera, image);
+        if (image) return drawBackground(ctx, camera, image, world);
+        if (background && drawBackdropTheme(ctx, background, camera, world)) return;
         if (world.width === SCREEN.width && world.height === SCREEN.height &&
             camera.width === SCREEN.width && camera.height === SCREEN.height) {
           ctx.drawImage(backdrop, 0, 0);
