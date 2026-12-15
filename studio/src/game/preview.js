@@ -15,7 +15,7 @@ export const PREVIEW_STATIC = new Set([
   'taas_game_world', 'taas_game_camera', 'taas_game_follow', 'taas_game_background',
   'taas_game_say', 'taas_game_sound', 'taas_game_sprite', 'taas_game_platform', 'taas_game_name',
   'taas_game_tag', 'taas_game_costume', 'taas_game_physics', 'taas_game_solid', 'taas_game_hitbox',
-  'taas_game_parent',
+  'taas_game_parent', 'taas_game_template',
 ]);
 export const PREVIEW_DYNAMIC = new Set([
   'taas_game_move', 'taas_game_goto', 'taas_game_jump', 'taas_game_face', 'taas_game_send',
@@ -67,6 +67,7 @@ export function layout(state) {
         ...(n.body?.gravity != null && { gravity: n.body.gravity }), ...(n.parent && { parent: n.parent }),
         ...(n.angle && { angle: n.angle }), ...(n.scale && n.scale !== 100 && { scale: n.scale / 100 }),
         ...(n.body?.w && { w: n.body.w }), ...(n.body?.h && { h: n.body.h }),
+        ...(n.template && { template: true }),
       });
     }
   }
@@ -162,6 +163,12 @@ export function layout(state) {
         item.parent = parent || undefined;
         break;
       }
+      case 'taas_game_template': {
+        const item = owner();
+        if (!item) return null;
+        item.template = true;
+        break;
+      }
       case 'taas_game_solid':
       case 'taas_game_hitbox':
         if (!owner()) return null;
@@ -182,10 +189,13 @@ export function layout(state) {
   const items = [...objects.values()].sort((a, b) => a.id - b.id).map(item => ({
     ...item, canTogglePhysics: !item.linked,
   }));
+  // A template hides its whole subtree in the game; the editor ghosts all of it.
+  const ghost = o => !!o && (o.template || ghost(objects.get(o.parent)));
   const drawn = [...items, ...extras].map(o => ({
     id: o.id, shape: o.shape, costume: o.costume, x: o.x, y: o.y, w: o.w ?? 32, h: o.h ?? 32,
     visible: true, ...(o.name && { name: o.name }), ...(o.tags && { tags: o.tags }), ...(o.gravity > 0 && { gravity: o.gravity }),
     ...(o.parent && { parent: o.parent }), ...(o.angle && { angle: o.angle }), ...(o.scale && { scale: o.scale }),
+    ...(ghost(o) && { template: true }),
   }));
   return { start: start?.id, items, level: { world, camera, objects: drawn, background } };
 }

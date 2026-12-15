@@ -268,3 +268,17 @@ test('Удаление объекта оставляет обе ссылки н�
   assert.equal(program(ws).callIssues.length, 0);
   assert.ok(program(ws).code.includes('о.таарыйдаҕына(2, 1,'));
 });
+
+test('Сцена: халыып помечается после дерева, некорректный флаг отвергается', () => {
+  const scene = {
+    version: 1, world: { width: 420, height: 300 }, camera: { width: 420, height: 300, follow: 0 },
+    background: 'default', nodes: [
+      { id: 1, x: 50, y: 50, costume: 'coin', template: true, tags: ['монета'] },
+      { id: 2, x: 60, y: 50, costume: 'coin', parent: 1 },
+    ],
+  };
+  const code = sceneToTaas(scene);
+  assert.ok(code.indexOf('о.ийэ(2, 1)') < code.indexOf('о.халыып(1)'), code);
+  assert.ok(!code.includes('о.халыып(2)'));
+  assert.throws(() => checkScene({ ...scene, nodes: [{ ...scene.nodes[0], template: 'да' }] }), /sceneInvalid/);
+});

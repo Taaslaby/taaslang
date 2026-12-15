@@ -227,6 +227,9 @@ pub(crate) fn begin(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) -> Result<(), String
         }
         for object in scene.objects.iter_mut() {
             if object.id == object.origin {
+                if object.template {
+                    continue;
+                }
                 if let Some(f) = object.handlers.start.take() {
                     start.push((object.id, f));
                 }
@@ -287,7 +290,7 @@ pub(crate) fn drain(
                 if let Some(f) = pick(&scene.events.stage) {
                     batch.push((0, f));
                 }
-                for object in scene.objects.iter() {
+                for object in scene.objects.iter().filter(|o| !o.template) {
                     if let Some(f) = pick(&object.handlers) {
                         batch.push((object.id, f));
                     }
@@ -346,7 +349,7 @@ pub(crate) fn advance(
                 frames.push((0, f.clone()));
             }
         }
-        for object in scene.objects.iter() {
+        for object in scene.objects.iter().filter(|o| !o.template) {
             if let Some(f) = &object.handlers.frame {
                 if !busy(object.id) {
                     frames.push((object.id, f.clone()));

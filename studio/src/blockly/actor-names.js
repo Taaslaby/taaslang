@@ -4,9 +4,14 @@ import { MAX_ITEMS } from '../game/sprites.js';
 // are derived from setup and never participate in serialization or code.
 const labels = new WeakMap();
 const namesFor = ws => labels.get(ws) ?? labels.get(ws?.targetWorkspace);
-// Object numbers 1…32 for Blockly; 0 is the stage (scripts only) and
+const present = new WeakMap();
+const idsFor = ws => present.get(ws) ?? present.get(ws?.targetWorkspace);
+// Object numbers 1…MAX_ITEMS for Blockly; 0 is the stage (scripts only) and
 // "self" is the object whose event is running.
-const slots = Array.from({ length: MAX_ITEMS }, (_, n) => String(n + 1));
+const allSlots = Array.from({ length: MAX_ITEMS }, (_, n) => String(n + 1));
+// The first 32 numbers stay offered (scripts may precede their object);
+// higher numbers appear once such an object exists.
+const slotsFor = ws => [...new Set([...allSlots.slice(0, 32), ...(idsFor(ws) ?? [])])].sort((a, b) => a - b);
 // TARGET also offers every tag written in setup ("tag:монета"), so one
 // contact hat reacts to all objects with that tag, copies included.
 const VALUE = /^(?:\d+|self|other|tag:[\p{L}\p{N} _-]{1,32})$/u;
@@ -17,7 +22,7 @@ const tagsOf = ws => {
   tags.push(...sceneOf(source).nodes.flatMap(node => node.tags ?? []));
   return [...new Set(tags)].map(tag => 'tag:' + tag);
 };
-const order = (name, ws) => name === 'OWNER' ? [...slots, '0'] : name === 'PARENT' ? ['0', ...slots]
+const order = (name, ws, slots = slotsFor(ws)) => name === 'OWNER' ? [...slots, '0'] : name === 'PARENT' ? ['0', ...slots]
   : name === 'TARGET' ? [...slots, ...tagsOf(ws)] : ['self', 'other', ...slots];
 const fallback = id => id === '0' ? 'Сцена' : id === 'self' ? 'бу объект' : id === 'other' ? 'таарыйбыт'
   : id.startsWith('tag:') ? '#' + id.slice(4) : '№ ' + id;
@@ -61,8 +66,11 @@ export function registerActorFields(B) {
 
 export function refreshActorLabels(workspace, items) {
   const next = new Map(items.filter(o => o.name).map(o => [String(o.id), o.name]));
-  const old = labels.get(workspace);
-  if ((old?.size ?? 0) === next.size && [...next].every(([id, name]) => old.get(id) === name)) return;
+  const ids = [...new Set(items.map(o => String(o.id)))].sort((a, b) => a - b);
+  const old = labels.get(workspace), oldIds = present.get(workspace) ?? [];
+  present.set(workspace, ids);
+  if ((old?.size ?? 0) === next.size && [...next].every(([id, name]) => old.get(id) === name) &&
+      oldIds.join() === ids.join()) return;
   labels.set(workspace, next);
   for (const ws of [workspace, workspace.getFlyout?.()?.getWorkspace()]) {
     for (const block of ws?.getAllBlocks(false) ?? []) {

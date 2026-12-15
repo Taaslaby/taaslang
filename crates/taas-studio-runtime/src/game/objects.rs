@@ -77,12 +77,14 @@ pub(crate) struct Object {
     /// Degrees, clockwise. Render and children only; the touch box is axis-aligned.
     pub(crate) angle: f64,
     pub(crate) scale: f64,
+    /// A prefab: never drawn, moved, touched or run; its copies are live objects.
+    pub(crate) template: bool,
 }
 
 impl Object {
     /// Visible and not blinking: may be touched or clicked.
     pub(crate) fn present(&self) -> bool {
-        self.visible && self.blink_us == 0
+        self.visible && self.blink_us == 0 && !self.template
     }
 
     pub(crate) fn matches(&self, target: &Target) -> bool {
@@ -267,6 +269,7 @@ impl Store {
             let mut copy = self.require(*old)?.clone();
             copy.id = renumber[old];
             copy.blink_us = 0;
+            copy.template = false;
             copy.children = copy.children.iter().map(|c| renumber[c]).collect();
             if *old != id {
                 copy.parent = copy.parent.map(|p| renumber[&p]);
@@ -382,7 +385,7 @@ impl Store {
             platforms: self
                 .map
                 .values()
-                .filter(|o| Some(o.id) != except && (o.platform || (o.body.solid && o.visible)))
+                .filter(|o| Some(o.id) != except && (o.platform || (o.body.solid && o.visible && !o.template)))
                 .map(|o| o.body.rect())
                 .collect(),
         }
@@ -414,5 +417,6 @@ fn new_object(id: u32, shape: Shape, costume: String, body: Body) -> Object {
         local: (0.0, 0.0),
         angle: 0.0,
         scale: 1.0,
+        template: false,
     }
 }

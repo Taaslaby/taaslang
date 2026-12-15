@@ -10,7 +10,7 @@ export function mountSceneInspector({ B, workspace, t }) {
     angle: el('node-angle'), scale: el('node-scale'), tags: el('node-tags'),
     w: el('node-w'), h: el('node-h'),
   };
-  const solid = el('node-solid'), remove = el('node-delete');
+  const solid = el('node-solid'), template = el('node-template'), remove = el('node-delete');
   const sizes = { ww: el('world-w'), wh: el('world-h'), cw: el('camera-w'), ch: el('camera-h') };
   const follow = el('camera-follow');
   let node, busy = false;
@@ -35,6 +35,7 @@ export function mountSceneInspector({ B, workspace, t }) {
       fields.w.value = n.body?.w ?? 32;
       fields.h.value = n.body?.h ?? 32;
       solid.setAttribute('aria-pressed', String(!!n.body?.solid));
+      template.setAttribute('aria-pressed', String(!!n.template));
     }
     const scene = sceneOf(workspace);
     sizes.ww.value = scene.world.width;
@@ -74,6 +75,8 @@ export function mountSceneInspector({ B, workspace, t }) {
   }
   solid.addEventListener('click', () => commit(solid, () =>
     editNode(n => ({ ...n, body: { ...n.body, solid: !n.body?.solid } }))));
+  template.addEventListener('click', () => commit(template, () =>
+    editNode(n => ({ ...n, template: !n.template }))));
   remove.addEventListener('click', () => commit(remove, () =>
     write(removeNode(sceneOf(workspace), node))));
   for (const input of Object.values(sizes)) {
@@ -101,6 +104,7 @@ export function mountSceneInspector({ B, workspace, t }) {
     label(fields.w, 'nodeBox');
     label(fields.h, 'nodeBox');
     label(solid, 'nodeSolid');
+    label(template, 'nodeTemplate');
     label(remove, 'nodeDelete');
     label(follow, 'cameraFollow');
     label(sizes.ww, 'worldSize');

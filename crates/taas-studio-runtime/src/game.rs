@@ -126,7 +126,7 @@ impl Scene {
         let movers: Vec<u32> = self
             .objects
             .iter()
-            .filter(|o| !o.platform && o.body.physical())
+            .filter(|o| !o.platform && !o.template && o.body.physical())
             .map(|o| o.id)
             .collect();
         for id in movers {
@@ -195,7 +195,7 @@ impl Scene {
                 b.y,
                 b.hw * 2.0,
                 b.hh * 2.0,
-                o.visible,
+                o.visible && !o.template,
                 o.blink_us > 0,
                 o.flip,
                 o.handlers.click.is_some()
@@ -463,6 +463,15 @@ fn physics(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
 fn solid(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     let id = object_id(&args[0])?;
     scene.with_body(id, |body, terrain| body.set_solid(terrain, true))?;
+    Ok(Value::Nil)
+}
+
+fn template(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = object_id(&args[0])?;
+    scene.objects.require(id)?;
+    for part in scene.objects.subtree(id) {
+        scene.objects.require_mut(part)?.template = true;
+    }
     Ok(Value::Nil)
 }
 

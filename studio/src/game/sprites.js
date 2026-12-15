@@ -154,7 +154,8 @@ export function dragPoint(source, from, to, world) {
   };
 }
 
-export const MAX_ITEMS = 32;
+// Matches the scene tree limit (scene.js MAX_NODES); the runtime allows more.
+export const MAX_ITEMS = 256;
 
 export function nextSprite(plan) {
   const { camera } = plan.level;

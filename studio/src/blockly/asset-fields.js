@@ -52,7 +52,7 @@ export function checkPicture(block, assets) {
   const field = pictureFields.get(block.type);
   if (!field) return;
   // Same range as the editor's object numbers (1…MAX_ITEMS); the stage has no costume.
-  const number = key => /^[1-9][0-9]?$/.test(block.fields?.[key] ?? '') && Number(block.fields[key]) <= MAX_ITEMS;
+  const number = key => /^[1-9][0-9]{0,2}$/.test(block.fields?.[key] ?? '') && Number(block.fields[key]) <= MAX_ITEMS;
   if (block.type === 'taas_game_costume' && !number('OWNER')) throw new Error('bundleInvalid');
   if (block.type === 'taas_game_sprite' && !number('INDEX')) throw new Error('bundleInvalid');
   const options = builtins(block.type);

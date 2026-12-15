@@ -43,6 +43,7 @@ export function checkScene(scene) {
     if (!Array.isArray(n.tags ?? []) || (n.tags ?? []).length > 16 || !(n.tags ?? []).every(t => WORD.test(t))) invalid();
     const body = n.body ?? {};
     if (!num(body.gravity ?? 0, 0, 10000) || typeof (body.solid ?? false) !== 'boolean') invalid();
+    if (typeof (n.template ?? false) !== 'boolean') invalid();
     if (body.w != null && !num(body.w, 2, 1024)) invalid();
     if (body.h != null && !num(body.h, 2, 1024)) invalid();
   }
@@ -105,6 +106,8 @@ export function sceneToTaas(scene) {
     if ((n.scale ?? 100) !== 100) lines.push(`о.объект(${n.id}).кээмэй = ${n.scale}`);
   }
   for (const n of order) if (n.parent) lines.push(`о.ийэ(${n.id}, ${n.parent})`);
+  // A template covers its subtree, so it is marked after the tree is built.
+  for (const n of order) if (n.template) lines.push(`о.халыып(${n.id})`);
   if (camera.follow) lines.push(`о.камера_батыс(${camera.follow})`);
   return lines.join('\n') + (lines.length ? '\n' : '');
 }

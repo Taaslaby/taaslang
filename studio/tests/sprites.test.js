@@ -5,7 +5,7 @@ import * as B from 'blockly';
 import { BLOCK_PRESETS, PRESETS } from '../src/blockly/presets.js';
 import { useAssets } from '../src/blockly/asset-fields.js';
 import { fitRect, project, worldPoint } from '../src/render/viewport.js';
-import { dragPoint, hitSprite, nextSprite } from '../src/game/sprites.js';
+import { MAX_ITEMS, dragPoint, hitSprite, nextSprite } from '../src/game/sprites.js';
 import { mountSpriteGesture } from '../src/game/sprite-gesture.js';
 
 globalThis.window = { Blockly: B };
@@ -235,7 +235,7 @@ test('Спрайты: сохраняются старые X/Y и ID, новая 
     const invalid = JSON.parse(file);
     let b = invalid.workspace.blocks.blocks.find(b => b.type === 'taas_on_start').inputs.BODY.block;
     while (b.type !== 'taas_game_sprite') b = b.next.block;
-    b.fields.INDEX = '33';
+    b.fields.INDEX = '257';
     assert.throws(() => readBundle(B, JSON.stringify(invalid)), /bundle/);
   }
 });
@@ -270,7 +270,9 @@ test('Спрайты: костюм и новые объекты использу
   assert.equal(model(ws).items[0].asset, 'default');
   for (let i = 3; i < 32; i++) add(ws);
   assert.equal(model(ws).items.length, 32);
-  assert.equal(nextSprite(model(ws)), null);
+  assert.equal(nextSprite(model(ws)).id, 33);
+  const full = { ...model(ws), items: Array.from({ length: MAX_ITEMS }, (_, i) => ({ id: i + 1 })) };
+  assert.equal(nextSprite(full), null);
 });
 
 test('Костюмы: порядок не зависит от стартового PNG, Undo и устаревшие правки', async t => {

@@ -150,8 +150,11 @@ function drawWorld(ctx, { camera, world, objects, selection }, picture) {
   }
   for (const o of objects) {
     if (!o.visible || o.blink) continue;
+    // Editor only: a template is drawn as a ghost; the running frame hides it.
+    if (o.template) { ctx.save(); ctx.globalAlpha = 0.4; }
     if (o.shape === 'rect') paintRect(ctx, o);
     else paintSprite(ctx, o, picture(o.costume)?.image);
+    if (o.template) ctx.restore();
   }
   if (selection) {
     // A transient affordance only. No selection outline in a running frame.

@@ -147,7 +147,7 @@ test('Скрипты: отдельные функции, открытие без
   assert.equal(findScript(copy, 7, 'click').id, click.id);
   assert.equal(source(copy), src);
   assert.ok(old.every(id => copy.getBlockById(id)));
-  assert.equal(ensureScript(B, ws, 33, 'click'), undefined);
+  assert.equal(ensureScript(B, ws, 257, 'click'), undefined);
 });
 
 test('Сообщения: имя не попадает в идентификатор, две шапки и стабильный экспорт', t => {
@@ -218,18 +218,18 @@ test('Метка в настройке не опустошает дерево с
   }
 });
 
-test('Бандл: объекты до №32 сохраняются и открываются, №33 и костюм сцены — нет', t => {
+test('Бандл: объекты за старым пределом №32 сохраняются, №257 и костюм сцены — нет', t => {
   const ws = load(t, BLOCK_PRESETS.actors);
   const plan = spriteModel(B, ws).plan;
-  for (let id = 3; id <= 32; id++) {
+  for (let id = 3; id <= 40; id++) {
     assert.ok(editSprite(B, ws, spriteModel(B, ws).plan, { kind: 'add', id, asset: 'default', point: { x: 50, y: 50 } }));
   }
-  assert.ok(editSprite(B, ws, spriteModel(B, ws).plan, { kind: 'add-costume', id: 32, asset: 'fox' }));
+  assert.ok(editSprite(B, ws, spriteModel(B, ws).plan, { kind: 'add-costume', id: 40, asset: 'fox' }));
   const text = saveBundle(B, ws);
   const restored = load(t, readBundle(B, text));
-  assert.equal(spriteModel(B, restored).plan.items.length, 32);
-  assert.ok(source(restored).includes('о.ойуу_эп(32, "fox")'));
-  for (const [type, key, value] of [['taas_game_sprite', 'INDEX', '33'], ['taas_game_costume', 'OWNER', '0']]) {
+  assert.equal(spriteModel(B, restored).plan.items.length, 40);
+  assert.ok(source(restored).includes('о.ойуу_эп(40, "fox")'));
+  for (const [type, key, value] of [['taas_game_sprite', 'INDEX', '257'], ['taas_game_costume', 'OWNER', '0']]) {
     const bad = JSON.parse(text);
     let b = bad.workspace.blocks.blocks.find(x => x.type === 'taas_on_start').inputs.BODY.block;
     while (b.type !== type) b = b.next.block;

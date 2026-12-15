@@ -514,3 +514,48 @@ fn children_follow_rotate_and_scale_with_the_parent_and_copy_and_delete_as_a_sub
     assert!(gone.contains(r#""objects":[]"#), "{gone}");
     bad(&rt.start(&format!("{GAME}о.спрайт(1, \"default\", 100, 150)\nо.спрайт(2, \"coin\", 140, 150)\nо.ийэ(1, 2)\nо.ийэ(2, 1)")));
 }
+
+#[test]
+fn a_template_is_inert_and_its_copies_come_alive_with_children_and_events() {
+    let mut rt = StudioRuntime::default();
+    let src = format!(
+        r#"{GAME}о.спрайт(1, "fox", 60, 150)
+о.спрайт(2, "coin", 200, 50)
+о.спрайт(3, "coin", 210, 50)
+о.ийэ(3, 2)
+о.физика(2, 900)
+о.бэлиэ(2, "монета")
+о.халыып(2)
+үлэ кадр(dt) {{ о.хамсат(0, 1) }}
+о.кадр(2, кадр)
+үлэ саҕа() {{ суруй("халыып үлэлээтэ") }}
+о.саҕалаа(2, саҕа)
+үлэ саҥа() {{ суруй(т"тыыннаах {{о.бу().номер}}") }}
+о.хос_саҕалаа(2, саҥа)
+үлэ ыл() {{ суруй("тиийдэ") }}
+о.ыл(2, "кэл", ыл)
+үлэ баттаа() {{ баар к = о.хос_оҥор(2) ; к.x = 60 ; к.y = 150 ; о.ыыт("кэл") }}
+о.баттаа(1, баттаа)
+үлэ таарыйда() {{ суруй("таарыйда") }}
+о.таарыйдаҕына(1, "монета", таарыйда)"#
+    );
+    let frame = rt.start(&src);
+    ok(&frame);
+    assert!(!frame.contains("халыып үлэлээтэ"), "{frame}");
+    // Template and its child are hidden in the frame and do not fall.
+    assert!(frame.contains(r#""id":2,"shape":"sprite","costume":"coin","x":200,"y":50,"w":32,"h":32,"visible":false"#), "{frame}");
+    assert!(frame.contains(r#""id":3,"shape":"sprite","costume":"coin","x":210,"y":50,"w":32,"h":32,"visible":false"#), "{frame}");
+    let step = rt.step("0 0.1");
+    assert!(!step.contains("таарыйда"), "{step}");
+    assert_eq!(state(&rt, 2).unwrap(), (200.0, 50.0, 0.0));
+    // A click makes a live copy of the whole subtree that falls, runs, hears and touches.
+    let step = rt.step("0 0.04 1");
+    assert!(step.contains("тыыннаах 1000"), "{step}");
+    assert!(step.contains("тиийдэ"), "{step}");
+    assert!(step.contains(r#""id":1000,"#) && step.contains(r#""id":1001,"#), "{step}");
+    let later = rt.step("0 0.04");
+    assert_eq!((step.clone() + &later).matches("таарыйда").count(), 1, "{step}{later}");
+    assert!(later.contains(r#""id":1000,"shape":"sprite","costume":"coin""#), "{later}");
+    assert!(state(&rt, 1000).unwrap().1 > 150.0);
+    assert_eq!(state(&rt, 2).unwrap(), (200.0, 50.0, 0.0));
+}
