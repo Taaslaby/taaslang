@@ -53,6 +53,9 @@ pub struct Vm {
     handle_access: Option<(HostCallback, HostCallback)>,
     modules: HashMap<String, Value>,
     packaged_modules: Option<Arc<BTreeMap<String, FunctionObj>>>,
+    // Source modules shipped with the host (a module library). They are
+    // resolved by name before packaged modules and files.
+    library_modules: BTreeMap<String, FunctionObj>,
     base_dir: Option<PathBuf>,
     last_diagnostic: Option<Diagnostic>,
 }
@@ -88,6 +91,7 @@ impl Vm {
             packaged_modules: None,
             #[cfg(target_arch = "wasm32")]
             packaged_modules: Some(Arc::new(BTreeMap::new())),
+            library_modules: BTreeMap::new(),
             base_dir: None,
             last_diagnostic: None,
         };
@@ -200,11 +204,18 @@ impl Vm {
         self.packaged_modules = Some(Arc::new(modules));
     }
 
+    /// Makes a compiled source module importable by name on every platform.
+    pub fn add_library_module(&mut self, name: &str, module: FunctionObj) {
+        self.library_modules.insert(name.to_string(), module);
+    }
+
     fn import_module(&mut self, spec: &str) -> Result<Value, String> {
         if let Some(m) = self.modules.get(spec).cloned() {
             return Ok(m);
         }
-        let (cache_key, func, module_dir) = if let Some(packaged) = &self.packaged_modules {
+        let (cache_key, func, module_dir) = if let Some(function) = self.library_modules.get(spec) {
+            (spec.to_string(), function.clone(), None)
+        } else if let Some(packaged) = &self.packaged_modules {
             let function = packaged
                 .get(spec)
                 .cloned()

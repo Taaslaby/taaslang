@@ -122,6 +122,7 @@ export function createRunSession({ runtime, input, stage, output, status, t, deb
         if (ticket !== active) return;
         print(next);
         if (!next.ok) return fail(next.error || t('stepError'));
+        stage.tones?.(next);
         showPage(ticket, next);
       } catch (error) {
         if (ticket === active) fail(t('runtimeError') + ': ' + error);
@@ -162,6 +163,7 @@ export function createRunSession({ runtime, input, stage, output, status, t, deb
       if (ticket !== active) return;
       print(result);
       if (!result.ok) return fail(result.error || t('startError'));
+      if (!usesGame) stage.tones?.(result);
       if (usesStory) return showPage(ticket, result);
       if (usesGame) {
         stage.frame(result);

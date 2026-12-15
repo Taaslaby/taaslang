@@ -8,6 +8,7 @@ import { gameBlocks, gameToolbox } from '../modules/game.js';
 import { extractBlockStem, sakhaAblativeSuffix } from '../lang/morphology.js';
 import { blockTip } from '../lang/messages.js';
 import { registerDataBlocks } from './data-blocks.js';
+import { libraryBlocks } from '../modules/library.js';
 import { COLORS, themeValue } from './theme.js';
 
 export { COLORS };
@@ -117,6 +118,7 @@ export function registerTaasBlocks() {
 
     ...gameBlocks(COLORS),
     ...storyBlocks(COLORS),
+    ...libraryBlocks(),
 
     // ── Салайыы (Управление) ────────────────────────────────────────────
     {

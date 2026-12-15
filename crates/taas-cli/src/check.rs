@@ -251,6 +251,9 @@ impl Analyzer<'_> {
         if let Some(info) = native::module(spec) {
             return Ok(info);
         }
+        if let Some(info) = library_module(spec) {
+            return Ok(info);
+        }
         if let Some((name, info)) = &self.loader.compiled {
             if spec == name {
                 return Ok(info.clone());
@@ -1018,4 +1021,29 @@ pub fn check(path: &Path, profile: Profile) -> Result<usize, String> {
     };
     loader.file(path)?;
     Ok(loader.cache.len())
+}
+
+/// The module library (`/modules`) and its sound host are importable by name.
+fn library_module(spec: &str) -> Option<Info> {
+    use taas_studio_runtime::library;
+    if spec == library::SOUND {
+        let exports = [("тон", 6), ("чуумпур", 0), ("алҕас", 1)]
+            .into_iter()
+            .map(|(name, arity)| (name.to_owned(), Info::Function(Arity::exact(arity))))
+            .collect();
+        return Some(Info::Module(Arc::new(exports)));
+    }
+    let (_, source) = library::MODULES.iter().find(|(name, _)| *name == spec)?;
+    let statements = taas_frontend::parse_source(source).ok()?;
+    let exports = statements
+        .iter()
+        .filter_map(|statement| match bare(statement, Span { line: 1, col: 1 }).0 {
+            Stmt::FnDecl { name, params, .. } => {
+                Some((name.clone(), Info::Function(Arity::exact(params.len()))))
+            }
+            Stmt::Let { name, .. } => Some((name.clone(), Info::Unknown)),
+            _ => None,
+        })
+        .collect();
+    Some(Info::Module(Arc::new(exports)))
 }

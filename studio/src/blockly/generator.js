@@ -8,6 +8,7 @@ import { actorReferences } from './actor-refs.js';
 import { sceneOf } from '../game/scene-store.js';
 import { callSlots } from './function-calls.js';
 import { installDataGenerator } from './data-blocks.js';
+import { installLibraryGenerator } from '../modules/library.js';
 
 import { moduleGenerators } from '../modules/registry.js';
 
@@ -295,6 +296,7 @@ export function createTaasGenerator() {
   };
 
   installDataGenerator(gen, ORDER, sanitizeIdent);
+  installLibraryGenerator(gen, ORDER);
   moduleGenerators(gen);
   return gen;
 }

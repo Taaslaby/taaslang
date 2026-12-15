@@ -632,7 +632,30 @@ export const BLOCK_PRESETS = {
   levels: levelsPreset(),
 };
 
+function musicPreset() {
+  const choice = (type, fields) => ({ type, fields });
+  const play = (type, text, seconds) => block(type, { TEXT: txt(text), DUR: num(seconds) });
+  const start = stack(
+    choice('taas_synth_wave', { WAVE: 'квадрат' }),
+    block('taas_synth_volume', { VALUE: num(30) }),
+    block('taas_print', { VAL: txt('Мелодия: до ре ми фа соль') }),
+    play('taas_synth_melody', 'до ре ми фа соль - соль ля соль фа ми ре до', 0.22),
+    choice('taas_synth_wave', { WAVE: 'синус' }),
+    play('taas_synth_chord', 'до3 соль3 до ми', 2.8),
+    block('taas_print', {
+      VAL: { block: block('taas_join', {
+        A: txt('Ля нота частотата, Гц: '),
+        B: { block: choice('taas_synth_freq', { NOTE: 'ля' }) },
+      }) },
+    }),
+  );
+  return { blocks: { languageVersion: 0, blocks: [
+    { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: start } } },
+  ] } };
+}
+
 export const PRESETS = {
+  music: musicPreset(),
   bodies: withScene(bodiesPreset()),
   meet: withScene(meetPreset()),
   actors: withScene(actorsPreset()),

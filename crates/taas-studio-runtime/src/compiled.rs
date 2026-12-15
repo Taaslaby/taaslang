@@ -30,6 +30,7 @@ fn identifier(s: &str) -> bool {
 fn check_name(name: &str) -> Result<(), String> {
     if !identifier(name)
         || descriptor::NAMES.contains(&name)
+        || crate::library::is_reserved(name)
         || taas_vm::stdlib::MODULE_NAMES.contains(&name)
     {
         return Err("Недопустимое или зарезервированное имя модуля".into());

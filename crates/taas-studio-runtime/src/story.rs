@@ -16,6 +16,7 @@ const PLACES: [&str; 3] = ["алаас", "ойуур", "дьиэ"];
 pub(crate) struct Story {
     vm: Vm,
     book: Arc<Mutex<Book>>,
+    sound: crate::library::Sound,
 }
 
 struct Choice {
@@ -124,11 +125,15 @@ impl StudioRuntime {
             ..Book::default()
         }));
         install(&mut vm, &book);
+        let sound = match crate::library::install(&mut vm) {
+            Ok(sound) => sound,
+            Err(e) => return error(&e),
+        };
 
         if let Err(e) = vm.run(program) {
             return error(&render_error(file, src, &e, Some(&vm)));
         }
-        self.show_page(Story { vm, book })
+        self.show_page(Story { vm, book, sound })
     }
 
     /// The action must belong to the exact page currently shown. A duplicate,
@@ -201,6 +206,7 @@ impl StudioRuntime {
             json_str_array(&story.vm.take_output()),
             json_str_array(&story.vm.take_error_output())
         );
+        let result = story.sound.attach(result);
         if !done {
             self.story = Some(story);
         }

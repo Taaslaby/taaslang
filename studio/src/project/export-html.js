@@ -156,6 +156,35 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + Math.min(0.012, d * 0.25)); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
     o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + d + 0.01);
   }
+  const live = new Set();
+  function playTones(res) {
+    if (res && res.tones_stop) { for (const s of live) { try { s.stop(); } catch {} } live.clear(); }
+    if (!res || !Array.isArray(res.tones) || !res.tones.length) return;
+    const c = getAudio(); if (!c) return;
+    const now = c.currentTime + 0.01, kinds = { sine: 'sine', square: 'square', saw: 'sawtooth', triangle: 'triangle' };
+    for (const n of res.tones.slice(0, 256)) {
+      const peak = 0.35 * n.v, t0 = now + n.t, t1 = t0 + n.d;
+      if (!(peak > 0) || !(n.d > 0) || !(n.f >= 20)) continue;
+      const g = c.createGain(); let s;
+      if (n.w === 'noise') {
+        s = c.createBufferSource();
+        const buf = c.createBuffer(1, Math.max(1, Math.ceil(c.sampleRate * n.d)), c.sampleRate), d = buf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        s.buffer = buf;
+        const flt = c.createBiquadFilter(); flt.type = 'bandpass'; flt.frequency.value = n.f; flt.Q.value = 0.8;
+        s.connect(flt); flt.connect(g);
+      } else {
+        s = c.createOscillator(); s.type = kinds[n.w] || 'square'; s.frequency.setValueAtTime(n.f, t0);
+        if (n.g >= 20) s.frequency.exponentialRampToValueAtTime(n.g, t1);
+        s.connect(g);
+      }
+      const rel = Math.min(0.05, n.d * 0.3);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(peak, t0 + Math.min(0.008, n.d * 0.2));
+      g.gain.setValueAtTime(peak, t1 - rel); g.gain.linearRampToValueAtTime(0.0001, t1);
+      g.connect(c.destination); live.add(s); s.onended = () => live.delete(s);
+      s.start(t0); s.stop(t1 + 0.01);
+    }
+  }
   async function playSound(name) {
     const c = getAudio(); if (!c) return;
     if (DATA.sounds && DATA.sounds[name]) {
@@ -367,6 +396,7 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   });
   window.addEventListener('pointerup', () => { pointerDown = false; });
   function appendOut(res) {
+    playTones(res);
     const lines = [...(res.output || []), ...(res.error_output || [])];
     if (lines.length) { outEl.hidden = false; outEl.textContent = (outEl.textContent ? outEl.textContent + '\\n' : '') + lines.join('\\n'); }
   }

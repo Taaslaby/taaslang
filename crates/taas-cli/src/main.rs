@@ -239,6 +239,11 @@ fn main() -> process::ExitCode {
                     vm.set_base_dir(dir.to_path_buf());
                 }
             }
+            // The module library is importable by name; a terminal has no speaker.
+            if let Err(error) = taas_studio_runtime::library::install(&mut vm) {
+                eprintln!("{error}");
+                process::exit(1);
+            }
             return run_program(&mut vm, func);
         }
     }

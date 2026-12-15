@@ -912,3 +912,70 @@ test('Studio WASM: сцены, меню/уровни, кликабельный �
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);
 });
+
+test('Studio WASM: библиотека модулей — «Синтез» с иконкой и блоками, меню, запуск и тоны', { timeout: 60_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(10_000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  // Count scheduled oscillators instead of listening to the speakers.
+  await page.addInitScript(() => {
+    window.testTones = [];
+    const create = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () {
+      const osc = create.call(this);
+      const start = osc.start.bind(osc), set = osc.frequency.setValueAtTime.bind(osc.frequency);
+      let hz = 0;
+      osc.frequency.setValueAtTime = (value, when) => { hz = Math.round(value); return set(value, when); };
+      osc.start = when => { window.testTones.push({ type: osc.type, hz, when }); start(when); };
+      return osc;
+    };
+  });
+  await page.goto(studio.url);
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('170'));
+  const category = () => page.locator('#blockly-div .blocklyToolboxCategory:has(.taas-icon-lib-synth)');
+  assert.equal(await category().count(), 0);
+
+  // 1. The menu switches the module on and off; its tab has the manifest icon and colour.
+  await page.locator('#library-menu > summary').click();
+  const item = page.locator('[data-library="synth"]');
+  assert.equal(await item.getAttribute('aria-checked'), 'false');
+  await item.click();
+  await category().waitFor();
+  assert.equal(await page.locator('[data-library="synth"]').getAttribute('aria-checked'), 'true');
+  const art = await page.locator('.taas-icon-lib-synth').evaluate(el => getComputedStyle(el).backgroundImage);
+  assert.ok(art.startsWith('url("data:image/svg+xml,'), art);
+  await page.locator('[data-library="synth"]').click();
+  await page.waitForFunction(() => !document.querySelector('.taas-icon-lib-synth'));
+
+  // 2. An example that uses the module reveals the category by itself.
+  await page.keyboard.press('Escape');
+  await page.locator('#btn-examples').click();
+  await page.locator('[data-preset="music"]').click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('киллэр "синтез" синт курдук'));
+  await category().waitFor();
+  await page.locator('#library-menu > summary').click();
+  await page.locator('[data-library="synth"]').click();
+  assert.equal(await page.locator('[data-library="synth"]').getAttribute('aria-checked'), 'true', 'модуль с блоками в проекте не выключается');
+  await page.keyboard.press('Escape');
+
+  // 3. Custom blocks are in the flyout and the program plays real tones through WASM.
+  await category().click();
+  await page.waitForFunction(() => Blockly.getMainWorkspace().getFlyout().getWorkspace()
+    .getTopBlocks(false).filter(b => b.type.startsWith('taas_synth_')).length === 9);
+  await page.keyboard.press('Escape');
+  await page.locator('#btn-run').click();
+  await page.waitForFunction(() => document.getElementById('output-view').textContent.includes('Гц: 440'));
+  const tones = await page.evaluate(() => window.testTones);
+  assert.equal(tones.length, 16, JSON.stringify(tones));
+  assert.deepEqual(tones.slice(0, 2).map(n => [n.type, n.hz]), [['square', 262], ['square', 294]]);
+  assert.ok(tones[1].when > tones[0].when);
+  assert.deepEqual(tones.slice(12).map(n => n.type), ['sine', 'sine', 'sine', 'sine']);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});

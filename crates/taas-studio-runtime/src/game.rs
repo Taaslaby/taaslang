@@ -1087,6 +1087,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     vm.set_step_limit(Some(30_000));
     install(&mut vm, &scene);
+    let sound = crate::library::install(&mut vm)?;
     start(&mut vm, &scene, program).map_err(|error| diagnostic(&vm, error))?;
     let has_loop = scene.lock().map_err(|_| LOCK)?.has_loop();
     if !has_loop {
@@ -1099,6 +1100,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .lock()
             .map_err(|_| LOCK)?
             .render(vm, true, &output, &errors);
+        let text = sound.attach(text);
         writeln!(stdout, "{text}")
             .and_then(|_| stdout.flush())
             .map_err(|e| e.to_string())

@@ -3,9 +3,11 @@ import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { syncTokens } from './tokens.js';
+import { syncLibrary } from './modules.js';
 
 // Fail before touching dist when the source and checked-in theme disagree.
 await syncTokens();
+await syncLibrary();
 
 const studio = fileURLToPath(new URL('../', import.meta.url));
 const root = fileURLToPath(new URL('../../', import.meta.url));

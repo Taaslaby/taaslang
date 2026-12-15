@@ -6,6 +6,7 @@ import { assetsFor, checkPicture, useAssets } from './asset-fields.js';
 import { STORY_BLOCKS } from '../story/blocks.js';
 import { checkScene } from '../game/scene.js';
 import { TOOLBOX } from './blocks.js';
+import { LIBRARY_TYPES } from '../modules/library.js';
 import { createTaasGenerator, generateTaasProgram } from './generator.js';
 import { MAX_BYTES, MAX_PROJECT_BYTES, checkManifest, encodeProject, invalid, only,
   parseProject, record, sameData } from '../project/bundle-format.js';
@@ -14,8 +15,8 @@ export { MAX_BYTES, MAX_PROJECT_BYTES };
 
 const MAX_BLOCKS = 512;
 const MAX_DEPTH = 96;
-const TYPES = new Set(TOOLBOX.contents.flatMap(category =>
-  category.contents.filter(c => c.kind === 'block').map(c => c.type)));
+const TYPES = new Set([...TOOLBOX.contents.flatMap(category =>
+  category.contents.filter(c => c.kind === 'block').map(c => c.type)), ...LIBRARY_TYPES]);
 const boundedText = value => typeof value === 'string' && value.length <= 8192;
 const coordinate = value => Number.isFinite(value) && Math.abs(value) <= 1_000_000;
 

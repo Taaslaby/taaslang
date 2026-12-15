@@ -1,9 +1,7 @@
-import { labelledToolbox } from '../blockly/palette.js';
-import { themeValue } from '../blockly/theme.js';
 import { addModule, registeredModules } from './registry.js';
+import { composeToolbox } from './toolbox.js';
 
 const LIMIT = 256 * 1024;
-const colour = themeValue('category-module-block');
 
 function example({ type, inputs }) {
   const print = { type: 'taas_print', inputs: { VAL: { block: { type, inputs } } } };
@@ -29,12 +27,7 @@ export function mountModulePicker({ B, workspace, toolbox, generator, runtime, t
   }
 
   function displayToolbox() {
-    workspace.updateToolbox(labelledToolbox({
-      ...toolbox,
-      contents: [...toolbox.contents, ...registeredModules().map(entry => ({
-        kind: 'category', name: entry.info.name, colour, contents: entry.blocks,
-      }))],
-    }));
+    workspace.updateToolbox(composeToolbox(toolbox));
   }
 
   choose.addEventListener('click', () => input.click());

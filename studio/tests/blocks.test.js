@@ -28,7 +28,7 @@ for (const [name, preset] of Object.entries(PRESETS)) {
     const before = read(workspace);
     const saved = Blockly.serialization.workspaces.save(workspace);
     assert.deepEqual(read(load(t, saved)), before);
-    assert.equal(before.usesGame, !['sakha_loop', 'lists', 'story', 'empty'].includes(name));
+    assert.equal(before.usesGame, !['sakha_loop', 'lists', 'story', 'empty', 'music'].includes(name));
     if (name === 'empty') {
       assert.equal(before.code, '');
       assert.equal(workspace.getAllBlocks(false).length, 0);

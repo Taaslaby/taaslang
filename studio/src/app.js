@@ -4,6 +4,7 @@ import { mountStageInput } from './game/input.js';
 import { mountStagePanel } from './game/panel.js';
 import { mountSpriteInspector } from './game/sprite-inspector.js';
 import { mountModulePicker } from './modules/compiled.js';
+import { mountLibraryMenu } from './modules/library-menu.js';
 import { ProjectAssets } from './project/assets.js';
 import { createMediaAudio } from './project/media-audio.js';
 import { exportStandaloneHtml } from './project/export-html.js';
@@ -57,6 +58,7 @@ const modules = mountModulePicker({
   B, generator, workspace, toolbox, runtime, t, isBusy: session.busy,
   open: state => open('module', state), onError: output.error,
 });
+const library = mountLibraryMenu({ workspace, toolbox, t, toast: controls.toast, isBusy: session.busy });
 const project = mountProject({
   B, workspace, open, t, toast: controls.toast, sprites, isBusy: session.busy,
   mediaAudio, onMediaUse: sprites.useMedia,
@@ -149,6 +151,7 @@ controls.bind({
     debugView.translate();
     project.display();
     editor.translate();
+    library.translate();
     inspector.translate();
     stage.translate(session.playing());
     if (!session.busy()) sprites.refresh(false);

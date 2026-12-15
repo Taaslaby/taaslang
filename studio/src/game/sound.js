@@ -47,6 +47,53 @@ function tone(ctx, start, dur, freq0, freq1, type = 'triangle', peak = 0.14) {
   osc.stop(start + dur + 0.01);
 }
 
+// Tones queued by the host module «дорҕоон» (used by library modules such as
+// «синтез»): {f: Hz, d: seconds, w: wave, v: 0..1, t: delay, g: glide target}.
+const WAVES = { sine: 'sine', square: 'square', saw: 'sawtooth', triangle: 'triangle' };
+export function playTones(response) {
+  if (response?.tones_stop) stopGameSounds();
+  const list = response?.tones;
+  if (!Array.isArray(list) || !list.length) return;
+  const ctx = getContext();
+  if (!ctx) return;
+  const now = ctx.currentTime + 0.01;
+  for (const n of list.slice(0, 256)) {
+    const peak = 0.35 * n.v, start = now + n.t, end = start + n.d;
+    if (!(peak > 0) || !(n.d > 0) || !(n.f >= 20)) continue;
+    let source;
+    const gain = ctx.createGain();
+    if (n.w === 'noise') {
+      source = ctx.createBufferSource();
+      const buffer = ctx.createBuffer(1, Math.max(1, Math.ceil(ctx.sampleRate * n.d)), ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      source.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = n.f;
+      filter.Q.value = 0.8;
+      source.connect(filter);
+      filter.connect(gain);
+    } else {
+      source = ctx.createOscillator();
+      source.type = WAVES[n.w] ?? 'square';
+      source.frequency.setValueAtTime(n.f, start);
+      if (n.g >= 20) source.frequency.exponentialRampToValueAtTime(n.g, end);
+      source.connect(gain);
+    }
+    const release = Math.min(0.05, n.d * 0.3);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(peak, start + Math.min(0.008, n.d * 0.2));
+    gain.gain.setValueAtTime(peak, end - release);
+    gain.gain.linearRampToValueAtTime(0.0001, end);
+    gain.connect(ctx.destination);
+    active.add(source);
+    source.onended = () => { active.delete(source); source.disconnect(); gain.disconnect(); };
+    source.start(start);
+    source.stop(end + 0.01);
+  }
+}
+
 export function playGameSound(name) {
   const ctx = getContext();
   if (!ctx) return;

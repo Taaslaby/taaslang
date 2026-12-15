@@ -19,6 +19,34 @@
   box-shadow: var(--space-3) var(--space-4) var(--ui-ink);
 }
 #asset-object-menu:not([open]) > div { display: none; }
+#library-menu { position: relative; }
+#library-menu > summary { cursor: pointer; list-style: none; }
+#library-menu summary::-webkit-details-marker { display: none; }
+#library-menu > summary::after { content: ' ▾'; }
+#library-list { display: grid; gap: var(--space-3); }
+html:not([data-runtime="wasm"]) #btn-module { display: none; }
+#library-popup {
+  position: absolute;
+  z-index: 8;
+  inset-inline-end: 0;
+  top: calc(100% + var(--space-4));
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  width: max-content;
+  max-width: min(300px, 85vw);
+  background: var(--ui-surface);
+  border: var(--stroke-heavy) solid var(--ui-ink);
+  border-radius: var(--radius-tab);
+  box-shadow: var(--space-3) var(--space-4) var(--ui-ink);
+}
+#library-menu:not([open]) > #library-popup { display: none; }
+.library-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-5); text-align: start; }
+.library-item img { border-radius: var(--radius-small); }
+.library-item strong, .library-item small { display: block; white-space: normal; }
+.library-item small { color: var(--muted); font-weight: var(--weight-regular, 400); }
+.library-item::after { content: '＋'; font-weight: var(--weight-strong); }
+.library-item[aria-checked="true"]::after { content: '✓'; color: var(--focus); }
 #asset-shelf-empty { margin: var(--space-5); color: var(--panel-muted); }
 #asset-shelf-list { display: grid; gap: var(--space-5); padding: 0; list-style: none; }
 #asset-shelf-list > li {
@@ -46,3 +74,9 @@
 }
 .asset-thumb { background-size: 8px 8px; border-radius: var(--radius-tab); }
 #stage-canvas[data-asset-drop] { outline: var(--stroke-heavy) dashed var(--focus); outline-offset: -5px; }
+/* A phone toolbar has room for a glyph only; the label stays for screen readers. */
+@media (max-width: 560px) {
+  #library-menu > summary { font-size: 0; }
+  #library-menu > summary::before { content: '{}'; font: var(--weight-strong) var(--type-detail) var(--font-mono); }
+  #library-menu > summary::after { font-size: var(--type-detail); }
+}

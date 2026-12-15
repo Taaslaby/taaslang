@@ -8,6 +8,7 @@ use taas_vm::Vm;
 pub mod compiled;
 mod diagnostics;
 pub mod game;
+pub mod library;
 pub mod story;
 
 #[cfg(target_arch = "wasm32")]
@@ -33,6 +34,7 @@ fn is_asset_id(value: &str, prefix: &str) -> bool {
 struct GameSession {
     vm: Vm,
     scene: Arc<Mutex<Scene>>,
+    sound: library::Sound,
 }
 
 #[derive(Default)]
@@ -175,7 +177,11 @@ fn api_run(src: &str, modules: &std::collections::BTreeMap<String, compiled::Mod
     if !modules.is_empty() {
         compiled::Module::install_all(&mut vm, modules.values());
     }
-    match vm.run(program) {
+    let sound = match library::install(&mut vm) {
+        Ok(sound) => sound,
+        Err(error) => return module_error(&error),
+    };
+    sound.attach(match vm.run(program) {
         Ok(_) => format!(
             "{{\"ok\":true,\"output\":{},\"error_output\":{},\"error\":\"\"}}",
             json_str_array(&vm.take_output()),
@@ -190,7 +196,7 @@ fn api_run(src: &str, modules: &std::collections::BTreeMap<String, compiled::Mod
                 json_str(&rendered)
             )
         }
-    }
+    })
 }
 
 fn api_game_start(state: &mut StudioRuntime, src: &str, debug: bool) -> String {
@@ -212,6 +218,10 @@ fn api_game_start(state: &mut StudioRuntime, src: &str, debug: bool) -> String {
     if !state.modules.is_empty() {
         compiled::Module::install_all(&mut vm, state.modules.values());
     }
+    let sound = match library::install(&mut vm) {
+        Ok(sound) => sound,
+        Err(error) => return module_error(&error),
+    };
     if let Err(error) = game::start(&mut vm, &scene, program) {
         let rendered = render_error("оонньуу.taas", src, &error, Some(&vm));
         return format!(
@@ -232,8 +242,9 @@ fn api_game_start(state: &mut StudioRuntime, src: &str, debug: bool) -> String {
     let Ok((has_loop, frame)) = rendered else {
         return r#"{"ok":false,"error":"Сцена недоступна"}"#.into();
     };
+    let frame = sound.attach(frame);
     if has_loop {
-        state.game = Some(GameSession { vm, scene });
+        state.game = Some(GameSession { vm, scene, sound });
     }
     frame
 }
@@ -318,7 +329,9 @@ fn api_game_step(state: &mut StudioRuntime, payload: &str) -> String {
     }
     let (output, errors) = (session.vm.take_output(), session.vm.take_error_output());
     match session.scene.lock() {
-        Ok(mut scene) => scene.render(&session.vm, true, &output, &errors),
+        Ok(mut scene) => session
+            .sound
+            .attach(scene.render(&session.vm, true, &output, &errors)),
         Err(_) => r#"{"ok":false,"error":"Сцена недоступна"}"#.into(),
     }
 }
