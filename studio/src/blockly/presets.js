@@ -40,32 +40,52 @@ const speed = n => ({
 });
 const backward = () => ({ block: block('taas_neg', { X: vget('хаамыы') }) });
 
+const snum = n => ({ shadow: { type: 'taas_number', fields: { NUM: n } } });
+const stxt = t => ({ shadow: { type: 'taas_text', fields: { TEXT: t } } });
+const hudText = (ID, TEXT, x, y) => ({
+  type: 'taas_game_hud_text', fields: { ID },
+  inputs: { TEXT: typeof TEXT === 'string' ? stxt(TEXT) : TEXT, X: snum(x), Y: snum(y) },
+});
+const hudBar = (ID, VALUE, MAX, x, y, w, COLOR) => ({
+  type: 'taas_game_hud_bar', fields: { ID, COLOR },
+  inputs: { VALUE, MAX: snum(MAX), X: snum(x), Y: snum(y), WIDTH: snum(w) },
+});
+const hudButton = (ID, TEXT, x, y, w, h, body) => ({
+  type: 'taas_game_hud_button', fields: { ID },
+  inputs: { TEXT: stxt(TEXT), X: snum(x), Y: snum(y), WIDTH: snum(w), HEIGHT: snum(h), BODY: { block: body } },
+});
+const join = (A, B) => ({ block: block('taas_join', { A, B }) });
+
 // Coins are ordinary objects with the tag «монета». The player's contact
 // handler deletes the touched object; the remaining count is a query.
-function coinLevel(coins, done) {
+function coinLevel(coins) {
   return coins.flatMap((coin, i) => [sprite(i + 2, 'coin', coin.x, coin.y), tag(i + 2, 'монета')]);
 }
 
-function collect(done, counter) {
-  const finished = block('taas_game_say', { TEXT: txt(done) });
-  const check = counter
-    ? block('taas_if_else', {
+function collectWithHud({ total, color, done }) {
+  const hudLabel = join(join(txt('Монета: '), vget('хомуллубут')), txt(' / ' + total));
+  const finished = stack(
+    { type: 'taas_game_sound', fields: { SOUND: 'кыайыы' } },
+    block('taas_sprite_say', { TEXT: txt('Кыайыы!') }),
+    block('taas_game_say', { TEXT: txt(done) }),
+  );
+  const progress = stack(
+    { type: 'taas_game_sound', fields: { SOUND: 'монета' } },
+    block('taas_sprite_say', { TEXT: txt('+1!') }),
+    block('taas_game_say', { TEXT: join(txt('Монета: '), vget('хомуллубут')) }),
+  );
+  return stack(
+    { type: 'taas_game_delete', fields: { OBJECT: 'other' } },
+    { type: 'taas_var_set', fields: { NAME: 'хомуллубут', OP: '+=' }, inputs: { VAL: num(1) } },
+    hudText('очко', hudLabel, 286, 8),
+    hudBar('үлэ', vget('хомуллубут'), total, 286, 30, 122, color),
+    block('taas_if_else', {
       COND: { block: { type: 'taas_compare', fields: { OP: '==' },
         inputs: { A: { block: { type: 'taas_game_count', fields: { TAG: 'монета' } } }, B: num(0) } } },
       THEN: { block: finished },
-      ELSE: { block: block('taas_game_say', { TEXT: { block: {
-        type: 'taas_join', inputs: { A: txt('Монета: '), B: vget('хомуллубут') },
-      } } }) },
-    })
-    : block('taas_if', {
-      COND: { block: { type: 'taas_compare', fields: { OP: '==' },
-        inputs: { A: { block: { type: 'taas_game_count', fields: { TAG: 'монета' } } }, B: num(0) } } },
-      THEN: { block: finished },
-    });
-  const steps = [{ type: 'taas_game_delete', fields: { OBJECT: 'other' } }];
-  if (counter) steps.push({ type: 'taas_var_set', fields: { NAME: 'хомуллубут', OP: '+=' }, inputs: { VAL: num(1) } });
-  steps.push({ type: 'taas_game_sound', fields: { SOUND: 'монета' } }, check);
-  return stack(...steps);
+      ELSE: { block: progress },
+    }),
+  );
 }
 
 const hat = (type, owner, body, x, y, extra = {}) => ({
@@ -79,33 +99,38 @@ function jumpPreset() {
     block('taas_game_platform', { ...point({ x: 96, y: 222 }), ...size({ width: 82, height: 16 }) }),
     block('taas_game_platform', { ...point({ x: 248, y: 186 }), ...size({ width: 82, height: 16 }) }),
     ...coinLevel([{ x: 50, y: 100 }, { x: 210, y: 160 }, { x: 365, y: 95 }]),
-    block('taas_game_say', { TEXT: txt('← → хамсаа · ↑ ыстан') }),
+    { type: 'taas_var_decl', fields: { NAME: 'хомуллубут' }, inputs: { VAL: num(0) } },
+    block('taas_game_say', { TEXT: txt('← → хамсаа · ↑ / ␣ ыстан') }),
+    hudText('очко', 'Монета: 0 / 3', 286, 8),
+    hudBar('үлэ', num(0), 3, 286, 30, 122, '#2d7dd2'),
   );
-  const jumpAction = stack(
+  const jumpAction = () => stack(
     block('taas_game_jump', { SPEED: num(640) }),
     { type: 'taas_game_sound', fields: { SOUND: 'ыстан' } },
   );
+  const jumpKey = (key) => block('taas_if', {
+    COND: {
+      block: {
+        type: 'taas_logic', fields: { OP: 'уонна' },
+        inputs: {
+          A: { block: { type: 'taas_key_pressed', fields: { KEY: key } } },
+          B: { block: { type: 'taas_game_grounded' } },
+        },
+      },
+    },
+    THEN: { block: jumpAction() },
+  });
   const walk = stack(
     speed(170),
     keyMoveIf('Left', backward(), num(0), null, 'хаҥас'),
     keyMoveIf('Right', vget('хаамыы'), num(0), null, 'уҥа'),
-    block('taas_if', {
-      COND: {
-        block: {
-          type: 'taas_logic', fields: { OP: 'уонна' },
-          inputs: {
-            A: { block: { type: 'taas_key_pressed', fields: { KEY: 'Up' } } },
-            B: { block: { type: 'taas_game_grounded' } },
-          },
-        },
-      },
-      THEN: { block: jumpAction },
-    }),
+    jumpKey('Up'),
+    jumpKey('Space'),
   );
   return { blocks: { languageVersion: 0, blocks: [
     { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: start } } },
-    hat('taas_sprite_frame', 1, walk, 24, 230),
-    hat('taas_sprite_contact', 1, collect('Бары монеталар хомулуннулар!'), 610, 24, { TARGET: 'tag:монета' }),
+    hat('taas_sprite_frame', 1, walk, 24, 340),
+    hat('taas_sprite_contact', 1, collectWithHud({ total: 3, color: '#2d7dd2', done: 'Бары монеталар хомулуннулар!' }), 620, 24, { TARGET: 'tag:монета' }),
   ] } };
 }
 
@@ -119,7 +144,10 @@ function worldPreset() {
     sprite(6, 'default', 300, 130),
     sprite(7, 'default', 580, 350),
     sprite(8, 'default', 930, 150),
+    { type: 'taas_var_decl', fields: { NAME: 'хомуллубут' }, inputs: { VAL: num(0) } },
     block('taas_game_say', { TEXT: txt('Түөрт монетаны хомуй! →') }),
+    hudText('очко', 'Монета: 0 / 4', 286, 8),
+    hudBar('үлэ', num(0), 4, 286, 30, 122, '#2e9d68'),
   );
   const walk = stack(
     speed(240),
@@ -128,24 +156,10 @@ function worldPreset() {
     keyMoveIf('Up', num(0), backward()),
     keyMoveIf('Down', num(0), vget('хаамыы')),
   );
-  const remaining = block('taas_if_else', {
-    COND: { block: { type: 'taas_compare', fields: { OP: '==' },
-      inputs: { A: { block: { type: 'taas_game_count', fields: { TAG: 'монета' } } }, B: num(0) } } },
-    THEN: { block: block('taas_game_say', { TEXT: txt('Бары монеталар хомулуннулар!') }) },
-    ELSE: { block: block('taas_game_say', { TEXT: { block: {
-      type: 'taas_join',
-      inputs: { A: txt('Хаалла: '), B: { block: { type: 'taas_game_count', fields: { TAG: 'монета' } } } },
-    } } }) },
-  });
-  const worldCollect = stack(
-    { type: 'taas_game_delete', fields: { OBJECT: 'other' } },
-    { type: 'taas_game_sound', fields: { SOUND: 'монета' } },
-    remaining,
-  );
   return { blocks: { languageVersion: 0, blocks: [
     { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: start } } },
-    hat('taas_sprite_frame', 1, walk, 24, 150),
-    hat('taas_sprite_contact', 1, worldCollect, 610, 24, { TARGET: 'tag:монета' }),
+    hat('taas_sprite_frame', 1, walk, 24, 260),
+    hat('taas_sprite_contact', 1, collectWithHud({ total: 4, color: '#2e9d68', done: 'Бары монеталар хомулуннулар!' }), 620, 24, { TARGET: 'tag:монета' }),
   ] } };
 }
 
@@ -157,6 +171,8 @@ function coinsPreset() {
     ...coinLevel(coins),
     { type: 'taas_var_decl', fields: { NAME: 'хомуллубут' }, inputs: { VAL: num(0) } },
     block('taas_game_say', { TEXT: txt('Биэс монетаны стрелканан хомуй!') }),
+    hudText('очко', 'Монета: 0 / 5', 286, 8),
+    hudBar('үлэ', num(0), 5, 286, 30, 122, '#2e9d68'),
   );
   const walk = stack(
     {
@@ -173,14 +189,20 @@ function coinsPreset() {
   );
   return { blocks: { languageVersion: 0, blocks: [
     { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: start } } },
-    hat('taas_sprite_frame', 1, walk, 24, 260),
-    hat('taas_sprite_contact', 1, collect('Бары монеталар хомулуннулар!', true), 680, 24, { TARGET: 'tag:монета' }),
+    hat('taas_sprite_frame', 1, walk, 24, 300),
+    hat('taas_sprite_contact', 1, collectWithHud({ total: 5, color: '#2e9d68', done: 'Бары монеталар хомулуннулар!' }), 680, 24, { TARGET: 'tag:монета' }),
   ] } };
 }
 
-// Templates (халыып) + clones (хос_оҥор) + random spawn: catch falling stars.
+// Templates (халыып) + clones (хос_оҥор) + random spawn + HUD + reset button: catch falling stars.
 function clonesPreset() {
   const name = (OWNER, LABEL) => ({ type: 'taas_game_name', fields: { OWNER, LABEL } });
+  const resetHud = stack(
+    { type: 'taas_var_set', fields: { NAME: 'очко', OP: '=' }, inputs: { VAL: num(0) } },
+    { type: 'taas_game_sound', fields: { SOUND: 'баттаа' } },
+    hudText('очко', 'Очко: 0 / 10', 12, 10),
+    hudBar('үлэ', num(0), 10, 140, 15, 148, '#d99b1e'),
+  );
   const start = stack(
     sprite(1, 'fox', 210, 252), name('1', 'Саһыл'),
     sprite(2, 'coin', 210, 24), name('2', 'Сулус'),
@@ -188,7 +210,9 @@ function clonesPreset() {
     { type: 'taas_game_template', fields: { OWNER: '2' } },
     { type: 'taas_var_decl', fields: { NAME: 'очко' }, inputs: { VAL: num(0) } },
     { type: 'taas_var_decl', fields: { NAME: 'таймер' }, inputs: { VAL: num(0) } },
-    block('taas_game_say', { TEXT: txt('← → сулустары тутан ыл!') }),
+    hudText('очко', 'Очко: 0 / 10', 12, 10),
+    hudBar('үлэ', num(0), 10, 140, 15, 148, '#d99b1e'),
+    hudButton('саҥаттан', '↺ Саҥаттан', 306, 8, 102, 26, resetHud),
   );
   const walk = stack(
     speed(220),
@@ -199,7 +223,7 @@ function clonesPreset() {
     { type: 'taas_var_set', fields: { NAME: 'таймер', OP: '+=' }, inputs: { VAL: { block: { type: 'taas_dt' } } } },
     block('taas_if', {
       COND: { block: { type: 'taas_compare', fields: { OP: '>=' },
-        inputs: { A: vget('таймер'), B: num(0.9) } } },
+        inputs: { A: vget('таймер'), B: num(0.85) } } },
       THEN: { block: stack(
         { type: 'taas_var_set', fields: { NAME: 'таймер', OP: '=' }, inputs: { VAL: num(0) } },
         { type: 'taas_game_clone', fields: { OBJECT: '2' } },
@@ -224,18 +248,28 @@ function clonesPreset() {
   const catchStar = stack(
     { type: 'taas_game_delete', fields: { OBJECT: 'other' } },
     { type: 'taas_var_set', fields: { NAME: 'очко', OP: '+=' }, inputs: { VAL: num(1) } },
-    { type: 'taas_game_sound', fields: { SOUND: 'монета' } },
-    block('taas_game_say', { TEXT: { block: {
-      type: 'taas_join', inputs: { A: txt('Очко: '), B: vget('очко') },
-    } } }),
+    hudText('очко', join(join(txt('Очко: '), vget('очко')), txt(' / 10')), 12, 10),
+    hudBar('үлэ', vget('очко'), 10, 140, 15, 148, '#d99b1e'),
+    block('taas_if_else', {
+      COND: { block: { type: 'taas_compare', fields: { OP: '==' },
+        inputs: { A: vget('очко'), B: num(10) } } },
+      THEN: { block: stack(
+        { type: 'taas_game_sound', fields: { SOUND: 'кыайыы' } },
+        block('taas_sprite_say', { TEXT: txt('Маладьыас!') }),
+      ) },
+      ELSE: { block: stack(
+        { type: 'taas_game_sound', fields: { SOUND: 'монета' } },
+        block('taas_sprite_say', { TEXT: txt('+1!') }),
+      ) },
+    }),
   );
   return { blocks: { languageVersion: 0, blocks: [
     { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: start } } },
-    hat('taas_sprite_frame', 1, walk, 24, 240),
-    hat('taas_sprite_frame', 0, spawner, 24, 580),
-    hat('taas_sprite_contact', 1, catchStar, 620, 24, { TARGET: 'tag:сулус' }),
-    hat('taas_sprite_clone', 2, cloneInit, 620, 310),
-    hat('taas_sprite_frame', 2, fall, 620, 470),
+    hat('taas_sprite_frame', 1, walk, 24, 420),
+    hat('taas_sprite_frame', 0, spawner, 24, 700),
+    hat('taas_sprite_contact', 1, catchStar, 640, 24, { TARGET: 'tag:сулус' }),
+    hat('taas_sprite_clone', 2, cloneInit, 640, 420),
+    hat('taas_sprite_frame', 2, fall, 640, 580),
   ] } };
 }
 
@@ -302,10 +336,15 @@ function bodiesPreset() {
     sprite(1, 'fox', 116, 60), name('1', 'Саһыл'),
     sprite(2, 'snowfox', 300, 60), name('2', 'Маҥан саһыл'),
     block('taas_game_platform', { ...point({ x: 48, y: 225 }), ...size({ width: 136, height: 16 }) }),
-    physics('1', 900), physics('2', 0));
+    physics('1', 900), physics('2', 0),
+    hudText('ыйыы', 'Саһылга баттаа — ыстаныа!', 12, 10));
   const jump = block('taas_if', {
     COND: { block: { type: 'taas_game_grounded' } },
-    THEN: { block: block('taas_game_jump', { SPEED: num(410) }) },
+    THEN: { block: stack(
+      block('taas_game_jump', { SPEED: num(410) }),
+      { type: 'taas_game_sound', fields: { SOUND: 'ыстан' } },
+      block('taas_sprite_say', { TEXT: txt('Ыстан!') }),
+    ) },
   });
   return { blocks: { languageVersion: 0, blocks: [
     { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: setup } } },
@@ -418,20 +457,6 @@ function listsPreset() {
 }
 
 function levelsPreset() {
-  const snum = n => ({ shadow: { type: 'taas_number', fields: { NUM: n } } });
-  const stxt = t => ({ shadow: { type: 'taas_text', fields: { TEXT: t } } });
-  const hudText = (ID, TEXT, x, y) => ({
-    type: 'taas_game_hud_text', fields: { ID },
-    inputs: { TEXT: typeof TEXT === 'string' ? stxt(TEXT) : TEXT, X: snum(x), Y: snum(y) },
-  });
-  const hudBar = (ID, VALUE, MAX, x, y, w, COLOR) => ({
-    type: 'taas_game_hud_bar', fields: { ID, COLOR },
-    inputs: { VALUE, MAX: snum(MAX), X: snum(x), Y: snum(y), WIDTH: snum(w) },
-  });
-  const hudButton = (ID, TEXT, x, y, w, h, body) => ({
-    type: 'taas_game_hud_button', fields: { ID },
-    inputs: { TEXT: stxt(TEXT), X: snum(x), Y: snum(y), WIDTH: snum(w), HEIGHT: snum(h), BODY: { block: body } },
-  });
   const plat = (x, y, w, h) => ({
     type: 'taas_game_platform',
     inputs: { X: snum(x), Y: snum(y), WIDTH: snum(w), HEIGHT: snum(h) },

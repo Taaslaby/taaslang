@@ -212,7 +212,8 @@ function drawSpeech(ctx, frame, { width: w, height: h }) {
     const textWidth = Math.min(w - 36, ctx.measureText(frame.text).width);
     const boxW = textWidth + padX * 2;
     const boxH = 28;
-    const boxX = 12, boxY = frame.hud?.length ? h - boxH - 10 : 10;
+    const topLeftHud = frame.hud?.some(it => it.x < 220 && it.y < 48);
+    const boxX = 12, boxY = topLeftHud ? h - boxH - 10 : 10;
     ctx.fillStyle = 'rgba(23, 33, 43, 0.88)';
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 5);

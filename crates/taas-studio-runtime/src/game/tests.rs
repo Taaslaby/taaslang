@@ -19,7 +19,7 @@ fn state(rt: &StudioRuntime, id: u32) -> Option<(f64, f64, f64)> {
 }
 
 fn count(frame: &str) -> usize {
-    frame.matches(r#"{"id":"#).count()
+    frame.matches(r#""shape":"#).count()
 }
 
 #[test]
@@ -383,6 +383,14 @@ fn all_game_examples_start_and_the_coin_routes_finish() {
         (
             "door-costumes",
             include_str!("../../../../examples/game/door-costumes.taas"),
+        ),
+        (
+            "clones",
+            include_str!("../../../../examples/game/clones.taas"),
+        ),
+        (
+            "levels",
+            include_str!("../../../../examples/game/levels.taas"),
         ),
     ] {
         let frame = rt.start(src);
