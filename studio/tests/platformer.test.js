@@ -132,3 +132,24 @@ test('Поворот, копии, удаление, метки и указате
   // A visible object without a click handler blocks; a hidden one above does not.
   assert.equal(clickTarget(frame, { x: 300, y: 150, inside: true }, () => undefined), undefined);
 });
+
+test('Платформа: перенос и изменение ширины обновляют блок одним Undo', async t => {
+  const { PRESETS } = await import('../src/blockly/presets.js');
+  const { spriteModel, editSprite } = await import('../src/blockly/sprite-model.js');
+  const { generateTaasProgram } = await import('../src/blockly/generator.js');
+  const ws = new Blockly.Workspace();
+  t.after(() => ws.dispose());
+  Blockly.serialization.workspaces.load(PRESETS.jump, ws);
+  const before = spriteModel(Blockly, ws).plan;
+  assert.equal(before.platforms.length, 2);
+  const first = before.platforms[0];
+  const oldCode = generateTaasProgram(ws, createTaasGenerator(), ws.getAllBlocks(false)).code;
+  assert.ok(editSprite(Blockly, ws, before, {
+    kind: 'platform', block: first.block, rect: { left: 120, top: 200, w: 140, h: 16 },
+  }));
+  const nextCode = generateTaasProgram(ws, createTaasGenerator(), ws.getAllBlocks(false)).code;
+  assert.ok(nextCode.includes('о.платформа(120, 200, 140, 16)'), nextCode);
+  await new Promise(r => setTimeout(r, 10));
+  ws.undo(false);
+  assert.equal(generateTaasProgram(ws, createTaasGenerator(), ws.getAllBlocks(false)).code, oldCode);
+});

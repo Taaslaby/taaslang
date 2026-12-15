@@ -197,7 +197,7 @@ export function layout(state) {
     ...(o.parent && { parent: o.parent }), ...(o.angle && { angle: o.angle }), ...(o.scale && { scale: o.scale }),
     ...(ghost(o) && { template: true }),
   }));
-  return { start: start?.id, items, level: { world, camera, objects: drawn, background } };
+  return { start: start?.id, items, platforms: extras, level: { world, camera, objects: drawn, background } };
 }
 
 export function previewLevel(state) {

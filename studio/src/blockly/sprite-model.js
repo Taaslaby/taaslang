@@ -127,6 +127,21 @@ export function editSprite(B, workspace, before, change) {
     return grouped(B, () => append(B, workspace, start, 'taas_game_sprite',
       { INDEX: String(id), ASSET: asset }, point));
   }
+  if (change.kind === 'platform') {
+    const { block: blockId, rect } = change;
+    const block = blockId && workspace.getBlockById(blockId);
+    if (block?.type !== 'taas_game_platform' || !rect) return false;
+    const { world } = plan.level;
+    const x = Math.round(rect.left), y = Math.round(rect.top);
+    const w = Math.round(rect.w), h = Math.round(rect.h);
+    if (w < 16 || h < 8 || x < 0 || y < 0 || x + w > world.width || y + h > world.height) return false;
+    const fields = [['X', x], ['Y', y], ['WIDTH', w], ['HEIGHT', h]].map(([slot, val]) => [block.getInputTargetBlock(slot), val]);
+    if (fields.some(([target]) => target?.type !== 'taas_number')) return false;
+    return grouped(B, () => {
+      for (const [target, val] of fields) target.setFieldValue(val, 'NUM');
+      return block;
+    });
+  }
   const item = plan.items.find(o => o.id === id);
   const last = before.items.find(o => o.id === id);
   if (!item || !last || item.block !== last.block ||

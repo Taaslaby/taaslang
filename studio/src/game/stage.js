@@ -159,23 +159,36 @@ function drawWorld(ctx, { camera, world, objects, selection }, picture) {
   if (selection) {
     // A transient affordance only. No selection outline in a running frame.
     const { item, focus, paper } = selection;
-    const r = spriteSize() * (item.scale ?? 1) / 2 + 3;
     ctx.save();
     ctx.translate(item.x, item.y);
-    ctx.rotate((item.angle ?? 0) * Math.PI / 180);
     ctx.beginPath();
-    for (let i = 0; i < 4; i++) {
-      ctx.moveTo(-r + 6, -r);
-      ctx.lineTo(-r, -r);
-      ctx.lineTo(-r, -r + 6);
-      ctx.rotate(Math.PI / 2);
+    if (item.shape === 'rect') {
+      const hw = item.w / 2 + 2, hh = item.h / 2 + 2;
+      ctx.rect(-hw, -hh, hw * 2, hh * 2);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = paper;
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = focus;
+      ctx.stroke();
+      ctx.fillStyle = focus;
+      for (const sx of [-hw, hw]) ctx.fillRect(sx - 3, -4, 6, 8);
+    } else {
+      const r = spriteSize() * (item.scale ?? 1) / 2 + 3;
+      ctx.rotate((item.angle ?? 0) * Math.PI / 180);
+      for (let i = 0; i < 4; i++) {
+        ctx.moveTo(-r + 6, -r);
+        ctx.lineTo(-r, -r);
+        ctx.lineTo(-r, -r + 6);
+        ctx.rotate(Math.PI / 2);
+      }
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = paper;
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = focus;
+      ctx.stroke();
     }
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = paper;
-    ctx.stroke();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = focus;
-    ctx.stroke();
     ctx.restore();
   }
 }
@@ -232,7 +245,8 @@ export class StageView {
   edit(item, colours) {
     if (!item) return this.viewport.present(this.state);
     const frame = { ...this.state, selection: { item, ...colours } };
-    frame.objects = frame.objects.map(o => o.id === item.id ? { ...o, x: item.x, y: item.y } : o);
+    frame.objects = frame.objects.map(o => o.id === item.id
+      ? { ...o, x: item.x, y: item.y, ...(item.w != null && { w: item.w, h: item.h }) } : o);
     this.viewport.present(frame);
   }
 

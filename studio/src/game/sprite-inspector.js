@@ -48,10 +48,11 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     canvas, picture, select,
     current: () => active() ? plan : null,
     preview(ghost) {
-      coords(ghost);
+      if (ghost.shape !== 'rect') coords(ghost);
       stage.edit(ghost, colours);
     },
     move: (id, point) => commit({ kind: 'move', id, point }),
+    movePlatform: (block, rect) => commit({ kind: 'platform', block, rect }),
   });
   const editable = () => active() && !gesture.busy();
 
