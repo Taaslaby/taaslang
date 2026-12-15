@@ -24,7 +24,7 @@ export function mountSceneInspector({ B, workspace, t }) {
   const solid = el('node-solid'), template = el('node-template'), remove = el('node-delete');
   const sizes = { ww: el('world-w'), wh: el('world-h'), cw: el('camera-w'), ch: el('camera-h') };
   const follow = el('camera-follow');
-  const bgSelect = el('world-background'), bgColor = el('world-bg-color');
+  const bgSelect = el('world-background'), bgColor = el('world-bg-color'), bgWrap = el('world-bg-wrap');
   let node, busy = false;
 
   const write = next => {
@@ -67,7 +67,7 @@ export function mountSceneInspector({ B, workspace, t }) {
       const custom = isHexColor(scene.background);
       bgSelect.value = custom ? 'color' : (scene.background || 'default');
       if (bgColor) {
-        bgColor.hidden = !custom;
+        bgColor.hidden = !custom || world.hidden;
         if (custom) bgColor.value = scene.background.toLowerCase();
       }
     }
@@ -165,7 +165,9 @@ export function mountSceneInspector({ B, workspace, t }) {
       busy = true;
       node = item?.scene ? item.id : undefined;
       world.hidden = !scene;
+      if (bgWrap) bgWrap.hidden = !scene;
       fill();
+      for (const input of [bgSelect, bgColor]) if (input) input.disabled = !!playing;
       for (const input of [...parts.querySelectorAll('input, button'), ...world.querySelectorAll('input, select')]) {
         input.disabled = !!playing;
       }

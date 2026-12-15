@@ -177,6 +177,11 @@
 
         <div id="stage-hud-strip" hidden>
           <div id="stage-scenes" role="tablist" aria-label="Сценалар" data-i18n-aria="stageScenes" hidden></div>
+          <div id="stage-tools" role="group" aria-label="Сцена" data-i18n-aria="tabScene">
+            <label id="world-bg-wrap" hidden><span data-i18n="game.background">Фон</span><select class="ui-input ui-input--compact" id="world-background"></select></label>
+            <input class="world-bg-color" id="world-bg-color" type="color" value="#16213e" aria-label="Фон өҥө" data-i18n-aria="bgColor" hidden />
+            <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet ui-btn--toggle" id="stage-grid" aria-pressed="false"></button>
+          </div>
           <div id="hud-quick-bar" role="group" aria-label="HUD">
             <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet" data-hud-add="text" data-i18n="hudAddText">+ Тиэкис</button>
             <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet" data-hud-add="bar" data-i18n="hudAddBar">+ Шкала</button>
@@ -331,13 +336,6 @@
                   <span data-i18n="cameraFollow">Камера батыһар объекта</span>
                   <select class="ui-field" id="camera-follow"></select>
                 </label>
-                <div class="world-bg">
-                  <label class="world-follow">
-                    <span data-i18n="game.background">Фон</span>
-                    <select class="ui-field" id="world-background"></select>
-                  </label>
-                  <input class="ui-field world-bg-color" id="world-bg-color" type="color" value="#16213e" aria-label="Фон өҥө" data-i18n-aria="bgColor" hidden />
-                </div>
               </div>
             </div>
           </details>

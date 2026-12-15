@@ -108,7 +108,17 @@ export function drawOverview(canvas, { world, camera, objects }) {
   }
 }
 
-function drawWorld(ctx, { camera, world, objects, selection }, picture) {
+function drawGrid(ctx, camera, world, step) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(28, 36, 48, 0.16)';
+  const right = Math.min(world.width, camera.x + camera.width), bottom = Math.min(world.height, camera.y + camera.height);
+  for (let x = Math.ceil(camera.x / step) * step; x <= right; x += step) ctx.fillRect(x, camera.y, x % (step * 4) ? 0.5 : 1, camera.height);
+  for (let y = Math.ceil(camera.y / step) * step; y <= bottom; y += step) ctx.fillRect(camera.x, y, camera.width, y % (step * 4) ? 0.5 : 1);
+  ctx.restore();
+}
+
+function drawWorld(ctx, { camera, world, objects, selection }, picture, grid = 0) {
+  if (grid) drawGrid(ctx, camera, world, grid);
   if (objects.some(o => o.gravity > 0)) {
     ctx.fillStyle = '#295853';
     ctx.fillRect(camera.x, world.height - 4, camera.width, 4);
@@ -210,13 +220,19 @@ export class StageView {
           panorama(ctx, camera, world);
         }
       },
-      world: (ctx, frame) => drawWorld(ctx, frame, picture),
+      world: (ctx, frame) => drawWorld(ctx, frame, picture, this.editing ? this.grid : 0),
       hud: drawSpeech,
     });
     this.reset(idleText);
   }
 
+  setGrid(step) {
+    this.grid = step;
+    this.viewport.present(this.state);
+  }
+
   reset(idleText, level = this.preview) {
+    this.editing = true;
     this.preview = level;
     this.panned = false;
     this.state = gameFrame({ ...level, text: idleText });
@@ -256,6 +272,7 @@ export class StageView {
   }
 
   update(frame) {
+    this.editing = false;
     this.panned = false;
     this.state = gameFrame(frame);
     this.viewport.present(this.state);

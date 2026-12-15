@@ -86,6 +86,7 @@ export function mountStagePanel(t, picture, mediaAudio) {
     // The presented render model (world, camera, objects). Read-only.
     state: () => stage.state,
     panned: () => !!stage.panned,
+    grid: step => stage.setGrid(step),
     pan(x, y) {
       if (stage.pan(x, y)) updateSceneLabels();
     },

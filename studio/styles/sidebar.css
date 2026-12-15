@@ -16,6 +16,11 @@
   gap: var(--space-2);
 }
 #hud-quick-bar { margin-inline-start: auto; }
+#stage-tools { display: flex; align-items: center; gap: var(--space-3); min-width: 0; font-size: var(--type-detail); }
+#stage-tools label { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--muted); }
+#stage-tools label[hidden], .world-bg-color[hidden] { display: none; }
+#stage-tools select { max-width: 9rem; }
+.world-bg-color { flex: none; width: 1.75rem; height: 1.75rem; padding: 0; border: var(--stroke-thin) solid var(--line); border-radius: var(--radius-small); background: none; cursor: pointer; }
 #stage-scenes .ui-btn[aria-selected="true"] {
   background: var(--focus);
   border-color: var(--focus);
@@ -24,6 +29,7 @@
 .stage-card.is-story #stage-hud-strip,
 .stage-card.is-story #hud-inspector,
 .stage-card:has(#status-dot.is-running) #hud-quick-bar,
+.stage-card:has(#status-dot.is-running) #stage-tools,
 .stage-card:has(#status-dot.is-running) #hud-inspector { display: none; }
 
 #hud-inspector {

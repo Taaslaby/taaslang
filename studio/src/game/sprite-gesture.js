@@ -66,6 +66,21 @@ function dragSolidBox(item, mode, from, to, world) {
   return { x: clamp(left + w / 2, 12, world.width - 12), y: clamp(top + h / 2, 12, world.height - 12), w, h };
 }
 
+// Snap a proposed edit to the editor grid without leaving the world.
+export function snapEdit(next, kind, step, world) {
+  if (!next || !step) return next;
+  const s = n => Math.round(n / step) * step;
+  if (kind === 'sprite') {
+    return { x: Math.max(12, Math.min(world.width - 12, s(next.x))), y: Math.max(12, Math.min(world.height - 12, s(next.y))) };
+  }
+  let left = s(next.x - next.w / 2), top = s(next.y - next.h / 2);
+  let w = Math.max(step, s(next.w)), h = kind === 'platform' ? next.h : Math.max(step, s(next.h));
+  w = Math.min(w, world.width); h = Math.min(h, world.height);
+  left = Math.max(0, Math.min(world.width - w, left));
+  top = Math.max(0, Math.min(world.height - h, top));
+  return { ...next, left, top, w, h, x: left + w / 2, y: top + h / 2 };
+}
+
 function dragHud(item, mode, from, to) {
   const dx = to.x - from.x, dy = to.y - from.y;
   const box = hudBox(item);
@@ -89,7 +104,7 @@ function dragHud(item, mode, from, to) {
 
 // Pointer capture owns a preview, not a Blockly edit. Only pointerup on the
 // very same edit plan can publish a move; cancellation restores the selection.
-export function mountSpriteGesture({ canvas, picture, current, selected, select, preview, move, resizeSprite, movePlatform, moveHud, camera }) {
+export function mountSpriteGesture({ canvas, picture, current, selected, select, preview, move, resizeSprite, movePlatform, moveHud, camera, snap = () => 0 }) {
   let drag;
   const point = (event, plan) =>
     worldPoint(event, canvas.getBoundingClientRect(), canvas, SCREEN, camera?.() ?? plan.level.camera);
@@ -178,9 +193,10 @@ export function mountSpriteGesture({ canvas, picture, current, selected, select,
     }
     const to = point(event, drag.plan);
     if (!to) return;
-    if (drag.kind === 'resize-sprite') return dragSolidBox(drag.item, drag.mode, drag.from, to, drag.plan.level.world);
-    if (drag.kind === 'platform') return dragPlatform(drag.platform, drag.mode, drag.from, to, drag.plan.level.world);
-    return dragPoint(drag.item, drag.from, to, drag.plan.level.world);
+    const world = drag.plan.level.world;
+    if (drag.kind === 'resize-sprite') return snapEdit(dragSolidBox(drag.item, drag.mode, drag.from, to, world), 'box', snap(), world);
+    if (drag.kind === 'platform') return snapEdit(dragPlatform(drag.platform, drag.mode, drag.from, to, world), 'platform', snap(), world);
+    return snapEdit(dragPoint(drag.item, drag.from, to, world), 'sprite', snap(), world);
   }
 
   canvas.addEventListener('pointermove', event => {

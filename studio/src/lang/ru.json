@@ -594,6 +594,7 @@
     "bgCave": "Подземелье",
     "bgCustomColor": "Свой цвет…",
     "bgColor": "Цвет фона",
+    "gridHint": "Сетка: ставить объекты с шагом 8 или 16 пикселей",
     "game.costume": "Костюм",
     "game.costumes": "Костюмы",
     "game.prefab": "Шаблон",

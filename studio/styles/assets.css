@@ -25,14 +25,14 @@
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-3) var(--space-5);
   padding: var(--space-4);
   border-radius: var(--radius-tab);
   background: var(--panel-hover);
   color: var(--panel-ink);
 }
-.asset-actions { display: flex; align-items: center; gap: var(--space-2); }
-.asset-actions .ui-btn { min-width: 26px; padding-inline: var(--space-3); }
+.asset-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.asset-actions .ui-btn { white-space: nowrap; }
 #asset-shelf-list small { color: var(--panel-muted); }
 #asset-shelf-list strong, #asset-shelf-list small {
   display: block;

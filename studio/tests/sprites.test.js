@@ -315,3 +315,16 @@ test('Костюмы: порядок не зависит от стартовог
   assert.ok(!command(ws, { kind: 'look', id: 3, asset: 'png_ffffffffffffffff' }));
   assert.equal(code(ws), saved);
 });
+
+test('Сетка: привязка спрайта, платформы и рамки не выходит за мир и выключается шагом 0', async () => {
+  const { snapEdit } = await import('../src/game/sprite-gesture.js');
+  const world = { width: 420, height: 300 };
+  const free = { x: 101, y: 59 };
+  assert.equal(snapEdit(free, 'sprite', 0, world), free);
+  assert.deepEqual(snapEdit(free, 'sprite', 8, world), { x: 104, y: 56 });
+  assert.deepEqual(snapEdit({ x: 2, y: 299 }, 'sprite', 16, world), { x: 12, y: 288 });
+  const plat = snapEdit({ left: 13, top: 251, w: 83, h: 16, x: 54.5, y: 259 }, 'platform', 16, world);
+  assert.deepEqual([plat.left, plat.top, plat.w, plat.h, plat.x, plat.y], [16, 256, 80, 16, 56, 264]);
+  const box = snapEdit({ x: 410, y: 150, w: 37, h: 3 }, 'box', 8, world);
+  assert.deepEqual([box.x, box.y, box.w, box.h], [400, 156, 40, 8]);
+});

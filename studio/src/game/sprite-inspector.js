@@ -13,7 +13,7 @@ import { appendHud, editSprite, spriteModel } from '../blockly/sprite-model.js';
 import { mountSceneTree } from '../ui/scene-tree.js';
 import { FOX, SNOW_FOX, foxSkin } from './fox.js';
 import { mountFirstSprite } from './first-sprite.js';
-import { mountSpriteGesture } from './sprite-gesture.js';
+import { mountSpriteGesture, snapEdit } from './sprite-gesture.js';
 import { nextSprite, paintSprite, spriteSize } from './sprites.js';
 
 // Selection and inspector controls share the same edit plan as the stage.
@@ -41,6 +41,22 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   const hudColor = element('hud-color'), hudColorWrap = element('hud-color-wrap');
   const hudOpen = element('hud-open'), hudRemove = element('hud-remove');
   let plan, item, activeScene = '', selectedHudId = '', blank = false, playing = false, queued = false;
+  const gridBtn = element('stage-grid');
+  let grid = [0, 8, 16].includes(Number(localStorage.getItem('taas.grid'))) ? Number(localStorage.getItem('taas.grid')) : 0;
+  function labelGrid() {
+    gridBtn.textContent = t('editor.grid') + (grid ? ' ' + grid : '');
+    gridBtn.title = t('gridHint');
+    gridBtn.setAttribute('aria-label', gridBtn.title + ': ' + (grid || '—'));
+    gridBtn.setAttribute('aria-pressed', String(grid > 0));
+  }
+  gridBtn.addEventListener('click', () => {
+    grid = grid === 0 ? 8 : grid === 8 ? 16 : 0;
+    try { localStorage.setItem('taas.grid', String(grid)); } catch { /* private mode */ }
+    labelGrid();
+    stage.grid(grid);
+    if (item && active()) stage.edit(item, colours);
+  });
+  stage.grid(grid);
   const currentHud = () => selectedHudId ? plan?.hud?.find(h => h.block === selectedHudId) ?? null : null;
   function showHud(h) {
     if (!hudPanel) return;
@@ -80,6 +96,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     current: () => active() ? plan : null,
     selected: () => item,
     camera: () => stage.state().camera,
+    snap: () => grid,
     preview(ghost) {
       if (ghost?.hud) {
         selectedHudId = ghost.hud.block;
@@ -304,6 +321,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
 
   function choices() {
     components.translate();
+    labelGrid();
     look.setAttribute('aria-label', t('spriteLook'));
     const records = assetsFor(workspace)?.records ?? [];
     first.show(blank, records);
@@ -623,6 +641,58 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
       commit({ kind: 'move', id: item.id, point: { x: item.x, y: item.y, [axis]: n } });
     });
   }
+
+  // Scene keyboard: arrows nudge, Delete removes, Ctrl+D duplicates the selection.
+  function duplicate() {
+    const next = nextSprite(plan);
+    const scene = sceneOf(workspace);
+    const source = scene.nodes.find(n => n.id === item.id);
+    if (!next || !source) return;
+    const { world } = plan.level;
+    const copy = structuredClone(source);
+    copy.id = next.id;
+    copy.x = Math.min(world.width - 12, source.x + 16);
+    copy.y = Math.min(world.height - 12, source.y + 16);
+    if (source.name) {
+      let n = 1, name;
+      do {
+        const suffix = ' ' + ++n;
+        name = [...source.name].slice(0, 24 - suffix.length).join('').trimEnd() + suffix;
+      } while (actorNameError(plan.items, next.id, name) === 'actorNameTaken');
+      copy.name = name;
+    }
+    try {
+      if (setScene(B, workspace, { ...scene, nodes: [...scene.nodes, copy] })) refresh(true, next.id);
+    } catch { refresh(true, item.id); }
+  }
+  canvas.addEventListener('keydown', event => {
+    if (!editable() || event.altKey) return;
+    const mod = event.ctrlKey || event.metaKey;
+    const hud = currentHud();
+    if (hud && !mod && (event.key === 'Delete' || event.key === 'Backspace')) {
+      event.preventDefault();
+      selectedHudId = '';
+      return commit({ kind: 'hud-remove', block: hud.block });
+    }
+    if (!item) return;
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+    if (dir && !mod) {
+      event.preventDefault();
+      const step = grid || (event.shiftKey ? 8 : 1);
+      const { world } = plan.level;
+      const raw = { x: item.x + dir[0] * step, y: item.y + dir[1] * step };
+      const point = grid ? snapEdit(raw, 'sprite', grid, world) : {
+        x: Math.max(12, Math.min(world.width - 12, raw.x)), y: Math.max(12, Math.min(world.height - 12, raw.y)),
+      };
+      if (point.x !== item.x || point.y !== item.y) commit({ kind: 'move', id: item.id, point });
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && !mod && item.scene) {
+      event.preventDefault();
+      commit({ kind: 'remove', id: item.id });
+    } else if (mod && event.code === 'KeyD' && item.scene) {
+      event.preventDefault();
+      duplicate();
+    }
+  });
 
   window.addEventListener('keydown', event => {
     if (event.key === 'Escape') gesture.cancel();

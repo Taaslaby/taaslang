@@ -890,6 +890,24 @@ test('Studio WASM: сцены, меню/уровни, кликабельный �
   await page.locator('#world-background').selectOption('color');
   await page.locator('#world-bg-color').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('о.фон("#16213e")'));
+  // 8. Grid snapping and scene keyboard: arrows nudge to the grid, Ctrl+D duplicates, Delete removes
+  const hasCode = text => page.waitForFunction(s => document.getElementById('code-view').textContent.includes(s), text);
+  await page.locator('#stage-grid').click();
+  assert.equal(await page.locator('#stage-grid').getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('#stage-grid').textContent(), /8/);
+  assert.equal(await page.locator('#sprite-x').inputValue(), '210');
+  await page.locator('#stage-canvas').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.getElementById('sprite-x').value === '216');
+  await page.keyboard.press('Control+d');
+  await hasCode('о.спрайт(2, ');
+  await page.locator('#stage-canvas').focus();
+  await page.keyboard.press('Delete');
+  await page.waitForFunction(() => !document.getElementById('code-view').textContent.includes('о.спрайт(2, '));
+  await hasCode('о.спрайт(1, ');
+  await page.locator('#stage-grid').click();
+  await page.locator('#stage-grid').click();
+  assert.equal(await page.locator('#stage-grid').getAttribute('aria-pressed'), 'false');
   assert.deepEqual(errors, []);
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);
