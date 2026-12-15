@@ -1,0 +1,134 @@
+// Interactive mini-piano Blockly field for musical note arguments.
+// Subclasses FieldDropdown so headless Node tests, Undo and bundles work identically.
+import { previewTone } from '../game/sound.js';
+
+const NAMES = ['до', 'до#', 'ре', 'ре#', 'ми', 'фа', 'фа#', 'соль', 'соль#', 'ля', 'ля#', 'си'];
+const BLACK = new Set([1, 3, 6, 8, 10]);
+const WHITE = [0, 2, 4, 5, 7, 9, 11];
+const OCTAVES = [3, 4, 5];
+
+export const PIANO_NOTES = OCTAVES.flatMap(oct =>
+  NAMES.map((name, step) => {
+    const value = oct === 4 ? name : name + oct;
+    const arrow = oct === 3 ? ' ↓' : oct === 5 ? ' ↑' : '';
+    const freq = Math.round(440 * Math.pow(2, ((oct - 4) * 12 + (step - 9)) / 12) * 10) / 10;
+    return { value, label: name + arrow, name, oct, step, black: BLACK.has(step), freq };
+  }),
+);
+
+const BY_VALUE = new Map(PIANO_NOTES.map(note => [note.value, note]));
+export const PIANO_OPTIONS = PIANO_NOTES.map(note => [note.label, note.value]);
+export const isPianoNote = value => BY_VALUE.has(value);
+export const pianoNoteFreq = value => BY_VALUE.get(value)?.freq ?? 440;
+
+const registered = new WeakSet();
+
+function buildKeyboard(B, field) {
+  const drop = B.DropDownDiv;
+  const current = field.getValue();
+  let octave = BY_VALUE.get(current)?.oct ?? 4;
+  const root = document.createElement('div');
+  root.className = 'taas-piano-popup';
+
+  const head = document.createElement('div');
+  head.className = 'taas-piano-head';
+  const readout = document.createElement('span');
+  readout.className = 'taas-piano-readout';
+  const octaves = document.createElement('div');
+  octaves.className = 'taas-piano-octaves';
+  const keys = document.createElement('div');
+  keys.className = 'taas-piano-keys';
+  head.append(readout, octaves);
+  root.append(head, keys);
+
+  function showInfo(note) {
+    readout.textContent = note ? `${note.label} · ${Math.round(note.freq)} Гц` : '';
+  }
+
+  function pick(note) {
+    previewTone({ freq: note.freq, dur: 0.28, wave: 'triangle', volume: 0.48, attack: 0.005, release: 0.16 });
+    showInfo(note);
+    if (field.getValue() !== note.value) field.setValue(note.value);
+    render();
+  }
+
+  function render() {
+    const selected = field.getValue();
+    showInfo(BY_VALUE.get(selected));
+    octaves.replaceChildren(...OCTAVES.map(oct => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'taas-piano-oct' + (oct === octave ? ' is-active' : '');
+      btn.textContent = oct === 3 ? '↓ 3' : oct === 4 ? '4' : '↑ 5';
+      btn.dataset.octave = String(oct);
+      btn.addEventListener('click', () => { octave = oct; render(); });
+      return btn;
+    }));
+
+    const octNotes = PIANO_NOTES.filter(n => n.oct === octave);
+    const whiteRow = document.createElement('div');
+    whiteRow.className = 'taas-piano-whites';
+    for (const step of WHITE) {
+      const note = octNotes[step];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'taas-piano-key is-white' + (note.value === selected ? ' is-selected' : '');
+      btn.dataset.note = note.value;
+      btn.innerHTML = `<span>${note.name}</span>`;
+      btn.addEventListener('pointerdown', e => { e.preventDefault(); pick(note); });
+      whiteRow.append(btn);
+    }
+
+    const blackRow = document.createElement('div');
+    blackRow.className = 'taas-piano-blacks';
+    // Black keys sit between white keys: C#(1), D#(3), [gap], F#(6), G#(8), A#(10)
+    const slots = [
+      { step: 1, left: 10 },
+      { step: 3, left: 24.3 },
+      { step: 6, left: 52.8 },
+      { step: 8, left: 67.1 },
+      { step: 10, left: 81.4 },
+    ];
+    for (const { step, left } of slots) {
+      const note = octNotes[step];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'taas-piano-key is-black' + (note.value === selected ? ' is-selected' : '');
+      btn.dataset.note = note.value;
+      btn.style.left = left + '%';
+      btn.title = `${note.label} · ${Math.round(note.freq)} Гц`;
+      btn.textContent = '#';
+      btn.addEventListener('pointerdown', e => { e.preventDefault(); pick(note); });
+      blackRow.append(btn);
+    }
+    keys.replaceChildren(whiteRow, blackRow);
+  }
+
+  render();
+  B.WidgetDiv.hide();
+  drop.hideWithoutAnimation();
+  drop.clearContent();
+  drop.getContentDiv().append(root);
+  drop.setColour('var(--ui-surface)', 'var(--ui-ink)');
+  drop.showPositionedByField(field, () => {});
+}
+
+export function registerPianoField(B) {
+  if (!B?.fieldRegistry || registered.has(B)) return;
+  registered.add(B);
+  class PianoField extends B.FieldDropdown {
+    static fromJson(config) { return new PianoField(config); }
+    constructor(config = {}) {
+      super(() => PIANO_OPTIONS, undefined, config);
+      if (config.default && isPianoNote(config.default)) this.setValue(config.default);
+    }
+    showEditor_(event) {
+      const block = this.getSourceBlock();
+      if (typeof document === 'undefined' || !block?.workspace || block.workspace.isFlyout || !this.getSvgRoot()) {
+        return super.showEditor_(event);
+      }
+      buildKeyboard(B, this);
+    }
+  }
+  B.fieldRegistry.register('field_taas_piano', PianoField);
+}

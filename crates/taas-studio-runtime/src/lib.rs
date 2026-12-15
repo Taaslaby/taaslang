@@ -336,7 +336,7 @@ fn api_game_step(state: &mut StudioRuntime, payload: &str) -> String {
     }
 }
 
-fn json_str(s: &str) -> String {
+pub fn json_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for ch in s.chars() {

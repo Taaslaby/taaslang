@@ -159,10 +159,12 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   const live = new Set();
   function playTones(res) {
     if (res && res.tones_stop) { for (const s of live) { try { s.stop(); } catch {} } live.clear(); }
-    if (!res || !Array.isArray(res.tones) || !res.tones.length) return;
+    const list = res && Array.isArray(res.tones) ? res.tones : [];
+    const pcm = res && Array.isArray(res.pcm) ? res.pcm : [];
+    if (!list.length && !pcm.length) return;
     const c = getAudio(); if (!c) return;
     const now = c.currentTime + 0.01, kinds = { sine: 'sine', square: 'square', saw: 'sawtooth', triangle: 'triangle' };
-    for (const n of res.tones.slice(0, 256)) {
+    for (const n of list.slice(0, 256)) {
       const peak = 0.35 * n.v, t0 = now + n.t, t1 = t0 + n.d;
       if (!(peak > 0) || !(n.d > 0) || !(n.f >= 20)) continue;
       const g = c.createGain(); let s;
@@ -178,11 +180,24 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
         if (n.g >= 20) s.frequency.exponentialRampToValueAtTime(n.g, t1);
         s.connect(g);
       }
-      const rel = Math.min(0.05, n.d * 0.3);
-      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(peak, t0 + Math.min(0.008, n.d * 0.2));
-      g.gain.setValueAtTime(peak, t1 - rel); g.gain.linearRampToValueAtTime(0.0001, t1);
+      const att = Math.min(typeof n.a === 'number' ? n.a : 0.008, n.d * 0.45);
+      const rel = Math.min(typeof n.r === 'number' ? n.r : Math.min(0.05, n.d * 0.3), n.d - att);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(peak, t0 + Math.max(0.001, att));
+      if (t1 - rel > t0 + att) g.gain.setValueAtTime(peak, t1 - rel);
+      g.gain.exponentialRampToValueAtTime(0.0001, t1);
       g.connect(c.destination); live.add(s); s.onended = () => live.delete(s);
       s.start(t0); s.stop(t1 + 0.01);
+    }
+    for (const clip of pcm.slice(0, 32)) {
+      const peak = 0.5 * (clip.v ?? 1);
+      if (!(peak > 0) || !clip.b || !(clip.sr >= 4000)) continue;
+      const raw = b64Bytes(clip.b), count = Math.floor(raw.length / 2);
+      if (!count) continue;
+      const buf = c.createBuffer(1, count, clip.sr), ch = buf.getChannelData(0);
+      for (let i = 0; i < count; i++) { let v = raw[i * 2] | (raw[i * 2 + 1] << 8); if (v >= 0x8000) v -= 0x10000; ch[i] = v / 32768; }
+      const s = c.createBufferSource(), g = c.createGain();
+      s.buffer = buf; g.gain.value = peak; s.connect(g); g.connect(c.destination);
+      live.add(s); s.onended = () => live.delete(s); s.start(now + (clip.t || 0));
     }
   }
   async function playSound(name) {

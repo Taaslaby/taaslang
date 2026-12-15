@@ -169,6 +169,11 @@
             <button type="button" id="btn-debug" class="ui-btn ui-btn--compact" data-i18n="debugTitle"
               data-i18n-title="debugLaunch" aria-controls="debug-panel">Тургутуу</button>
           </div>
+          <button class="ui-btn ui-btn--icon" type="button" id="btn-scope" aria-label="Осциллограф" data-i18n-aria="scopeTitle" data-i18n-title="scopeTitle" aria-pressed="false" aria-controls="audio-scope">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1.5 8h2.2l1.6-4.5 2.4 9 2.2-6 1.4 1.5h3.2"/>
+            </svg>
+          </button>
           <button class="ui-btn ui-btn--icon" type="button" id="btn-expand" aria-label="Толору экран" aria-pressed="false">
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path class="expand-icon" d="M2 6V2H6 M10 2H14V6 M14 10V14H10 M6 14H2V10"/>
@@ -181,6 +186,21 @@
           <canvas id="stage-canvas" width="420" height="300" tabindex="0"></canvas>
           <div id="story-line" tabindex="-1" role="status" aria-live="polite" aria-atomic="true" hidden></div>
         </div>
+
+        <section id="audio-scope" class="audio-scope" aria-label="Осциллограф" data-i18n-aria="scopeTitle" hidden>
+          <div class="scope-head">
+            <strong class="scope-title" data-i18n="scopeTitle">Осциллограф</strong>
+            <span id="scope-readout" class="scope-readout">—</span>
+            <div class="scope-vu" aria-hidden="true"><span id="scope-vu-fill"></span></div>
+            <div class="scope-modes" role="group">
+              <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet" data-scope-mode="wave" aria-pressed="false" data-i18n="scopeWave">Долгун</button>
+              <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet" data-scope-mode="spectrum" aria-pressed="false" data-i18n="scopeSpectrum">Спектр</button>
+              <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet is-active" data-scope-mode="both" aria-pressed="true" data-i18n="scopeBoth">Барыта</button>
+              <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet" id="scope-freeze" aria-pressed="false" data-i18n-title="scopeFreeze" aria-label="Тохтобул" data-i18n-aria="scopeFreeze">⏸</button>
+            </div>
+          </div>
+          <canvas id="scope-canvas" width="420" height="84"></canvas>
+        </section>
 
         <div id="stage-hud-strip" hidden>
           <div id="stage-scenes" role="tablist" aria-label="Сценалар" data-i18n-aria="stageScenes" hidden></div>

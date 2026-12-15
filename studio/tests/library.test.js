@@ -11,7 +11,9 @@ const { createTaasGenerator, generateTaasProgram } = await import('../src/blockl
 const { saveBundle, readBundle } = await import('../src/blockly/bundle.js');
 const { LIBRARY, LIBRARY_TYPES, libraryCategory, libraryIcon, libraryModuleOf, libraryStyles } =
   await import('../src/modules/library.js');
+const { addModule, compiledModuleStyles } = await import('../src/modules/registry.js');
 const { composeToolbox, enableLibrary } = await import('../src/modules/toolbox.js');
+const { detectPitch, findTriggerIndex, freqToNote } = await import('../src/game/oscilloscope.js');
 const { TOOLBOX } = await import('../src/blockly/blocks.js');
 registerTaasBlocks();
 
@@ -30,7 +32,8 @@ test('Библиотека: library.json совпадает с папкой /mod
   const category = libraryCategory(synth);
   assert.equal(category.cssconfig.icon, libraryIcon(synth));
   assert.equal(category.colour, synth.colour);
-  assert.equal(category.contents.length, synth.blocks.length);
+  assert.equal(category.contents.filter(c => c.kind === 'block').length, synth.blocks.length);
+  assert.ok(category.contents.filter(c => c.kind === 'label').length >= 3);
   const css = libraryStyles();
   assert.ok(css.includes('.taas-icon-lib-synth { --category-art: url("data:image/svg+xml,%3Csvg'));
   assert.ok(css.includes('--swatch: ' + synth.colour));
@@ -106,4 +109,73 @@ test('Библиотека: манифест и иконка проверяют�
     '<image href="http://example.com/a.png"/>',
     '<text x="1" y="1">a</text>',
   ]) assert.throws(() => checkIcon(svg(body), 'icon'), /SVG/, body);
+});
+
+test('TAASMOD2: внешний компилируемый модуль использует единый манифест, иконку, секции и блоки', t => {
+  const generator = createTaasGenerator();
+  const info = {
+    version: 2,
+    name: 'хомус_в2',
+    fingerprint: '0123456789abcdef',
+    sha256: 'a'.repeat(64),
+    exports: [{ name: 'оонньоо', arity: 1 }, { name: 'гц', arity: 1 }],
+    manifest: {
+      schema: 1,
+      id: 'khomusv2',
+      name: 'хомус_в2',
+      version: 1,
+      alias: 'хом',
+      title: { sah: 'Хомус v2', ru: 'Хомус v2' },
+      about: { sah: 'Хомус', ru: 'Хомус' },
+      colour: '#0f766e',
+      icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><circle cx="14" cy="14" r="8" fill="#fff"/></svg>',
+      blocks: [
+        {
+          id: 'play', call: 'оонньоо', kind: 'statement',
+          section: { sah: 'Хомус', ru: 'Хомус' },
+          label: 'хомуһу %1 оонньоо',
+          tip: { sah: 'Оонньоо', ru: 'Сыграть' },
+          args: [{ slot: 'NOTE', type: 'piano', default: 'ля' }],
+        },
+        {
+          id: 'hz', call: 'гц', kind: 'value', output: 'Number',
+          label: 'хомус %1 Гц',
+          tip: { sah: 'Частота', ru: 'Частота' },
+          args: [{ slot: 'X', type: 'number', default: 220 }],
+        },
+      ],
+    },
+  };
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  const { entry, undo } = addModule(Blockly, generator, info, bytes);
+  t.after(undo);
+
+  const cat = entry.category();
+  assert.equal(cat.colour, '#0f766e');
+  assert.equal(cat.cssconfig.icon, 'taas-icon-mod-khomusv2');
+  assert.equal(cat.contents[0].kind, 'label');
+  assert.equal(cat.contents[1].type, 'taas_compiled:хомус_в2:play');
+  assert.ok(compiledModuleStyles().includes('.taas-icon-mod-khomusv2'));
+
+  const ws = new Blockly.Workspace();
+  t.after(() => ws.dispose());
+  const blk = ws.newBlock('taas_compiled:хомус_в2:play');
+  generator.taasModules = new Map();
+  generator.taasUsedAliases = new Set();
+  assert.equal(generator.blockToCode(blk), 'хом.оонньоо("ля")\n');
+});
+
+test('Осциллограф: триггер по переходу через ноль и автодетект частоты/ноты', () => {
+  const sr = 44100;
+  const buf = new Float32Array(2048);
+  for (let i = 0; i < buf.length; i++) {
+    buf[i] = Math.sin((2 * Math.PI * 440 * (i + 37)) / sr) * 0.6;
+  }
+  const trig = findTriggerIndex(buf, 512);
+  assert.ok(trig > 0 && buf[trig - 1] < 0 && buf[trig] >= 0, 'trigger=' + trig);
+  const hz = detectPitch(buf, sr);
+  assert.ok(Math.abs(hz - 440) < 5, 'detected=' + hz);
+  assert.equal(freqToNote(hz), 'ля');
+  assert.equal(freqToNote(523.25), 'до5');
+  assert.equal(detectPitch(new Float32Array(2048), sr), 0);
 });

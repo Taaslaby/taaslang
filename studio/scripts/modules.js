@@ -50,6 +50,10 @@ export function checkIcon(svg, where) {
   return [head, ...body, '</svg>'].join('');
 }
 
+const SAFE_NEEDS = new Set(['дорҕоон', 'строка', 'тензор']);
+const PIANO_NAMES = ['до', 'до#', 'ре', 'ре#', 'ми', 'фа', 'фа#', 'соль', 'соль#', 'ля', 'ля#', 'си'];
+const PIANO_NOTES = new Set([3, 4, 5].flatMap(oct => PIANO_NAMES.map(n => oct === 4 ? n : n + oct)));
+
 function checkArg(arg, where) {
   only(arg, ['slot', 'type', 'default', 'options'], where);
   expect(/^[A-Z][A-Z_0-9]{0,15}$/.test(arg.slot), where, 'slot: A–Z, цифры и _');
@@ -61,7 +65,11 @@ function checkArg(arg, where) {
     expect(typeof arg.default === 'string' && arg.default.length <= 120 && !('options' in arg), where, 'тексту нужен default до 120 знаков');
     return { slot: arg.slot, type: 'text', default: arg.default };
   }
-  expect(arg.type === 'choice', where, 'type: number, text или choice');
+  if (arg.type === 'piano') {
+    expect(PIANO_NOTES.has(arg.default) && !('options' in arg), where, 'piano: default — нота 3–5 октавы');
+    return { slot: arg.slot, type: 'piano', default: arg.default };
+  }
+  expect(arg.type === 'choice', where, 'type: number, text, piano или choice');
   expect(Array.isArray(arg.options) && arg.options.length >= 1 && arg.options.length <= 32, where, 'нужно 1–32 варианта');
   const seen = new Set();
   const options = arg.options.map((option, i) => {
@@ -76,7 +84,7 @@ function checkArg(arg, where) {
 }
 
 function checkBlock(block, source, where) {
-  only(block, ['id', 'call', 'kind', 'output', 'label', 'tip', 'args'], where);
+  only(block, ['id', 'call', 'kind', 'output', 'section', 'label', 'tip', 'args'], where);
   expect(/^[a-z][a-z0-9_]{0,23}$/.test(block.id), where, 'id: a–z, цифры и _');
   expect(typeof block.call === 'string' && identifier.test(block.call), where, 'call — имя функции модуля');
   expect(['statement', 'value'].includes(block.kind), where, 'kind: statement или value');
@@ -96,13 +104,14 @@ function checkBlock(block, source, where) {
   expect(arity === args.length, where, 'у «' + block.call + '» параметров: ' + arity + ', в блоке: ' + args.length);
   return {
     id: block.id, call: block.call, kind: block.kind, ...(block.output && { output: block.output }),
+    ...(block.section && { section: bilingual(block.section, where + '.section', 40) }),
     label: block.label, tip: bilingual(block.tip, where + '.tip', 200), args,
   };
 }
 
 export function checkModule(folder, manifest, source, icon) {
   const where = 'modules/' + folder;
-  only(manifest, ['schema', 'id', 'name', 'version', 'alias', 'title', 'about', 'colour', 'icon', 'blocks'], where);
+  only(manifest, ['schema', 'id', 'name', 'version', 'alias', 'title', 'about', 'colour', 'icon', 'needs', 'blocks'], where);
   expect(manifest.schema === 1, where, 'schema должен быть 1');
   expect(/^[a-z][a-z0-9]{1,15}$/.test(manifest.id), where, 'id: 2–16 знаков a–z и цифр');
   expect(manifest.name === folder && identifier.test(folder), where, 'name должен совпадать с именем папки');
@@ -110,13 +119,18 @@ export function checkModule(folder, manifest, source, icon) {
   expect(typeof manifest.alias === 'string' && identifier.test(manifest.alias) && manifest.alias.length <= 8, where, 'alias — короткое имя');
   expect(/^#[0-9a-f]{6}$/.test(manifest.colour), where, 'colour — #rrggbb строчными');
   expect(manifest.icon === 'icon.svg', where, 'icon должен быть icon.svg');
+  let needs;
+  if ('needs' in manifest) {
+    expect(Array.isArray(manifest.needs) && manifest.needs.every(n => SAFE_NEEDS.has(n)), where, 'needs: только безопасные возможности');
+    needs = [...new Set(manifest.needs)];
+  }
   expect(Array.isArray(manifest.blocks) && manifest.blocks.length >= 1 && manifest.blocks.length <= 64, where, 'нужно 1–64 блока');
   const blocks = manifest.blocks.map((block, i) => checkBlock(block, source, where + '.blocks[' + i + ']'));
   expect(new Set(blocks.map(block => block.id)).size === blocks.length, where, 'повтор id блока');
   return {
     id: manifest.id, name: manifest.name, version: manifest.version, alias: manifest.alias,
     title: bilingual(manifest.title, where + '.title', 24), about: bilingual(manifest.about, where + '.about', 120),
-    colour: manifest.colour, icon: checkIcon(icon, where + '/icon.svg'), blocks,
+    colour: manifest.colour, icon: checkIcon(icon, where + '/icon.svg'), ...(needs && { needs }), blocks,
   };
 }
 

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer } from 'node:net';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -203,6 +205,103 @@ test('v2: подключить .taasm, добавить PNG, получить 42
   await reopened.waitForFunction(text => document.getElementById('code-view').textContent === text, code);
   assert.equal(await reopened.locator('#output-view .output-line').count(), 0);
   await run(reopened);
+  assert.deepEqual(rejected, []);
+  assert.deepEqual(errors, []);
+});
+
+test('TAASMOD2: компилируемый модуль из папки — иконка, кастомный блок, хост дорҕоон и осциллограф', { timeout: 60000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'taas-v2-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, 'сигнал');
+  await mkdir(dir);
+  await writeFile(join(dir, 'сигнал.taas'), [
+    'киллэр "дорҕоон" д курдук',
+    'үлэ бип(ч) {',
+    '  д.тон(ч, 0.25, "sine", 0.5, 0, 0, 0.01, 0.08)',
+    '  биэр ч * 2',
+    '}',
+  ].join('\n'));
+  await writeFile(join(dir, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#0ea5e9"/></svg>');
+  await writeFile(join(dir, 'module.json'), JSON.stringify({
+    schema: 1,
+    id: 'signal',
+    name: 'сигнал',
+    version: 1,
+    alias: 'сг',
+    title: { sah: 'Сигнал', ru: 'Сигнал' },
+    about: { sah: 'Тургутар модуль', ru: 'Тестовый компилируемый модуль' },
+    colour: '#0ea5e9',
+    icon: 'icon.svg',
+    needs: ['дорҕоон'],
+    blocks: [
+      {
+        id: 'beep',
+        section: { sah: 'Тургутуу', ru: 'Тест' },
+        call: 'бип',
+        kind: 'statement',
+        label: 'Бип %1 Гц',
+        tip: { sah: 'Тон таһаар', ru: 'Проиграть тон' },
+        args: [{ slot: 'HZ', type: 'number', default: 523 }],
+      },
+    ],
+  }));
+  const out = join(dir, 'сигнал.taasm');
+  execFileSync('cargo', ['run', '--quiet', '--locked', '-p', 'taas-cli', '--', 'module', 'build', dir, '-o', out], {
+    cwd: file('../..'),
+    stdio: 'pipe',
+  });
+  const taasm = await readFile(out);
+
+  const { fresh, rejected, errors } = await staticStudio(t);
+  const page = await fresh();
+  await page.addInitScript(() => {
+    window.v2Tones = [];
+    const create = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () {
+      const osc = create.call(this);
+      const start = osc.start.bind(osc), set = osc.frequency.setValueAtTime.bind(osc.frequency);
+      let hz = 0;
+      osc.frequency.setValueAtTime = (v, w) => { hz = Math.round(v); return set(v, w); };
+      osc.start = w => { window.v2Tones.push({ hz }); start(w); };
+      return osc;
+    };
+  });
+  await page.reload();
+  await page.waitForFunction(() => !!document.querySelector('#code-view .hl-keyword'));
+
+  await page.locator('#module-file').setInputFiles({
+    name: 'сигнал.taasm', mimeType: 'application/octet-stream', buffer: taasm,
+  });
+  await page.waitForFunction(() => document.getElementById('module-name').textContent.includes('сигнал'));
+  // Custom icon rendered in toolbox from TAASMOD2 manifest + SVG.
+  const icon = page.locator('[class*="taas-icon-mod-"]').first();
+  await icon.waitFor();
+  const bg = await icon.evaluate(el => getComputedStyle(el).backgroundImage);
+  assert.ok(bg.startsWith('url("data:image/svg+xml,'), bg);
+
+  // Open custom category and verify section header + custom block label.
+  await page.locator('#blockly-div .blocklyToolboxCategory:has([class*="taas-icon-mod-"])').click();
+  await page.locator('.blocklyToolboxFlyout').getByText('Бип', { exact: false }).waitFor();
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => {
+    const ws = Blockly.getMainWorkspace();
+    Blockly.serialization.workspaces.load({ blocks: { languageVersion: 0, blocks: [{
+      type: 'taas_on_start', x: 24, y: 24,
+      inputs: { BODY: { block: {
+        type: 'taas_compiled:сигнал:beep',
+        inputs: { HZ: { shadow: { type: 'taas_number', fields: { NUM: 523 } } } },
+      } } },
+    }] } }, ws);
+  });
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('сг.бип(523)'));
+  assert.match(await page.locator('#code-view').textContent(), /киллэр "сигнал" сг курдук/);
+
+  await page.locator('#btn-scope').click();
+  await page.locator('#audio-scope:not([hidden])').waitFor();
+  await page.locator('#btn-run').click();
+  await page.waitForFunction(() => window.v2Tones.some(tone => tone.hz === 523));
+  assert.deepEqual(await page.locator('#output-view .output-err').allTextContents(), []);
   assert.deepEqual(rejected, []);
   assert.deepEqual(errors, []);
 });

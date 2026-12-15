@@ -24,14 +24,49 @@ fn load(path: &str) -> Result<compiled::Module, String> {
     compiled::Module::decode(&read_file(Path::new(path))?)
 }
 
+fn read_text(path: &Path) -> Result<String, String> {
+    String::from_utf8(read_file(path)?).map_err(|_| format!("{}: ожидался UTF-8", path.display()))
+}
+
+fn embed_icon_in_manifest(manifest_raw: &str, icon_svg: &str) -> Result<String, String> {
+    let icon_compact: String = icon_svg
+        .trim()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let needle = "\"icon\": \"icon.svg\"";
+    let needle_tight = "\"icon\":\"icon.svg\"";
+    let replacement = format!("\"icon\": {}", taas_studio_runtime::json_str(&icon_compact));
+    if manifest_raw.contains(needle) {
+        Ok(manifest_raw.replacen(needle, &replacement, 1))
+    } else if manifest_raw.contains(needle_tight) {
+        Ok(manifest_raw.replacen(needle_tight, &replacement, 1))
+    } else {
+        Err("module.json должен содержать \"icon\": \"icon.svg\"".into())
+    }
+}
+
 fn build(input: &str, output: &Path) -> Result<(), String> {
     let input = Path::new(input);
-    let name = input
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .ok_or("Недопустимое имя файла")?;
-    let source = String::from_utf8(read_file(input)?).map_err(|_| "Ожидался исходник UTF-8")?;
-    let bytes = compiled::compile(name, &source)?;
+    let bytes = if input.is_dir() {
+        let name = input
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or("Недопустимое имя папки модуля")?;
+        let source = read_text(&input.join(format!("{name}.taas")))?;
+        let manifest_raw = read_text(&input.join("module.json"))?;
+        let icon_raw = read_text(&input.join("icon.svg"))?;
+        let manifest = embed_icon_in_manifest(&manifest_raw, &icon_raw)?;
+        compiled::compile_v2(name, &source, &manifest)?
+    } else {
+        let name = input
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or("Недопустимое имя файла")?;
+        let source = read_text(input)?;
+        compiled::compile(name, &source)?
+    };
     let module = compiled::Module::decode(&bytes)?;
     let mut file = OpenOptions::new()
         .write(true)
@@ -47,9 +82,10 @@ fn build(input: &str, output: &Path) -> Result<(), String> {
         .and_then(|_| file.sync_all())
         .map_err(|e| e.to_string())?;
     println!(
-        "{}: модуль «{}», функций: {}",
+        "{}: модуль «{}» (v{}), функций: {}",
         output.display(),
         module.name,
+        module.version,
         module.exports.len()
     );
     Ok(())
@@ -73,10 +109,11 @@ pub fn command(args: &[String]) -> Result<ExitCode, String> {
             let entry = taas_bytecode::compile_source_named(&source, program)?;
             let mut vm = Vm::new(false);
             vm.set_step_limit(Some(100_000));
+            let _ = taas_studio_runtime::library::install(&mut vm);
             module.install(&mut vm);
             return Ok(crate::run_program(&mut vm, entry));
         }
-        _ => return Err("taas module: describe оонньуу | build файл.taas [-o файл.taasm] | inspect файл.taasm | run файл.taasm программа.taas".into()),
+        _ => return Err("taas module: describe оонньуу | build <файл.taas|папка> [-o файл.taasm] | inspect файл.taasm | run файл.taasm программа.taas".into()),
     }
     Ok(ExitCode::SUCCESS)
 }

@@ -1,7 +1,33 @@
-// Lightweight Web Audio synthesizer for built-in game sound effects.
+// Lightweight Web Audio synthesizer and generic PCM output bus.
 // Safe no-op in headless/Node environments or when audio is blocked.
 let audioCtx = null;
+let masterGain = null;
+let analyser = null;
 const active = new Set();
+const listeners = new Set();
+
+function notifyActivity() {
+  for (const fn of listeners) {
+    try { fn(); } catch { /* observer errors must not break audio */ }
+  }
+}
+
+export function onAudioActivity(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function getAudioAnalyser() {
+  return analyser;
+}
+
+export function getAudioSampleRate() {
+  return audioCtx?.sampleRate ?? 44100;
+}
+
+export function hasActiveAudio() {
+  return active.size > 0;
+}
 
 export function stopGameSounds() {
   for (const osc of active) {
@@ -9,6 +35,7 @@ export function stopGameSounds() {
     osc.disconnect();
   }
   active.clear();
+  notifyActivity();
 }
 
 function getContext() {
@@ -18,7 +45,15 @@ function getContext() {
   if (!audioCtx) {
     try {
       audioCtx = new Ctor();
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = 1;
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0.72;
+      masterGain.connect(analyser);
+      analyser.connect(audioCtx.destination);
     } catch {
+      audioCtx = masterGain = analyser = null;
       return null;
     }
   }
@@ -26,6 +61,10 @@ function getContext() {
     audioCtx.resume().catch(() => {});
   }
   return audioCtx;
+}
+
+function outputNode(ctx) {
+  return masterGain ?? ctx.destination;
 }
 
 function tone(ctx, start, dur, freq0, freq1, type = 'triangle', peak = 0.14) {
@@ -40,58 +79,106 @@ function tone(ctx, start, dur, freq0, freq1, type = 'triangle', peak = 0.14) {
   gain.gain.linearRampToValueAtTime(peak, start + Math.min(0.012, dur * 0.25));
   gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
   osc.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(outputNode(ctx));
   active.add(osc);
   osc.onended = () => { active.delete(osc); osc.disconnect(); gain.disconnect(); };
   osc.start(start);
   osc.stop(start + dur + 0.01);
+  notifyActivity();
 }
 
-// Tones queued by the host module «дорҕоон» (used by library modules such as
-// «синтез»): {f: Hz, d: seconds, w: wave, v: 0..1, t: delay, g: glide target}.
+// Tones and PCM clips queued by the host module «дорҕоон» (used by library and
+// compiled modules such as «синтез»): {f, d, w, v, t, g[, a, r]} and {sr, v, t, b}.
 const WAVES = { sine: 'sine', square: 'square', saw: 'sawtooth', triangle: 'triangle' };
+
+function decodePcm16Base64(b64) {
+  const bin = atob(b64);
+  const count = Math.floor(bin.length / 2);
+  const out = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    let s = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8);
+    if (s >= 0x8000) s -= 0x10000;
+    out[i] = s / 32768;
+  }
+  return out;
+}
+
+function scheduleTone(ctx, now, n) {
+  const peak = 0.35 * n.v, start = now + (n.t || 0), end = start + n.d;
+  if (!(peak > 0) || !(n.d > 0) || !(n.f >= 20)) return;
+  let source;
+  const gain = ctx.createGain();
+  if (n.w === 'noise') {
+    source = ctx.createBufferSource();
+    const buffer = ctx.createBuffer(1, Math.max(1, Math.ceil(ctx.sampleRate * n.d)), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    source.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = n.f;
+    filter.Q.value = 0.8;
+    source.connect(filter);
+    filter.connect(gain);
+  } else {
+    source = ctx.createOscillator();
+    source.type = WAVES[n.w] ?? 'square';
+    source.frequency.setValueAtTime(n.f, start);
+    if (n.g >= 20) source.frequency.exponentialRampToValueAtTime(n.g, end);
+    source.connect(gain);
+  }
+  const attack = Math.min(typeof n.a === 'number' ? n.a : 0.008, n.d * 0.45);
+  const release = Math.min(typeof n.r === 'number' ? n.r : Math.min(0.05, n.d * 0.3), n.d - attack);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.linearRampToValueAtTime(peak, start + Math.max(0.001, attack));
+  if (end - release > start + attack) {
+    gain.gain.setValueAtTime(peak, end - release);
+  }
+  gain.gain.exponentialRampToValueAtTime(0.0001, end);
+  gain.connect(outputNode(ctx));
+  active.add(source);
+  source.onended = () => { active.delete(source); source.disconnect(); gain.disconnect(); };
+  source.start(start);
+  source.stop(end + 0.01);
+}
+
+function schedulePcm(ctx, now, clip) {
+  const peak = 0.5 * (clip.v ?? 1);
+  if (!(peak > 0) || !clip.b || !(clip.sr >= 4000)) return;
+  const samples = decodePcm16Base64(clip.b);
+  if (!samples.length) return;
+  const buffer = ctx.createBuffer(1, samples.length, clip.sr);
+  buffer.copyToChannel(samples, 0);
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  const gain = ctx.createGain();
+  gain.gain.value = peak;
+  source.connect(gain);
+  gain.connect(outputNode(ctx));
+  const start = now + (clip.t || 0);
+  active.add(source);
+  source.onended = () => { active.delete(source); source.disconnect(); gain.disconnect(); };
+  source.start(start);
+}
+
+export function previewTone({ freq = 440, dur = 0.22, wave = 'triangle', volume = 0.45, attack = 0.006, release = 0.14 } = {}) {
+  const ctx = getContext();
+  if (!ctx) return;
+  scheduleTone(ctx, ctx.currentTime + 0.005, { f: freq, d: dur, w: wave, v: volume, t: 0, g: 0, a: attack, r: release });
+  notifyActivity();
+}
+
 export function playTones(response) {
   if (response?.tones_stop) stopGameSounds();
-  const list = response?.tones;
-  if (!Array.isArray(list) || !list.length) return;
+  const list = Array.isArray(response?.tones) ? response.tones : [];
+  const pcm = Array.isArray(response?.pcm) ? response.pcm : [];
+  if (!list.length && !pcm.length) return;
   const ctx = getContext();
   if (!ctx) return;
   const now = ctx.currentTime + 0.01;
-  for (const n of list.slice(0, 256)) {
-    const peak = 0.35 * n.v, start = now + n.t, end = start + n.d;
-    if (!(peak > 0) || !(n.d > 0) || !(n.f >= 20)) continue;
-    let source;
-    const gain = ctx.createGain();
-    if (n.w === 'noise') {
-      source = ctx.createBufferSource();
-      const buffer = ctx.createBuffer(1, Math.max(1, Math.ceil(ctx.sampleRate * n.d)), ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-      source.buffer = buffer;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = n.f;
-      filter.Q.value = 0.8;
-      source.connect(filter);
-      filter.connect(gain);
-    } else {
-      source = ctx.createOscillator();
-      source.type = WAVES[n.w] ?? 'square';
-      source.frequency.setValueAtTime(n.f, start);
-      if (n.g >= 20) source.frequency.exponentialRampToValueAtTime(n.g, end);
-      source.connect(gain);
-    }
-    const release = Math.min(0.05, n.d * 0.3);
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(peak, start + Math.min(0.008, n.d * 0.2));
-    gain.gain.setValueAtTime(peak, end - release);
-    gain.gain.linearRampToValueAtTime(0.0001, end);
-    gain.connect(ctx.destination);
-    active.add(source);
-    source.onended = () => { active.delete(source); source.disconnect(); gain.disconnect(); };
-    source.start(start);
-    source.stop(end + 0.01);
-  }
+  for (const n of list.slice(0, 256)) scheduleTone(ctx, now, n);
+  for (const clip of pcm.slice(0, 32)) schedulePcm(ctx, now, clip);
+  notifyActivity();
 }
 
 export function playGameSound(name) {

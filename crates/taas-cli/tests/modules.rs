@@ -122,3 +122,72 @@ fn game_catalogue_validates_types_and_keeps_old_spellings_hidden() {
         assert!(!dir.run(&["game", "level.taas"]).status.success());
     }
 }
+
+#[test]
+fn folder_module_builds_portable_taasm_v2_with_manifest_icon_and_audio_capability() {
+    let dir = Temp::new();
+    let folder = dir.0.join("хомус_мод");
+    fs::create_dir(&folder).unwrap();
+    fs::write(
+        folder.join("хомус_мод.taas"),
+        r#"киллэр "дорҕоон" д курдук
+үлэ тыас(гц) {
+    баар буф = [0.0, 0.5, -0.5, 0.25]
+    д.сэмпл(буф, 8000, 0.4, 0)
+    биэр гц * 2
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        folder.join("icon.svg"),
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 28 28\">\n  <circle cx=\"14\" cy=\"14\" r=\"9\" fill=\"#fff\"/>\n</svg>\n",
+    )
+    .unwrap();
+    fs::write(
+        folder.join("module.json"),
+        r##"{
+  "schema": 1,
+  "id": "khomusmod",
+  "name": "хомус_мод",
+  "version": 1,
+  "alias": "хом",
+  "title": { "sah": "Хомус", "ru": "Хомус" },
+  "about": { "sah": "Хомус тыаһа", "ru": "Звук хомуса" },
+  "colour": "#0f766e",
+  "icon": "icon.svg",
+  "blocks": [
+    {
+      "id": "play", "call": "тыас", "kind": "value", "output": "Number",
+      "label": "хомус %1 Гц",
+      "tip": { "sah": "Оонньоо", "ru": "Сыграть" },
+      "args": [{ "slot": "HZ", "type": "number", "default": 220 }]
+    }
+  ]
+}
+"##,
+    )
+    .unwrap();
+    dir.write(
+        "demo.taas",
+        "киллэр \"хомус_мод\" х курдук\nсуруй(х.тыас(110))\n",
+    );
+
+    let out = dir.success(&["module", "build", "хомус_мод", "-o", "хомус.taasm"]);
+    assert!(out.contains("(v2)"), "{out}");
+    fs::remove_dir_all(&folder).unwrap();
+
+    let json = dir.success(&["module", "inspect", "хомус.taasm"]);
+    assert!(
+        json.contains(r#""version":2"#)
+            && json.contains(r#""needs":["дорҕоон"]"#)
+            && json.contains(r#"viewBox=\"0 0 28 28\""#),
+        "{json}"
+    );
+    dir.success(&["check", "--module", "хомус.taasm", "demo.taas"]);
+    assert_eq!(
+        dir.success(&["module", "run", "хомус.taasm", "demo.taas"])
+            .trim(),
+        "220"
+    );
+}

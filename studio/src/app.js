@@ -1,6 +1,7 @@
 import { mountEditor } from './blockly/editor.js';
 import { PRESETS } from './blockly/presets.js';
 import { mountStageInput } from './game/input.js';
+import { mountOscilloscope } from './game/oscilloscope.js';
 import { mountStagePanel } from './game/panel.js';
 import { mountSpriteInspector } from './game/sprite-inspector.js';
 import { mountModulePicker } from './modules/compiled.js';
@@ -26,8 +27,10 @@ const { t } = controls;
 let assets = new ProjectAssets();
 const mediaAudio = createMediaAudio({ assets: () => assets, error: key => controls.toast(t(key)) });
 const stage = mountStagePanel(t, id => assets.get(id), mediaAudio);
-// A read-only view of what the stage shows, for tests and debugging.
+const scope = mountOscilloscope({ t });
+// Read-only views of stage and oscilloscope, for tests and debugging.
 window.taasStage = () => structuredClone(stage.state());
+window.taasScope = () => structuredClone(scope.state());
 const sidebar = mountSidebar();
 const inspector = mountInspector({ closeStage: stage.close, t });
 const { output } = inspector;
@@ -115,13 +118,18 @@ function apply(name, state, imported, stem, draft) {
   project.assetsChanged();
   inspector.reset();
   controls.preset(name);
+  if (name === 'music') scope.open(true);
   return true;
 }
 
 function launch(trace = false) {
   project.cancelOpen();
   modules?.cancelPending();
-  return session.run(editor.read(), modules?.prepare, trace);
+  const program = editor.read();
+  if (program.code.includes('киллэр "синтез"') || program.code.includes('киллэр "дорҕоон"')) {
+    scope.open(true);
+  }
+  return session.run(program, modules?.prepare, trace);
 }
 
 // Stop a debug snapshot on real program changes, not on viewport motion,
@@ -153,6 +161,7 @@ controls.bind({
     editor.translate();
     library.translate();
     inspector.translate();
+    scope.translate();
     stage.translate(session.playing());
     if (!session.busy()) sprites.refresh(false);
   },

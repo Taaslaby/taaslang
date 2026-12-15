@@ -963,11 +963,14 @@ test('Studio WASM: библиотека модулей — «Синтез» с �
   assert.equal(await page.locator('[data-library="synth"]').getAttribute('aria-checked'), 'true', 'модуль с блоками в проекте не выключается');
   await page.keyboard.press('Escape');
 
-  // 3. Custom blocks are in the flyout and the program plays real tones through WASM.
+  // 3. Custom blocks (with sections & mini-piano) are in the flyout and the program plays real tones + RT oscilloscope.
   await category().click();
   await page.waitForFunction(() => Blockly.getMainWorkspace().getFlyout().getWorkspace()
-    .getTopBlocks(false).filter(b => b.type.startsWith('taas_synth_')).length === 9);
+    .getTopBlocks(false).filter(b => b.type.startsWith('taas_synth_')).length === 15);
   await page.keyboard.press('Escape');
+
+  // Oscilloscope auto-opens for the music example and renders live frames.
+  await page.waitForSelector('#audio-scope:not([hidden])');
   await page.locator('#btn-run').click();
   await page.waitForFunction(() => document.getElementById('output-view').textContent.includes('Гц: 440'));
   const tones = await page.evaluate(() => window.testTones);
@@ -975,6 +978,30 @@ test('Studio WASM: библиотека модулей — «Синтез» с �
   assert.deepEqual(tones.slice(0, 2).map(n => [n.type, n.hz]), [['square', 262], ['square', 294]]);
   assert.ok(tones[1].when > tones[0].when);
   assert.deepEqual(tones.slice(12).map(n => n.type), ['sine', 'sine', 'sine', 'sine']);
+
+  // Oscilloscope modes and freeze toggle work cleanly.
+  await page.locator('[data-scope-mode="wave"]').click();
+  assert.equal((await page.evaluate(() => window.taasScope())).mode, 'wave');
+  await page.locator('[data-scope-mode="spectrum"]').click();
+  assert.equal((await page.evaluate(() => window.taasScope())).mode, 'spectrum');
+  await page.locator('#scope-freeze').click();
+  assert.equal((await page.evaluate(() => window.taasScope())).frozen, true);
+  await page.locator('#scope-freeze').click();
+  assert.ok((await page.evaluate(() => window.taasScope())).framesDrawn >= 2);
+
+  // Mini-piano picker on the note/frequency block selects a note and plays live preview.
+  await page.evaluate(() => {
+    const blk = Blockly.getMainWorkspace().getAllBlocks(false).find(b => b.type === 'taas_synth_freq');
+    blk.getField('NOTE').showEditor_();
+  });
+  await page.waitForSelector('.taas-piano-popup');
+  const beforePreview = await page.evaluate(() => window.testTones.length);
+  await page.locator('.taas-piano-key[data-note="соль"]').click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('синт.частота("соль")'));
+  const afterPreview = await page.evaluate(() => window.testTones.length);
+  assert.ok(afterPreview > beforePreview, 'mini-piano click plays live preview tone');
+  await page.keyboard.press('Escape');
+
   assert.deepEqual(errors, []);
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);

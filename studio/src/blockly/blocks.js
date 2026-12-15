@@ -2,6 +2,7 @@ import { registerScene } from '../game/scene-store.js';
 import { registerMediaFields } from './asset-fields.js';
 import { registerActorFields } from './actor-names.js';
 import { registerValuePickerFields } from '../ui/value-picker.js';
+import { registerPianoField } from '../modules/piano-field.js';
 import { registerFunctionCalls } from './function-calls.js';
 import { STORY_BLOCKS, storyBlocks } from '../story/blocks.js';
 import { gameBlocks, gameToolbox } from '../modules/game.js';
@@ -94,6 +95,7 @@ export function registerTaasBlocks() {
   registerActorFields(B);
   registerMediaFields(B);
   registerValuePickerFields(B);
+  registerPianoField(B);
   registerDataBlocks(B, createDynamicVarDropdown);
   B.defineBlocksWithJsonArray([
     // ── Түбэлтэ (События) ───────────────────────────────────────────────

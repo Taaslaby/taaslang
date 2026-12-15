@@ -1,12 +1,28 @@
-import { addModule, registeredModules } from './registry.js';
+import { addModule, compiledModuleStyles, registeredModules } from './registry.js';
 import { composeToolbox } from './toolbox.js';
 
 const LIMIT = 256 * 1024;
 
-function example({ type, inputs }) {
-  const print = { type: 'taas_print', inputs: { VAL: { block: { type, inputs } } } };
-  const hat = { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: print } } };
+function example({ type, fields, inputs, blockKind }) {
+  const node = { type, ...(fields && Object.keys(fields).length && { fields }), ...(inputs && Object.keys(inputs).length && { inputs }) };
+  const body = blockKind === 'statement'
+    ? node
+    : { type: 'taas_print', inputs: { VAL: { block: node } } };
+  const hat = { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: body } } };
   return { blocks: { languageVersion: 0, blocks: [hat] } };
+}
+
+function syncStyles() {
+  if (typeof document === 'undefined') return;
+  let el = document.getElementById('compiled-module-style');
+  const css = compiledModuleStyles();
+  if (!css) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement('style');
+    el.id = 'compiled-module-style';
+    document.head.append(el);
+  }
+  el.textContent = css;
 }
 
 export function mountModulePicker({ B, workspace, toolbox, generator, runtime, t, isBusy, open, onError }) {
@@ -27,6 +43,7 @@ export function mountModulePicker({ B, workspace, toolbox, generator, runtime, t
   }
 
   function displayToolbox() {
+    syncStyles();
     workspace.updateToolbox(composeToolbox(toolbox));
   }
 

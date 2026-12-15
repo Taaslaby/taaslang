@@ -1,5 +1,4 @@
 import { labelledToolbox } from '../blockly/palette.js';
-import { themeValue } from '../blockly/theme.js';
 import { LIBRARY, libraryCategory } from './library.js';
 import { registeredModules } from './registry.js';
 
@@ -15,15 +14,12 @@ export function enableLibrary(id, on) {
 }
 
 export function composeToolbox(toolbox) {
-  const colour = themeValue('category-module-block');
   return labelledToolbox({
     ...toolbox,
     contents: [
       ...toolbox.contents,
       ...LIBRARY.filter(module => enabled.has(module.id)).map(libraryCategory),
-      ...registeredModules().map(entry => ({
-        kind: 'category', name: entry.info.name, colour, contents: entry.blocks,
-      })),
+      ...registeredModules().map(entry => entry.category()),
     ],
   });
 }
