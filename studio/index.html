@@ -47,12 +47,14 @@
           <button type="button" class="ui-btn ui-btn--quiet preset-btn is-active" data-preset="coins" data-i18n="presetCoins">Монеталар (оонньуу)</button>
           <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="jump" data-i18n="presetJump">Ыстан!</button>
           <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="world" data-i18n="presetWorld">Улахан эйгэ</button>
+          <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="clones" data-i18n="presetClones">Сулус ардаҕа</button>
           <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="actors" data-i18n="presetActors">Икки саһыл</button>
           <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="bodies" data-i18n="presetBodies">Физика ↓</button>
           <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="meet" data-i18n="presetMeet">Саһыл уонна харыйа</button>
           <hr>
           <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="story" data-i18n="presetStory">Кэпсээн</button>
           <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="sakha_loop" data-i18n="presetLoop">Эргиир (хас биирдии)</button>
+          <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="lists" data-i18n="presetLists">Тиһиктэр уонна тыл</button>
           <hr>
           <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="empty" data-i18n="presetEmpty">Кураанах лиис</button>
         </div>
@@ -208,6 +210,10 @@
         <fieldset id="sprite-inspector" aria-labelledby="sprite-heading" hidden>
           <div class="sprite-row sprite-picker">
             <strong id="sprite-heading" data-i18n="spriteList">Спрайтар</strong>
+            <div class="sprite-title">
+              <strong id="sprite-owner"></strong>
+              <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet sprite-icon-btn" id="sprite-rename">✎</button>
+            </div>
             <div id="sprite-list" role="group"></div>
             <select class="ui-field" id="first-sprite-look" hidden></select>
             <button class="ui-btn ui-btn--compact" type="button" id="btn-add-sprite">+ Спрайт</button>
@@ -215,10 +221,6 @@
 
           <div class="sprite-card">
             <div class="sprite-head">
-              <div class="sprite-title">
-                <strong id="sprite-owner"></strong>
-                <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet sprite-icon-btn" id="sprite-rename">✎</button>
-              </div>
               <span id="sprite-note"></span>
             </div>
 

@@ -23,9 +23,9 @@
   position: absolute;
   clip-path: inset(50%);
 }
-.stage-card:not(.is-expanded) #sprite-list {
-  padding-block: 0;
-  gap: var(--space-3);
+.stage-card:not(.is-expanded) #sprite-list,
+.stage-card:not(.is-expanded) .sprite-head {
+  display: none;
 }
 .stage-card:not(.is-expanded) #sprite-list .ui-btn--compact,
 .stage-card:not(.is-expanded) #btn-add-sprite {

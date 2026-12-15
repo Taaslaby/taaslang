@@ -351,7 +351,7 @@ body {
   padding: var(--space-10) var(--space-14);
 }
 .editor-pane:has([role=treeitem][aria-selected=true]) #first-sprite,
-#sprite-inspector[data-empty] :is(#sprite-list, .sprite-card) { display: none; }
+#sprite-inspector[data-empty] :is(#sprite-list, .sprite-card, .sprite-title) { display: none; }
 #scene-components[hidden], #scene-world[hidden] { display: none; }
 #first-sprite-look { flex: 1; min-width: 0; font: inherit; }
 #sprite-next { margin: var(--space-6) auto 0; }
@@ -507,6 +507,11 @@ body {
 @media (pointer: coarse), (max-width: 700px) {
   .stage-actions .ui-btn, #btn-expand { min-height: var(--size-touch); }
   #btn-expand { width: var(--size-touch); }
+}
+@media (max-width: 700px) {
+  #btn-asset { display: none; }
+  #sakha-keys { flex: 1 1 auto; }
+  .sakha-key { flex: 1 1 0; min-width: 38px; }
 }
 
 @media (max-width: 360px) {
