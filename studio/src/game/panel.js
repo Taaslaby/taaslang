@@ -5,7 +5,7 @@ import { clickTarget } from './sprites.js';
 import { mountStory } from '../story/view.js';
 import { mountStageSize } from './fullscreen.js';
 import { previewLevel } from './preview.js';
-import { hasAudioLoops, playGameSounds, playTones, stopGameSounds } from './sound.js';
+import { hasAudioLoops, pauseGameSounds, playGameSounds, playTones, resumeGameSounds, stopGameSounds } from './sound.js';
 import { drawOverview, StageView } from './stage.js';
 
 // Game-specific preview, scene and labels. No runner, input or timer here.
@@ -115,6 +115,7 @@ export function mountStagePanel(t, picture, mediaAudio) {
       updateSceneLabels();
     },
     silence: stopGameSounds,
+    pauseSounds: pauseGameSounds, resumeSounds: resumeGameSounds,
     looping: hasAudioLoops,
     tones: playTones,
     frame(data, silent = false) {
@@ -123,7 +124,8 @@ export function mountStagePanel(t, picture, mediaAudio) {
         playGameSounds(data.sounds.filter(id => !id.startsWith('wav_')));
         for (const id of data.sounds) if (id.startsWith('wav_')) mediaAudio?.play(id);
       }
-      if (!silent) playTones(data);
+      // In-flight frames can change the score even when effects are muted.
+      playTones(data, silent);
       updateSceneLabels();
     },
     translate(playing) {

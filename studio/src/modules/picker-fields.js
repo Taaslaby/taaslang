@@ -4,16 +4,15 @@
 // number/text fields; the popups exist only in a browser workspace.
 import { previewTone } from '../game/sound.js';
 import { resolveText } from '../lang/messages.js';
+import { chooseColour, COLOUR, contrastInk } from '../ui/color-picker.js';
+import { createValueSlider } from '../ui/value-slider.js';
+
+export { COLOUR };
 
 const NAMES = ['до', 'до#', 'ре', 'ре#', 'ми', 'фа', 'фа#', 'соль', 'соль#', 'ля', 'ля#', 'си'];
 const NOTE = /^(до#?|ре#?|ми|фа#?|соль#?|ля#?|си)([2-7])?$/;
 const SCALE = ['до', 'ре', 'ми', 'фа', 'соль', 'ля', 'си', 'до5'];
 const MAX_STEPS = 32;
-export const COLOUR = /^#[0-9a-f]{6}$/;
-const SWATCHES = [
-  '#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4',
-  '#3b82f6', '#6366f1', '#8b5cf6', '#d946ef', '#ec4899', '#ffffff', '#94a3b8', '#16213e',
-];
 
 const russian = () => typeof document !== 'undefined' && document.documentElement.lang === 'ru';
 const say = pair => russian() ? pair.ru : pair.sah;
@@ -54,11 +53,6 @@ export function noteRows(tokens, chromatic = false) {
   return [...rows].sort((a, b) => noteFreq(b) - noteFreq(a));
 }
 
-function contrast(hex) {
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-  return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#111827' : '#ffffff';
-}
-
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -91,73 +85,29 @@ const interactive = field => {
 };
 
 function openSlider(B, field) {
-  const root = element('div', 'taas-pop taas-slider-popup');
-  const range = element('input');
-  range.type = 'range';
-  const number = element('input', 'taas-slider-number');
-  number.type = 'number';
-  for (const input of [range, number]) {
-    input.min = field.getMin();
-    input.max = field.getMax();
-    input.step = field.getPrecision() || 'any';
-    input.value = field.getValue();
-  }
-  const ends = element('div', 'taas-slider-ends');
-  ends.append(element('span', '', String(field.getMin())), element('span', '', String(field.getMax())));
-  // Dragging only previews; one committed value is one Undo step.
-  range.addEventListener('input', () => { number.value = range.value; });
-  const commit = source => {
-    field.setValue(Number(source.value));
-    range.value = number.value = field.getValue();
-  };
-  range.addEventListener('change', () => commit(range));
-  number.addEventListener('change', () => commit(number));
-  for (const input of [range, number]) {
-    input.addEventListener('keydown', e => {
-      if (e.key === 'Enter') { e.preventDefault(); commit(input); B.DropDownDiv.hideIfOwner(field); }
-      if (e.key !== 'Escape') e.stopPropagation();
-    });
-  }
-  const row = element('div', 'taas-slider-row');
-  row.append(range, number);
-  root.append(row, ends);
+  const { root, range } = createValueSlider({
+    min: field.getMin(), max: field.getMax(), step: field.getPrecision() || 'any',
+    value: field.getValue(), label: resolveText('pickerValue'),
+    onChange(value) { field.setValue(value); return field.getValue(); },
+    onClose: () => B.DropDownDiv.hideIfOwner(field),
+  });
   openDrop(B, field, root, range);
 }
 
-function openColour(B, field) {
-  const root = element('div', 'taas-pop taas-colour-popup');
-  const grid = element('div', 'taas-colour-grid');
-  const native = element('input');
-  native.type = 'color';
-  const hex = element('input', 'taas-colour-hex');
-  hex.type = 'text';
-  hex.maxLength = 7;
-  hex.spellcheck = false;
-  function show() {
-    const value = field.getValue();
-    native.value = hex.value = value;
-    for (const swatch of grid.children) swatch.setAttribute('aria-pressed', String(swatch.dataset.colour === value));
+async function openColour(B, field) {
+  const block = field.getSourceBlock(), workspace = block.workspace, original = field.getValue();
+  const manager = B.getFocusManager(), focused = manager.getFocusedNode();
+  const owner = focused?.getFocusableTree() === field.getFocusableTree() ? focused : field.canBeFocused() ? field : block;
+  B.WidgetDiv.hide();
+  B.DropDownDiv.hideWithoutAnimation();
+  const next = await chooseColour({ original, t: resolveText, opener: () => owner.getFocusableElement() });
+  if (workspace.getBlockById(block.id) !== block) return;
+  if (typeof next === 'string' && next !== original && field.getValue() === original) field.setValue(next);
+  // A full-block shadow may lack a focusable field element. Restore the
+  // owning Blockly node via its own manager rather than a bare SVG focus.
+  if (document.activeElement === document.body && !document.querySelector('[aria-modal="true"]')) {
+    manager.focusNode(owner);
   }
-  const pick = value => { field.setValue(value); show(); };
-  for (const colour of SWATCHES) {
-    const swatch = button('taas-colour-swatch', '', colour);
-    swatch.tabIndex = 0;
-    swatch.dataset.colour = colour;
-    swatch.style.background = colour;
-    swatch.addEventListener('click', () => pick(colour));
-    grid.append(swatch);
-  }
-  native.addEventListener('change', () => pick(native.value));
-  hex.addEventListener('change', () => pick(hex.value));
-  hex.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); pick(hex.value); B.DropDownDiv.hideIfOwner(field); }
-    if (e.key !== 'Escape') e.stopPropagation();
-  });
-  const row = element('div', 'taas-colour-row');
-  row.append(native, hex);
-  root.append(grid, row);
-  show();
-  openDrop(B, field, root, grid.querySelector('[aria-pressed="true"]') ?? grid.firstElementChild);
 }
 
 function openSteps(B, field) {
@@ -291,7 +241,7 @@ export function registerPickerFields(B) {
       if (!COLOUR.test(value ?? '') || !this.getSvgRoot()) return;
       const full = this.isFullBlockField?.() ? this.getSourceBlock()?.pathObject?.svgPath : null;
       (full ?? this.borderRect_)?.style.setProperty('fill', value, 'important');
-      (this.getTextElement?.() ?? this.textElement_)?.style.setProperty('fill', contrast(value), 'important');
+      (this.getTextElement?.() ?? this.textElement_)?.style.setProperty('fill', contrastInk(value), 'important');
     }
     render_() {
       super.render_();

@@ -1,5 +1,15 @@
 import { download } from '../ui/download.js';
 import { WAV_ID } from './media-registry.js';
+import { SCREEN } from '../game/frame.js';
+import { screenPoint } from '../game/hud.js';
+import { drawBackground } from '../render/background.js';
+import { fitRect, enter, worldPoint, drawFrame } from '../render/viewport.js';
+
+// file:// has no module server. Inline only these trusted, unbundled Studio
+// functions (including drawFrame's helpers), not code or data from a project.
+// Project data always crosses the separate, escaped JSON boundary below.
+const projection = [fitRect, enter, worldPoint, screenPoint, drawBackground, drawFrame]
+  .map(fn => Function.prototype.toString.call(fn)).join('\n');
 
 function escapeHtml(text) {
   return String(text ?? '')
@@ -128,6 +138,8 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   const stageWrap = document.getElementById('stage-wrap'), padWrap = document.getElementById('pad-wrap');
   const storyWrap = document.getElementById('story-wrap'), outEl = document.getElementById('console');
   const canvas = document.getElementById('stage'), ctx = canvas.getContext('2d');
+  const SCREEN = ${safeJson(SCREEN)};
+  ${projection}
   const FOX_PIX = ['..AA........AA..','.ABBA......ABBA.','.ABCBAAAAAABCBA.','.ABDBBBBBBBBDBA.','.ABBBCCCBBBBBBA.','..ABBBCCCBBBBA..','.ABBBABBBBABBBA.','.ADDBABBBBABDDA.','..ADDDDAADDDDA..','...AADDDDDDAA..A','...AEAAAAAAAEAAD','...AEEEEEEEEADCA','...ABBDDDDBBABA.','...ABBDDDDABBA..','...AAABBBBAAA...','....AA....AA....'];
   const sprites = new Map();
   function makeFox(id) {
@@ -308,8 +320,9 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     return bg;
   })();
   function drawBgTheme(bg, cam, world) {
-    if (/^#[0-9a-fA-F]{6}$/.test(bg)) { ctx.fillStyle = bg; ctx.fillRect(0, 0, 420, 300); return true; }
-    const w = 420, h = 300, ww = Math.max(w, world.width), wh = Math.max(h, world.height);
+    const { width: w, height: h } = cam;
+    if (/^#[0-9a-fA-F]{6}$/.test(bg)) { ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h); return true; }
+    const ww = Math.max(w, world.width), wh = Math.max(h, world.height);
     const sky = (a, b) => { const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, a); g.addColorStop(1, b); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h); };
     const hills = (hz, ls) => { for (const [sp, off, a1, a2, col] of ls) { ctx.fillStyle = col; for (let x = 0; x < w; x += 4) { const u = x + cam.x * sp + off; ctx.fillRect(x, Math.round((hz + off + Math.sin(u / 54) * a1 + Math.sin(u / 23) * a2) / 4) * 4, 4, h + 150); } } };
     const stars = (n, sp, col, sz) => { ctx.fillStyle = col; const mh = Math.round(h * 0.72); for (let i = 0; i < n; i++) { const sx = ((i * 73 + 19 - Math.floor(cam.x * sp)) % (w + 20) + w + 20) % (w + 20) - 10; const sy = ((i * 41 + 13 - Math.floor(cam.y * sp * 0.5)) % mh + mh) % mh; ctx.fillRect(Math.round(sx), Math.round(sy), sz, sz); } };
@@ -321,27 +334,25 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     if (bg === 'хаспах') { sky('#191522', '#292235'); const sp = 84, sh = ((Math.floor(cam.x * 0.35) % sp) + sp) % sp; ctx.fillStyle = '#211c2d'; for (let x = -sh; x < w + sp; x += sp) ctx.fillRect(x, 0, 22, h); ctx.fillStyle = '#14101c'; ctx.fillRect(0, h - 18, w, 18); return true; }
     return false;
   }
-  function drawFrame(f) {
-    const world = f.world || { width: 420, height: 300 }, cam = f.camera || { x: 0, y: 0, width: 420, height: 300 };
-    const bgImg = f.background && sprites.get(f.background);
-    if (bgImg) {
-      const s = Math.max(420 / bgImg.width, 300 / bgImg.height);
-      const dw = bgImg.width * s, dh = bgImg.height * s;
-      const tx = world.width > cam.width ? cam.x / (world.width - cam.width) : 0.5;
-      const ty = world.height > cam.height ? cam.y / (world.height - cam.height) : 0.5;
-      ctx.drawImage(bgImg, (420 - dw) * tx, (300 - dh) * ty, dw, dh);
-    } else if (f.background && drawBgTheme(f.background, cam, world)) {
-    } else if (world.width > 420 || world.height > 300) {
-      ctx.fillStyle = '#d7eff3'; ctx.fillRect(0, 0, 420, 300);
-      const horizon = 177 - cam.y * 0.13;
-      for (const [sp, off, col] of [[0.19, 0, '#a5ceda'], [0.36, 37, '#7bb8bf'], [0.62, 78, '#509e9a']]) {
-        ctx.fillStyle = col;
-        for (let x = 0; x < 420; x += 4) { const u = x + cam.x * sp + off; ctx.fillRect(x, Math.round((horizon + off + Math.sin(u / 51) * 23) / 4) * 4, 4, 400); }
-      }
-    } else ctx.drawImage(backdrop, 0, 0);
-    ctx.save();
-    ctx.scale(420 / cam.width, 300 / cam.height);
-    ctx.translate(-cam.x, -cam.y);
+  function backgroundLayer(ctx, { world, camera: cam, background }) {
+    const bgImg = background && sprites.get(background);
+    if (bgImg) return drawBackground(ctx, cam, bgImg, world);
+    if (background && drawBgTheme(background, cam, world)) return;
+    if (world.width === SCREEN.width && world.height === SCREEN.height &&
+        cam.width === SCREEN.width && cam.height === SCREEN.height) {
+      ctx.drawImage(backdrop, 0, 0);
+      return;
+    }
+    const { width: w, height: h } = cam;
+    ctx.fillStyle = '#d7eff3'; ctx.fillRect(0, 0, w, h);
+    const horizon = h * 0.59 - cam.y * 0.13;
+    for (const [sp, off, col] of [[0.19, 0, '#a5ceda'], [0.36, 37, '#7bb8bf'], [0.62, 78, '#509e9a']]) {
+      ctx.fillStyle = col;
+      for (let x = 0; x < w; x += 4) { const u = x + cam.x * sp + off; ctx.fillRect(x, Math.round((horizon + off + Math.sin(u / 51) * 23) / 4) * 4, 4, h + 150); }
+    }
+  }
+  function worldLayer(ctx, f) {
+    const { world, camera: cam } = f;
     const objs = f.objects || [];
     if (objs.some(o => o.gravity > 0)) {
       ctx.fillStyle = '#295853'; ctx.fillRect(cam.x, world.height - 4, cam.width, 4);
@@ -390,7 +401,8 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
       ctx.fillStyle = '#1c2430'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(o.say, o.x, ty + bh / 2 + 0.5, 180); ctx.restore();
     }
-    ctx.restore();
+  }
+  function hudLayer(ctx, f) {
     const isLight = hex => typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex) && (parseInt(hex.slice(1, 3), 16) * 299 + parseInt(hex.slice(3, 5), 16) * 587 + parseInt(hex.slice(5, 7), 16) * 114) / 1000 > 186;
     const hud = Array.isArray(f.hud) ? f.hud : [];
     for (const h of hud) {
@@ -424,10 +436,15 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
       ctx.fillStyle = 'rgba(23, 33, 43, 0.88)'; ctx.beginPath(); ctx.roundRect(12, by, w, 28, 5); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(f.text, 24, by + 14.5, 384); ctx.restore();
     }
+  }
+  const layers = { background: backgroundLayer, world: worldLayer, hud: hudLayer };
+  function present(f) {
+    lastFrame = { ...f, world: f.world || SCREEN, camera: f.camera || { ...SCREEN, x: 0, y: 0 } };
+    drawFrame(ctx, SCREEN, lastFrame, layers);
     if (Array.isArray(f.sounds)) f.sounds.forEach(s => playSound(s).catch(() => {}));
   }
   const held = new Map();
-  let mask = 0, timer = null, lastFrame = null, lastTick = 0, queuedClick = null, pointerClient = null, pointerDown = false;
+  let mask = 0, timer = null, lastFrame = null, lastTick = 0, queuedClick = null, pointerClient = null, pointerDown = false, lastPoint = null;
   function syncKeys() {
     mask = 0; for (const k of held.values()) mask |= KEY_BITS[k];
     document.querySelectorAll('.pad-btn').forEach(b => b.classList.toggle('is-pressed', !!(mask & KEY_BITS[b.dataset.key])));
@@ -442,16 +459,12 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
   });
   function toWorld(ev) {
-    const r = canvas.getBoundingClientRect(), cam = (lastFrame && lastFrame.camera) || { x: 0, y: 0, width: 420, height: 300 };
-    return { x: cam.x + (ev.clientX - r.left) / r.width * cam.width, y: cam.y + (ev.clientY - r.top) / r.height * cam.height };
-  }
-  function toScreen(ev) {
-    const r = canvas.getBoundingClientRect();
-    return { x: (ev.clientX - r.left) / r.width * 420, y: (ev.clientY - r.top) / r.height * 300 };
+    return lastFrame && worldPoint(ev, canvas.getBoundingClientRect(), canvas, SCREEN, lastFrame.camera);
   }
   function hitHudBtn(ev) {
     const hud = (lastFrame && lastFrame.hud) || [];
-    const s = toScreen(ev);
+    const s = screenPoint(ev, canvas.getBoundingClientRect(), canvas, SCREEN);
+    if (!s?.inside) return null;
     for (let i = hud.length - 1; i >= 0; i--) {
       const h = hud[i];
       if (h.kind === 'button' && s.x >= h.x && s.x <= h.x + (h.w || 120) && s.y >= h.y && s.y <= h.y + (h.h || 34)) return h.id;
@@ -463,21 +476,25 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     canvas.style.cursor = timer && hitHudBtn(e) ? 'pointer' : '';
   });
   canvas.addEventListener('pointerdown', e => {
-    getAudio(); pointerClient = e; pointerDown = true;
-    if (!lastFrame) return;
+    if (!lastFrame || !timer || !e.isPrimary || e.button !== 0) return;
+    getAudio(); pointerClient = e; pointerDown = false;
     const hudId = hitHudBtn(e);
     if (hudId) { queuedClick = 'h=' + String(hudId).replace(/ /g, '%20'); return; }
-    if (!lastFrame.objects) return;
     const p = toWorld(e);
+    if (!p?.inside) return;
+    pointerDown = true;
+    if (!lastFrame.objects) return;
     for (let i = lastFrame.objects.length - 1; i >= 0; i--) {
       const o = lastFrame.objects[i]; if (o.visible === false) continue;
       const sizedPlat = o.solid && o.w && o.h && (o.w !== 32 || o.h !== 32);
       const hw = o.shape === 'rect' || sizedPlat ? o.w / 2 : 20 * (o.scale || 1);
       const hh = o.shape === 'rect' || sizedPlat ? o.h / 2 : 20 * (o.scale || 1);
-      if (Math.abs(p.x - o.x) <= hw && Math.abs(p.y - o.y) <= hh) { if (o.click) queuedClick = o.id; break; }
+      if (Math.abs(p.x - o.x) <= hw && Math.abs(p.y - o.y) <= hh) { if (o.click && !o.blink) queuedClick = o.id; break; }
     }
   });
-  window.addEventListener('pointerup', () => { pointerDown = false; });
+  for (const type of ['pointerup', 'pointercancel']) {
+    window.addEventListener(type, e => { if (e.isPrimary) pointerDown = false; });
+  }
   function appendOut(res) {
     playTones(res);
     const lines = [...(res.output || []), ...(res.error_output || [])];
@@ -486,6 +503,9 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   function stop() {
     if (timer) { clearInterval(timer); timer = null; }
     held.clear(); syncKeys(); btnStop.disabled = true;
+    lastFrame = pointerClient = lastPoint = queuedClick = null;
+    pointerDown = false;
+    canvas.style.cursor = '';
     silence(); showScope(false);
     if (vm && DATA.usesGame) try { callVm('stop', ''); } catch {}
   }
@@ -517,18 +537,22 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     if (DATA.usesStory) { stageWrap.hidden = padWrap.hidden = true; showStory(res); return; }
     if (DATA.usesGame) {
       stageWrap.hidden = padWrap.hidden = false; storyWrap.hidden = true;
-      lastFrame = res; drawFrame(res);
+      present(res);
       if (res.has_loop) {
         btnStop.disabled = false; lastTick = performance.now();
         timer = setInterval(() => {
           const now = performance.now(), dt = Math.min(0.1, Math.max(0.016, (now - lastTick) / 1000)); lastTick = now;
           const id = queuedClick; queuedClick = null;
           let pt = '';
-          if (pointerClient) { const w = toWorld(pointerClient); pt = ' p=' + w.x.toFixed(1) + ',' + w.y.toFixed(1) + ',' + (pointerDown ? 1 : 0); }
+          // Reproject on each frame even with a stationary pointer. A press
+          // leaving the view must release the previous point in the VM.
+          const p = pointerClient && toWorld(pointerClient);
+          if (p?.inside) lastPoint = p;
+          if (lastPoint) pt = ' p=' + lastPoint.x.toFixed(1) + ',' + lastPoint.y.toFixed(1) + ',' + (p?.inside && pointerDown ? 1 : 0);
           const payload = mask + ' ' + dt.toFixed(4) + (id == null ? '' : ' ' + id) + pt;
           const fr = callVm('step', payload); appendOut(fr);
           if (!fr.ok) { stop(); outEl.hidden = false; outEl.classList.add('is-error'); outEl.textContent = fr.error || 'Error'; return; }
-          lastFrame = fr; drawFrame(fr);
+          present(fr);
         }, 40);
       }
       return;
@@ -552,7 +576,7 @@ export async function exportStandaloneHtml({ title, program, assets, modules = [
   try {
     const wasmBase64 = await fetchWasmBase64();
     const images = {};
-    for (const item of assets?.list ?? []) {
+    for (const item of assets?.records ?? assets?.list ?? []) {
       if (item.id && item.data) images[item.id] = item.data;
     }
     const sounds = {};

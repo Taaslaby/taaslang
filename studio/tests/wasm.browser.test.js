@@ -23,10 +23,14 @@ import { verifySpriteEvents } from './sprite-events-helpers.js';
 import { verifySprites } from './sprite-helpers.js';
 import { verifyAssets } from './assets-helpers.js';
 import { verifyMedia } from './media-helpers.js';
+import { verifyMediaInsertion } from './media-insert-helpers.js';
 import { verifyDebug } from './debug-helpers.js';
+import { verifyDebugSound } from './debug-sound-helpers.js';
 import { verifyTextTools } from './text-tools-helpers.js';
 import { verifyPixelEditor } from './pixel-editor-helpers.js';
 import { verifyValuePickers } from './picker-helpers.js';
+import { verifyColorPicker } from './color-picker-helpers.js';
+import { verifyExportViewport } from './export-viewport-helpers.js';
 import { verifyLayout } from './layout-helpers.js';
 import { verifyAssetWorkbench } from './asset-workbench-helpers.js';
 import { verifySidebar } from './sidebar-helpers.js';
@@ -740,12 +744,23 @@ test('Studio WASM: медиа v3: WAV, монтаж PNG, скрипты, Run и 
   assert.deepEqual(studio.failed, []);
 });
 
+test('Studio WASM: вставка медиа в точный скрипт, Undo и закрытие', { timeout: 60_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyMediaInsertion(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
 test('Studio WASM: отладчик игры: шаг, прямой владелец, пауза, Stop и запуск', { timeout: 60_000 }, async t => {
   const studio = await staticStudio(t);
   const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyDebug(browser, studio.url);
+  await verifyDebugSound(browser, studio.url);
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);
 });
@@ -756,6 +771,26 @@ test('Studio WASM: выбор значений, Undo, действие и отк
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyValuePickers(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: общая палитра и слайдер на стенде и в блоках, Undo и сохранение', { timeout: 60_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyColorPicker(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: автономный HTML, широкая камера, настоящий клик, поля и HUD после resize', { timeout: 60_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyExportViewport(browser, studio.url, t);
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);
 });
@@ -1100,7 +1135,8 @@ test('Studio WASM: библиотека модулей — «Синтез» с �
   await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('өҥ.булкуй("#ef4444", "#3b82f6", 50)'));
   await openPicker('taas_colour_mix__a', 'TEXT');
   await page.locator('.taas-colour-swatch[data-colour="#22c55e"]').click();
-  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('өҥ.булкуй("#22c55e", "#3b82f6", 50)'));
+  assert.equal((await page.locator('.taas-colour-hex').inputValue()).toLowerCase(), '#22c55e');
+  assert.ok((await code()).includes('өҥ.булкуй("#ef4444", "#3b82f6", 50)'), 'swatch edits are a preview until Apply');
   await page.locator('.taas-colour-hex').fill('#FFAA00');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('өҥ.булкуй("#ffaa00", "#3b82f6", 50)'));

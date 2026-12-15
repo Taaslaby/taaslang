@@ -5,6 +5,8 @@ import { STORY_BLOCKS } from '../story/blocks.js';
 import { mountAssetShelf } from './asset-shelf.js';
 import { drawAsset } from './pixel-editor.js';
 import { mountMediaShelf } from '../ui/media-shelf.js';
+import { chooseMediaScript } from '../ui/media-use.js';
+import { connectMedia, mediaScripts } from '../blockly/sprite-events.js';
 
 // Edit the actual portable blocks, never a hidden "current background" flag.
 // A direct insertion preserves the whole previous stack, including its IDs.
@@ -52,7 +54,7 @@ export function applyBackground(B, workspace, id, selected) {
 }
 
 export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChange, onApply, onAssets, sprites, isBusy,
-  mediaAudio, onMediaUse }) {
+  mediaAudio }) {
   const button = document.getElementById('btn-asset');
   const input = document.getElementById('asset-file');
   const select = document.getElementById('asset-select');
@@ -98,8 +100,8 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
       } catch (error) { onError(error); }
     },
   });
-  const media = mountMediaShelf({ t, canEdit, onError,
-    assets: () => assetsFor(workspace), audio: mediaAudio, onUse: onMediaUse,
+  const media = mountMediaShelf({ t, canEdit,
+    assets: () => assetsFor(workspace), audio: mediaAudio, onUse: useMedia,
     transaction: mediaTransaction,
   });
   let shelfQueued = false;
@@ -136,7 +138,24 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
     translate();
   }
 
-  async function mediaTransaction(operation) {
+  function useMedia(id, opener) {
+    return mediaTransaction(async (project, signal, current) => {
+      const record = project.findMedia(id)?.record;
+      if (!record) throw new Error('mediaMissing');
+      const { unchanged: sameWorkspace, ...context } = sprites.mediaContext();
+      const unchanged = () => current() && project.findMedia(id)?.record === record && sameWorkspace();
+      const target = await chooseMediaScript({
+        ...context, t, opener, signal, name: record.name, unchanged,
+        scripts: (owner, event) => mediaScripts(workspace, owner, event),
+      });
+      if (!target || !current()) return false;
+      if (!unchanged()) throw new Error('mediaInsertStale');
+      sprites.revealMedia(connectMedia(B, workspace, target, id));
+      return true;
+    }, false);
+  }
+
+  async function mediaTransaction(operation, editsAssets = true) {
     if (!canEdit()) return;
     cancelOpen();
     const project = assetsFor(workspace);
@@ -148,8 +167,10 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
     try {
       const result = await operation(project, pending.signal, current);
       if (!current() || !result) return;
-      refresh();
-      onAssets(); // clip data may change generated setup without a Blockly event
+      if (editsAssets) {
+        refresh();
+        onAssets(); // clip data may change generated setup without a Blockly event
+      }
       onChange();
     } catch (error) {
       if (current()) onError(error);

@@ -1,7 +1,7 @@
 import { LEGACY_GAME, LEGACY_TYPES, migrateGame } from '../project/game-v1.js';
 import { GAME_BUILTIN } from '../modules/game.js';
 import { ProjectAssets } from '../project/assets.js';
-import { PREFIX, connectModules, isModuleShadow, moduleData, moduleForBlock } from '../modules/registry.js';
+import { PREFIX, connectModules, isModuleShadow, moduleData, moduleForBlock, stageModules } from '../modules/registry.js';
 import { assetsFor, checkPicture, useAssets } from './asset-fields.js';
 import { STORY_BLOCKS } from '../story/blocks.js';
 import { checkScene } from '../game/scene.js';
@@ -169,21 +169,37 @@ export function readBundle(B, text) {
   return validate(B, file);
 }
 
-// `install(bytes)` connects a module file the project carries (see connectModules).
-export async function readProject(B, text, decode, install) {
-  const file = upgrade(parseProject(text));
-  const disconnect = await connectModules(file.manifest.modules, install);
+async function decodeProject(B, file, decode, withModules = apply => apply()) {
   let assets;
   try {
     const records = file.manifest.assets;
     assets = records.length ? await ProjectAssets.open(records, decode) : new ProjectAssets(decode);
     if (file.manifest.media) assets.loadMedia(file.manifest.media);
-    const workspace = validate(B, file, assets);
+    const workspace = withModules(() => validate(B, file, assets));
     return { workspace, assets, migrated: workspace !== file.workspace };
   } catch (error) {
     assets?.dispose();
-    // A project that did not open leaves no modules behind.
+    throw error;
+  }
+}
+
+// Tools without a UI commit a successful read immediately.
+export async function readProject(B, text, decode, install) {
+  const file = upgrade(parseProject(text));
+  const disconnect = await connectModules(file.manifest.modules, install);
+  try {
+    return await decodeProject(B, file, decode);
+  } catch (error) {
     disconnect();
     throw error;
   }
+}
+
+// In Studio, validation does not mean the user accepted the replacement.
+// Nothing is registered while the candidate waits for a decision.
+export async function prepareProject(B, text, modules) {
+  const file = upgrade(parseProject(text));
+  const withModules = await stageModules(file.manifest.modules, modules);
+  const candidate = await decodeProject(B, file, undefined, withModules);
+  return { ...candidate, commit: apply => withModules(apply, true) };
 }

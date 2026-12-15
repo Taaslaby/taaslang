@@ -8,8 +8,93 @@ import { createServer } from 'node:net';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
+import { holdNextReply } from './restart-helpers.js';
 
 const file = path => fileURLToPath(new URL(path, import.meta.url));
+
+// A project can be valid and still not be opened: the current draft might
+// be protected, the load may fail, or another action may win the ticket.
+async function verifyGuardedOpen(fresh, buffer, source) {
+  const page = await fresh();
+  await page.addInitScript(holdNextReply);
+  await page.reload();
+  await page.waitForFunction(() => !!document.querySelector('#code-view .hl-keyword'));
+  const load = () => page.locator('#project-file').setInputFiles({
+    name: 'guarded.taasbundle', mimeType: 'application/json', buffer,
+  });
+  const modal = page.locator('[data-popup-action="accept"]');
+  const snapshot = () => page.evaluate(() => ({
+    data: Blockly.serialization.workspaces.save(Blockly.getMainWorkspace()),
+    code: document.getElementById('code-view').textContent,
+    stored: localStorage.getItem('taas.studio.draft.v1'),
+  }));
+  const onlyPrevious = async () => {
+    assert.equal(await page.locator('#module-name').textContent(), 'икки');
+    assert.equal(await page.getByRole('treeitem', { name: 'arif' }).count(), 0);
+    assert.deepEqual(await page.evaluate(async () => {
+      const { registeredModules } = await import('/src/modules/registry.js');
+      return [registeredModules().map(m => m.info.name), !!Blockly.Blocks['taas_compiled:arif:квадрат']];
+    }), [['икки'], false]);
+  };
+  await page.locator('#module-file').setInputFiles(file('fixtures/икки.taasm'));
+  await page.waitForFunction(() => document.getElementById('module-name').textContent === 'икки');
+  // Simulate an existing draft owned by another tab. The move cannot save
+  // over it, so even this valid file needs the user's confirmation.
+  await page.evaluate(text => {
+    localStorage.setItem('taas.studio.draft.v1', text);
+    Blockly.getMainWorkspace().getTopBlocks(true)[0].moveBy(33, 18);
+  }, buffer.toString());
+  await page.locator('#btn-replace-draft').waitFor();
+  const previous = await snapshot();
+  await load();
+  await modal.waitFor();
+  await onlyPrevious();
+  await page.locator('[data-popup-action="cancel"]').click();
+  await modal.waitFor({ state: 'hidden' });
+  assert.deepEqual(await snapshot(), previous);
+  await onlyPrevious();
+
+  // Simulate a renderer error only on the real workspace, not validation.
+  await load();
+  await modal.waitFor();
+  await page.evaluate(() => {
+    const serializer = Blockly.serialization.workspaces;
+    const load = serializer.load;
+    serializer.load = function (data, ws, ...rest) {
+      if (ws === Blockly.getMainWorkspace()) {
+        serializer.load = load;
+        window.failedLiveLoad = true;
+        throw new Error('test: failed editor load');
+      }
+      return load.call(this, data, ws, ...rest);
+    };
+  });
+  await modal.click();
+  await page.waitForFunction(() => window.failedLiveLoad && !document.getElementById('btn-open-project').disabled);
+  assert.deepEqual(await snapshot(), previous);
+  await onlyPrevious();
+
+  // A real late VM response cannot attach to or open over a newer Run.
+  await page.evaluate(() => { window.holdOp = 'inspectModule'; });
+  await load();
+  await page.waitForFunction(() => !!window.held);
+  await page.locator('#btn-run').click();
+  await page.waitForFunction(() => !document.getElementById('btn-stop').disabled);
+  await page.evaluate(async () => { window.held(); await new Promise(requestAnimationFrame); });
+  await page.locator('#btn-stop').click();
+  await onlyPrevious();
+  assert.deepEqual(await snapshot(), previous);
+
+  await load();
+  await modal.click();
+  await page.waitForFunction(text => document.getElementById('code-view').textContent === text, source);
+  assert.deepEqual((await page.locator('#module-name').textContent()).split(' · ').sort(), ['arif', 'икки']);
+  assert.equal((await snapshot()).stored, previous.stored, 'чужой черновик не перезаписан');
+  await page.locator('#btn-run').click();
+  await page.waitForFunction(() => document.querySelectorAll('#output-view .output-line').length === 3);
+  assert.deepEqual(await page.locator('#output-view .output-line').allTextContents(), ['42', '36', '7']);
+  await page.close();
+}
 
 async function staticStudio(t) {
   const net = createServer().listen(0, '127.0.0.1');
@@ -38,9 +123,11 @@ async function staticStudio(t) {
     });
     page.setDefaultTimeout(7500);
     if (globalThis.process.env.TAAS_REGISTRY_SOURCE === '1') {
-      await page.route(origin + '/src/blockly/bundle.js', route => route.fulfill({
-        path: file('../src/blockly/bundle.js'), contentType: 'application/javascript',
-      }));
+      for (const script of ['app', 'modules/registry', 'modules/compiled', 'blockly/bundle', 'project/files']) {
+        await page.route(origin + '/src/' + script + '.js', route => route.fulfill({
+          path: file('../src/' + script + '.js'), contentType: 'application/javascript',
+        }));
+      }
     }
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin);
@@ -113,6 +200,7 @@ test('Внешний registry: несколько taasm, сохранение, �
   const { manifest } = JSON.parse(project);
   assert.equal(manifest.version, 2);
   assert.deepEqual(manifest.modules.map(ref => ref.name), ['arif', 'икки']);
+  await verifyGuardedOpen(fresh, project, code);
   assert.ok(manifest.modules.every(ref => /^[a-f0-9]{64}$/.test(ref.fingerprint)));
 
   await page.reload();

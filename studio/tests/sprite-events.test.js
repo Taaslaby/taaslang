@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as B from 'blockly';
 import { BLOCK_PRESETS, PRESETS } from '../src/blockly/presets.js';
-import { ensureScript, findScript } from '../src/blockly/sprite-events.js';
+import { connectMedia, ensureScript, findScript, mediaScripts } from '../src/blockly/sprite-events.js';
+import { useAssets } from '../src/blockly/asset-fields.js';
 import { clickTarget } from '../src/game/sprites.js';
 
 globalThis.window = { Blockly: B };
@@ -238,4 +239,44 @@ test('Бандл: объекты за старым пределом №32 сох
     assert.throws(() => readBundle(B, JSON.stringify(bad)), /bundle/);
   }
   assert.ok(plan);
+});
+
+test('Вставка медиа принимает только выбранную активную шапку нужного события', t => {
+  const ws = load(t, {});
+  const wav = { id: 'wav_0123456789abcdef', name: 'WAV' };
+  const anim = { id: 'anim_0123456789abcdef', name: 'Клип' };
+  useAssets(ws, {
+    media: [wav, anim],
+    findMedia(id) {
+      const record = this.media.find(record => record.id === id);
+      return record && { record };
+    },
+  });
+  const a = ensureScript(B, ws, 1, 'click', null, true);
+  const b = ensureScript(B, ws, 2, 'click', null, true);
+  const start = ensureScript(B, ws, 2, 'start');
+  const current = () => B.serialization.workspaces.save(ws);
+  const before = current();
+  assert.deepEqual(mediaScripts(ws, 2, 'click').map(row => row.hat), [b]);
+  for (const scriptId of [a.id, start.id, 'missing', null]) {
+    assert.throws(() => connectMedia(B, ws, { owner: 2, event: 'click', scriptId }, wav.id), /mediaInsertStale/);
+  }
+  assert.throws(() => connectMedia(B, ws, { owner: 2, event: 'click', scriptId: b.id }, 'wav_0000000000000000'), /mediaMissing/);
+  assert.deepEqual(current(), before);
+  const sound = connectMedia(B, ws, { owner: 2, event: 'click', scriptId: b.id }, wav.id);
+  assert.equal(sound.getRootBlock(), b);
+  assert.equal(sound.getFieldValue('SOUND'), wav.id);
+  assert.equal(a.getInputTargetBlock('BODY'), null);
+
+  b.setDisabledReason(true, 'MANUALLY_DISABLED');
+  const disabled = current();
+  assert.equal(mediaScripts(ws, 2, 'click')[0].accepts, false);
+  assert.throws(() => connectMedia(B, ws, { owner: 2, event: 'click', scriptId: b.id }, anim.id), /mediaInsertStale/);
+  assert.deepEqual(current(), disabled);
+  const clip = connectMedia(B, ws, { owner: 2, event: 'click', scriptId: null }, anim.id);
+  assert.notEqual(clip.getRootBlock().id, b.id);
+  assert.equal(clip.getRootBlock().type, 'taas_sprite_click');
+  assert.equal(clip.getRootBlock().getFieldValue('OWNER'), '2');
+  assert.equal(clip.getFieldValue('ANIMATION'), anim.id);
+  assert.equal(b.getInputTargetBlock('BODY'), sound);
 });

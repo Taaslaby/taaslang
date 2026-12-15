@@ -114,3 +114,48 @@
   justify-content: space-between;
   gap: var(--space-3);
 }
+
+/* Preview remains separate; a real text action has room even in a narrow shelf. */
+.media-shelf-list:has([data-media-use]) > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+.media-shelf-list [data-media-use] {
+  grid-column: 2 / -1;
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+.media-insert-name { overflow-wrap: anywhere; }
+.media-insert-owner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+  gap: var(--space-5);
+}
+.media-insert-popup [hidden] { display: none; }
+.media-insert-portrait {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  width: 40px;
+  overflow: hidden;
+  border: var(--stroke-thin) solid var(--line);
+  border-radius: var(--radius-tab);
+  background: var(--ui-recess);
+}
+.media-insert-portrait canvas { width: 100%; height: auto; image-rendering: pixelated; }
+.media-insert-field {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-6);
+  font-size: var(--type-detail);
+}
+.media-insert-field .ui-field { width: 100%; min-width: 0; min-height: var(--size-touch); }
+.media-insert-popup .media-insert-hint {
+  margin-block: var(--space-6) 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.media-insert-hint:empty, .media-insert-popup .ui-popup-error:empty { display: none; }

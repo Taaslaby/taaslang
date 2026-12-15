@@ -251,33 +251,6 @@ html:not([data-runtime="wasm"]) #btn-module { display: none; }
   font-family: var(--font-ui);
 }
 .taas-pop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.taas-slider-popup { display: grid; gap: var(--space-2); width: min(260px, calc(100vw - 48px)); }
-.taas-slider-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: center; gap: var(--space-4); }
-.taas-slider-row input[type="range"] { width: 100%; min-height: 28px; accent-color: var(--focus); }
-.taas-slider-number, .taas-colour-hex {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 3px 6px;
-  border: var(--stroke-thin, 1px) solid var(--ui-border, var(--ui-ink));
-  border-radius: var(--radius-small);
-  background: var(--ui-recess);
-  color: var(--ui-ink);
-  font: var(--weight-strong) var(--type-detail) var(--font-mono);
-}
-.taas-slider-ends { display: flex; justify-content: space-between; margin-inline-end: 84px; font: var(--type-detail) var(--font-mono); opacity: 0.65; }
-.taas-colour-popup { display: grid; gap: var(--space-4); width: min(232px, calc(100vw - 48px)); }
-.taas-colour-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
-.taas-colour-swatch {
-  aspect-ratio: 1;
-  min-width: 22px;
-  padding: 0;
-  border: 1px solid rgba(15, 23, 42, 0.35);
-  border-radius: var(--radius-small);
-  cursor: pointer;
-}
-.taas-colour-swatch[aria-pressed="true"] { outline: 2px solid var(--focus); outline-offset: 1px; }
-.taas-colour-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: var(--space-4); align-items: center; }
-.taas-colour-row input[type="color"] { width: 44px; height: 30px; padding: 0; border: 0; background: none; cursor: pointer; }
 .taas-steps-popup { display: grid; gap: var(--space-4); max-width: min(720px, calc(100vw - 32px)); }
 .taas-steps-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); }
 .taas-steps-readout { font: var(--weight-strong) var(--type-detail) var(--font-mono); }
@@ -332,8 +305,6 @@ html:not([data-runtime="wasm"]) #btn-module { display: none; }
   .blocklyDropDownDiv:has(.taas-pop) > .blocklyDropDownContent { max-height: none; }
   .taas-piano-popup { width: min(340px, calc(100vw - 40px)); }
   .taas-piano-keys { height: 120px; }
-  .taas-slider-row input[type="range"] { min-height: 40px; }
-  .taas-colour-swatch { min-width: 30px; }
 }
 .taas-pop { box-sizing: border-box; max-width: calc(100vw - 24px); }
 .taas-steps-popup { grid-template-columns: minmax(0, 1fr); }
@@ -341,6 +312,5 @@ html:not([data-runtime="wasm"]) #btn-module { display: none; }
 .taas-steps-readout { white-space: nowrap; }
 @media (max-width: 700px), (pointer: coarse) {
   .blocklyDropDownDiv:has(.taas-pop) { width: max-content !important; }
-  .taas-colour-popup { width: min(300px, calc(100vw - 40px)); }
   .taas-steps-tools { gap: var(--space-1, 2px); }
 }

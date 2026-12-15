@@ -96,9 +96,16 @@ export async function verifyMedia(browser, url, { game = true } = {}) {
   assert.match(await page.locator('#asset-shelf-list li').first().textContent(), /Анимация: Мигание/);
   assert.match(animation, /^anim_[0-9a-f]{16}$/);
   if (game) {
-    await wavRow.locator('[data-media-use]').click();
+    async function insertOnStart(row) {
+      await row.locator('[data-media-use]').click();
+      await page.locator('#media-insert-event').selectOption('start');
+      assert.equal(await page.locator('#media-insert-owner').inputValue(), '1');
+      await page.locator('#media-insert-apply').click();
+    }
+    await insertOnStart(wavRow);
+    await ready(page, 'о.тыас("' + wav + '")');
     await assets(page).click();
-    await animationRow.locator('[data-media-use]').click();
+    await insertOnStart(animationRow);
     await ready(page, 'о.анимация("' + animation + '")');
     await ready(page, 'о.тыас("' + wav + '")');
     // Editing an already wired clip must refresh both code and the visible

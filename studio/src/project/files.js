@@ -1,7 +1,7 @@
 import { askPopup } from '../ui/popup.js';
 import { mountAssetPicker } from './asset-picker.js';
 import { assetsFor } from '../blockly/asset-fields.js';
-import { MAX_PROJECT_BYTES, readProject, saveBundle } from '../blockly/bundle.js';
+import { MAX_PROJECT_BYTES, prepareProject, saveBundle } from '../blockly/bundle.js';
 import { createSession, DRAFT_KEY } from './session.js';
 import { localProject, projectTitle, readLocalProject, sameTitle, suggestCopy } from './title.js';
 import { download } from '../ui/download.js';
@@ -9,7 +9,7 @@ import { download } from '../ui/download.js';
 export { download }; // Compatibility for callers of the old project API.
 
 export function mountProject({ B, workspace, open, onError, onApply, onAssets, t, toast, sprites, isBusy,
-  mediaAudio, onMediaUse, onExportHtml, installModule }) {
+  mediaAudio, onExportHtml, modules }) {
   const session = createSession(() => window.localStorage);
   const openButton = document.getElementById('btn-open-project');
   const fileMenu = document.getElementById('btn-file');
@@ -28,7 +28,7 @@ export function mountProject({ B, workspace, open, onError, onApply, onAssets, t
   let pending;
   let revision = 0;
   const picker = mountAssetPicker({ B, workspace, onError, onApply, onAssets, t, cancelOpen, onChange: flush, sprites, isBusy,
-    mediaAudio, onMediaUse });
+    mediaAudio });
 
   function cancelOpen() {
     pending?.abort();
@@ -178,14 +178,14 @@ export function mountProject({ B, workspace, open, onError, onApply, onAssets, t
         return;
       }
       const file = kind === 'draft' ? readLocalProject(text) : { text, name: projectTitle(filename) };
-      candidate = await readProject(B, file.text, undefined, installModule);
+      candidate = await prepareProject(B, file.text, modules);
       if (ticket !== opening) return;
       const trigger = kind === 'draft' ? resume : fileMenu;
       // After a version upgrade the normalized snapshot differs from the
       // original draft. Claim only the exact slot we just read, never a file.
       const draft = kind === 'draft' ? text : undefined;
       if (draft && session.current() !== draft) return;
-      if (await open(kind, candidate.workspace, candidate.assets, trigger, file.name, draft)) {
+      if (await open(kind, candidate.workspace, candidate.assets, trigger, file.name, draft, candidate.commit)) {
         toast(t(candidate.migrated ? 'projectMigrated' : kind === 'draft' ? 'draftRestored' : 'projectOpened'));
       }
     } catch (error) {

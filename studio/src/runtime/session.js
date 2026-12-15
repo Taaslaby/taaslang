@@ -95,7 +95,8 @@ export function createRunSession({ runtime, input, stage, output, status, t, deb
         lastTick = clock.performance.now();
         input.enable(false); // never carry keys/clicks across the pause boundary
         input.enable(true);
-        if (paused) { mediaAudio?.stop(); stage.silence?.(); }
+        if (paused) { mediaAudio?.stop(); stage.pauseSounds?.(); }
+        else stage.resumeSounds?.();
         describe();
       };
       ticket.single = () => tick(true);
@@ -166,6 +167,9 @@ export function createRunSession({ runtime, input, stage, output, status, t, deb
       if (!usesGame) stage.tones?.(result);
       if (usesStory) return showPage(ticket, result);
       if (usesGame) {
+        // A debugging session starts at frame zero. Audition its one-shot
+        // effects, but hold repeating music until the learner presses Resume.
+        if (debug && result.has_loop) stage.pauseSounds?.();
         stage.frame(result);
         if (result.has_loop || debug) return play(ticket, result);
       } else {

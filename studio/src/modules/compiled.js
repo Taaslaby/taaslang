@@ -54,8 +54,8 @@ export function mountModulePicker({ B, workspace, toolbox, generator, runtime, t
     demo.hidden = !selected;
   }
 
-  // Verifies the file in the VM, adds its blocks and returns an undo function.
-  async function accept(bytes, signal, current = () => true) {
+  // Inspection is read-only. A file import may still be rejected or superseded.
+  async function inspect(bytes, expectedName, signal, current = () => true) {
     if (isBusy()) throw new Error('moduleStop');
     if (bytes.length > LIMIT) throw new Error('moduleLarge');
     if (!globalThis.crypto?.subtle) throw new Error('moduleSecure');
@@ -66,8 +66,22 @@ export function mountModulePicker({ B, workspace, toolbox, generator, runtime, t
     const sha256 = Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('');
     if (!current()) return undefined;
     if (!info.ok) throw new Error(info.error);
-    if (isBusy()) throw new Error('moduleStop');
-    const { entry, undo } = addModule(B, generator, { ...info, sha256 }, bytes);
+    if (expectedName && info.name !== expectedName) throw new Error('bundleInvalid');
+    return () => {
+      if (isBusy()) throw new Error('moduleStop');
+      return addModule(B, generator, { ...info, sha256 }, bytes);
+    };
+  }
+
+  function refresh() {
+    displayToolbox();
+    showConnected();
+  }
+
+  async function accept(bytes, ticket) {
+    const register = await inspect(bytes, null, ticket.signal, () => ticket === pending);
+    if (!register || ticket !== pending) return;
+    const { entry, undo } = register();
     try {
       displayToolbox();
     } catch (error) {
@@ -77,7 +91,6 @@ export function mountModulePicker({ B, workspace, toolbox, generator, runtime, t
     }
     selected = entry;
     showConnected();
-    return () => { undo(); displayToolbox(); showConnected(); };
   }
 
   choose.addEventListener('click', () => input.click());
@@ -93,7 +106,7 @@ export function mountModulePicker({ B, workspace, toolbox, generator, runtime, t
       if (file.size > LIMIT) throw new Error('moduleLarge');
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (ticket !== pending) return;
-      await accept(bytes, ticket.signal, () => ticket === pending);
+      await accept(bytes, ticket);
     } catch (error) {
       if (ticket === pending) onError(t(error.message));
     } finally {
@@ -106,8 +119,7 @@ export function mountModulePicker({ B, workspace, toolbox, generator, runtime, t
   demo.addEventListener('click', () => open(selected.example ? selected.example() : example(selected.blocks[0])));
   return {
     cancelPending,
-    // A module file carried by an opened project.
-    connect: bytes => accept(bytes),
+    inspect, refresh,
     async prepare(signal) {
       // A stopped Worker loses its module cache. Rehydrate only accepted bytes.
       for (const { info, bytes } of registeredModules()) {

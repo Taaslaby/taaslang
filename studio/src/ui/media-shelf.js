@@ -14,7 +14,7 @@ const caption = (button, label) => {
   button.setAttribute('aria-label', label);
 };
 
-export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, onError, audio }) {
+export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, audio }) {
   const root = document.getElementById('media-shelf');
   if (!root) return { refresh() {}, cancel() {} };
   const toolbar = make('div', 'media-shelf-toolbar');
@@ -148,14 +148,15 @@ export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, onErro
         row.append(change);
       }
       if (onUse) {
-        const use = button('+', 'primary', () => {
+        const use = button(t('mediaInsertIntoScript'), 'secondary', () => {
           if (!canEdit()) return;
           cancel();
-          try { onUse(record); } catch (error) { onError(error); }
+          onUse(record.id, () => list.querySelector('[data-media-use="' + record.id + '"]'));
         });
+        use.setAttribute('aria-haspopup', 'dialog');
         use.dataset.mediaUse = record.id;
         use.dataset.mediaAction = record.id + '-use';
-        caption(use, t('mediaUse') + ': ' + record.name);
+        caption(use, t('mediaInsertIntoScript') + ': ' + record.name);
         use.disabled = !allowed;
         row.append(use);
       }

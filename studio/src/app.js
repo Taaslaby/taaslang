@@ -68,8 +68,8 @@ const library = mountLibraryMenu({
 });
 const project = mountProject({
   B, workspace, open, t, toast: controls.toast, sprites, isBusy: session.busy,
-  mediaAudio, onMediaUse: sprites.useMedia,
-  installModule: modules?.connect,
+  mediaAudio,
+  modules,
   onExportHtml(title) {
     const program = editor.read();
     return exportStandaloneHtml({
@@ -96,7 +96,7 @@ const project = mountProject({
       'bundleLegacy', 'bundleLegacyCostume', 'bundleLegacyLimit', 'bundleLegacyTarget', 'bundleUnknownBlock',
       'assetLarge', 'assetFull', 'assetMissing', 'assetObjectLocked', 'assetDropOutside', 'assetDropOne',
       'mediaWavInvalid', 'mediaWavLarge', 'mediaNameInvalid', 'mediaNameTaken', 'mediaAudioUnavailable',
-      'mediaAnimationInvalid', 'mediaNeedPictures', 'mediaMissing', 'mediaFull', 'mediaChooseSprite', 'mediaScriptBlocked',
+      'mediaAnimationInvalid', 'mediaNeedPictures', 'mediaMissing', 'mediaFull', 'mediaInsertStale', 'mediaInsertUnavailable',
       'pixelSizeError', 'pixelFileError', 'pixelDuplicateImage'].includes(error.message)
       ? error.message : 'bundleInvalid';
     output.error(t(key));
@@ -104,8 +104,9 @@ const project = mountProject({
 });
 
 // Finish the workspace transaction before touching the draft or current run.
-function open(name, state = PRESETS[name], imported, opener, stem, draft) {
-  return project.switchWhenSafe(() => apply(name, state, imported, stem, draft), opener);
+function open(name, state = PRESETS[name], imported, opener, stem, draft, commit) {
+  const load = () => apply(name, state, imported, stem, draft);
+  return project.switchWhenSafe(commit ? () => commit(load) : load, opener);
 }
 
 function apply(name, state, imported, stem, draft) {

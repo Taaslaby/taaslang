@@ -39,7 +39,7 @@ export function pixelSize({ width, height }, dpr) {
   };
 }
 
-function enter(ctx, fit, bounds) {
+export function enter(ctx, fit, bounds) {
   ctx.translate(fit.left, fit.top);
   ctx.scale(fit.scale, fit.scale);
   ctx.beginPath();

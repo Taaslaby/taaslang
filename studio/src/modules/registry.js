@@ -48,9 +48,8 @@ export const compiledModuleStyles = () =>
     .map(entry => buildIconStyle(entry.manifest, entry.iconClass))
     .join('\n');
 
-// Validate all references before suggesting a reconnect. Never load a file
-// or execute code from a project; the user must select the exact module.
-export function requireModules(refs) {
+// Validate all names before hashing or asking the VM to inspect any bytes.
+function validateNames(refs) {
   if (!Array.isArray(refs) || refs.length > MODULE_LIMIT) throw new Error('bundleInvalid');
   const seen = new Set();
   for (const ref of refs) {
@@ -60,6 +59,10 @@ export function requireModules(refs) {
         !digest(ref.fingerprint) || seen.has(ref.name)) throw new Error('bundleInvalid');
     seen.add(ref.name);
   }
+}
+
+export function requireModules(refs) {
+  validateNames(refs);
   for (const { name, fingerprint } of refs) {
     if (moduleByName(name)?.sha256 !== fingerprint) throw new Error('moduleReconnect:' + name);
   }
@@ -78,31 +81,71 @@ function checkRefs(refs) {
   }
 }
 
-// Connects the modules a project brings with it. A module already connected
-// under that name must be the very same file; nothing is replaced silently.
-// `install(bytes)` verifies the file in the VM and returns an undo function.
-export async function connectModules(refs, install) {
+// No mutation across an await. Even a module already in the palette must
+// have valid embedded bytes: a damaged file must not depend on tab history.
+async function resolveModules(refs, installer) {
   checkRefs(refs);
+  const required = refs.map(({ name, fingerprint }) => ({ name, fingerprint }));
+  validateNames(required);
+  const pending = [];
+  for (const { name, fingerprint, data } of refs) {
+    const current = moduleByName(name);
+    if (current ? current.sha256 !== fingerprint : !data || !installer) {
+      throw new Error('moduleReconnect:' + name);
+    }
+    if (!data) continue;
+    const bytes = Uint8Array.from(atob(data), ch => ch.charCodeAt(0));
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    const sha256 = Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('');
+    if (sha256 !== fingerprint) throw new Error('bundleInvalid');
+    if (!current) pending.push({ name, bytes });
+  }
+  return { required, pending };
+}
+
+// Non-interactive loader: a successful read owns all its connections.
+export async function connectModules(refs, install) {
+  const { required, pending } = await resolveModules(refs, install);
   const undo = [];
   const rollback = () => { while (undo.length) undo.pop()(); };
   try {
-    for (const { name, fingerprint, data } of refs) {
-      const current = moduleByName(name);
-      if (current?.sha256 === fingerprint) continue;
-      if (current || !data || !install) throw new Error('moduleReconnect:' + name);
-      const bytes = Uint8Array.from(atob(data), ch => ch.charCodeAt(0));
-      const hash = await crypto.subtle.digest('SHA-256', bytes);
-      const sha256 = Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('');
-      if (sha256 !== fingerprint) throw new Error('bundleInvalid');
-      undo.push(await install(bytes));
-      if (moduleByName(name)?.sha256 !== fingerprint) throw new Error('bundleInvalid');
-    }
-    requireModules(refs.map(({ name, fingerprint }) => ({ name, fingerprint })));
+    for (const { bytes } of pending) undo.push(await install(bytes));
+    requireModules(required);
   } catch (error) {
     rollback();
     throw error;
   }
   return rollback;
+}
+
+// Browser import: inspect first. Blockly definitions are necessary even to
+// validate a scratch workspace, but must never leak across a confirmation,
+// decode, or another ticket. A registration returns an empty undo if someone
+// connected that exact module in the meantime, and rejects a conflicting one.
+export async function stageModules(refs, picker) {
+  const { required, pending } = await resolveModules(refs, picker?.inspect);
+  const register = [];
+  for (const { name, bytes } of pending) register.push(await picker.inspect(bytes, name));
+
+  return function withModules(apply, publish = false) {
+    const undo = [];
+    let committed = false;
+    try {
+      for (const install of register) undo.push(install().undo);
+      requireModules(required);
+      if (publish && undo.length) picker.refresh();
+      // Synchronous by design: no user or runtime operation can observe an
+      // intermediate catalogue. Only an accepted editor load transfers ownership.
+      const result = apply();
+      committed = publish && result === true;
+      return result;
+    } finally {
+      if (!committed) {
+        while (undo.length) undo.pop()();
+        if (publish && register.length) picker.refresh();
+      }
+    }
+  };
 }
 
 export function equalBytes(a, b) {

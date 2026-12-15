@@ -1,6 +1,8 @@
 import { askPopup } from './popup.js';
 import { resolveText } from '../lang/messages.js';
 import { mountValuePickerDemo } from './value-picker.js';
+import { mountColourPickerDemo } from './color-picker.js';
+import { createValueSlider } from './value-slider.js';
 import { mountCodeView, mountLogView } from './text-panes.js';
 import { mountFinder } from './palette-finder.js';
 
@@ -61,6 +63,10 @@ byId('show').addEventListener('click', async () => {
 // use the real highlighter's UTF-8 byte coordinates, not JS offsets.
 const t = key => resolveText(key, 'ru');
 mountValuePickerDemo({ root: byId('value-picker-demo'), t });
+mountColourPickerDemo({ root: byId('kit-colour'), t });
+const sliderDemo = byId('kit-slider');
+sliderDemo.append(createValueSlider({ min: -180, max: 180, step: 1, value: 45,
+  label: t('game.angle'), onChange: value => value }).root);
 const code = mountCodeView({ view: byId('kit-code'), t });
 const log = mountLogView({ view: byId('kit-output'), t });
 let source = '';

@@ -9,7 +9,7 @@
     "tokens:check": "node scripts/tokens.js --check",
     "modules:build": "node scripts/modules.js --build",
     "modules:check": "node scripts/modules.js --check",
-    "test": "npm run tokens:check && npm run modules:check && node --test tests/library.test.js tests/pickers.test.js tests/blocks.test.js tests/viewport.test.js tests/project.test.js tests/tokens.test.js tests/icons.test.js tests/diagnostics.test.js tests/code-markup.test.js tests/editor.test.js tests/session.test.js tests/story.test.js tests/assets.test.js tests/media.test.js tests/pixel-grid.test.js tests/pixel-document.test.js tests/sprites.test.js tests/sprite-events.test.js tests/platformer.test.js tests/functions.test.js tests/input.test.js tests/scene.test.js tests/data-blocks.test.js tests/i18n.test.js",
+    "test": "npm run tokens:check && npm run modules:check && node --test tests/library.test.js tests/pickers.test.js tests/blocks.test.js tests/viewport.test.js tests/project.test.js tests/tokens.test.js tests/icons.test.js tests/diagnostics.test.js tests/code-markup.test.js tests/editor.test.js tests/session.test.js tests/sound.test.js tests/story.test.js tests/assets.test.js tests/media.test.js tests/pixel-grid.test.js tests/pixel-document.test.js tests/sprites.test.js tests/sprite-events.test.js tests/platformer.test.js tests/functions.test.js tests/input.test.js tests/scene.test.js tests/data-blocks.test.js tests/i18n.test.js",
     "test:browser": "node --test tests/browser.test.js",
     "test:wasm": "node --test --test-concurrency=1 tests/wasm.browser.test.js tests/palette.browser.test.js tests/registry.browser.test.js tests/functions.browser.test.js tests/appearance.browser.test.js tests/operators.browser.test.js",
     "build:wasm": "node scripts/build-wasm.js",

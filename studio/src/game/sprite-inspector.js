@@ -6,7 +6,7 @@ import { afterSceneRecorded, sceneOf, setScene } from './scene-store.js';
 import { askPopup } from '../ui/popup.js';
 import { scriptContext, scriptOutline } from '../blockly/script-index.js';
 import { actorNameError, refreshActorLabels } from '../blockly/actor-names.js';
-import { connectMedia, connectNextCostume, ensureScript, findScript, revealScript } from '../blockly/sprite-events.js';
+import { connectNextCostume, ensureScript, findScript, revealScript } from '../blockly/sprite-events.js';
 import { mountScope } from '../ui/scope.js';
 import { assetsFor } from '../blockly/asset-fields.js';
 import { appendHud, editSprite, spriteModel } from '../blockly/sprite-model.js';
@@ -728,14 +728,30 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     queued = true;
     queueMicrotask(() => { if (queued && !playing) refresh(true, item?.id, true); });
   });
+  // A media decision can outlive a project or a scene. Serialize at the
+  // boundaries, not on pointer movement or every repaint of the chooser.
+  function mediaContext() {
+    const scene = activeScene;
+    const model = spriteModel(B, workspace, scene);
+    const snapshot = JSON.stringify(model?.state);
+    const sceneState = sceneOf(workspace);
+    const roots = workspace.getTopBlocks(false);
+    return {
+      selected: item?.id,
+      actors: (editable() ? model?.plan?.items ?? [] : []).filter(o => !o.platform).map(o => ({
+        id: o.id, label: name(o), icon: () => icon({ id: o.id, asset: o.costume ?? o.asset }),
+      })),
+      unchanged: () => editable() && activeScene === scene &&
+        (!sceneState.nodes.length || sceneOf(workspace) === sceneState) &&
+        roots.every(block => workspace.getBlockById(block.id) === block) &&
+        JSON.stringify(spriteModel(B, workspace, scene)?.state) === snapshot,
+    };
+  }
+
   return {
-    refresh, choices, canPlaceAsset, placeAsset, revealAssetObject, assetDropPoint,
+    refresh, choices, canPlaceAsset, placeAsset, revealAssetObject, assetDropPoint, mediaContext,
+    revealMedia(block) { outline(); openScript(block); },
     costumeName: key => key === 'coin' ? t('coinName') : key === 'platform' ? t('game.platform') : skinName(key),
-    useMedia(entry) {
-      if (!editable() || !item || item.platform) throw new Error('mediaChooseSprite');
-      const script = connectMedia(B, workspace, item.id, entry);
-      openScript(script);
-    },
     loaded() { lastContact = lastReceiver = null; refresh(false, 1, false, true); },
     running(on) {
       if (playing === on) return;

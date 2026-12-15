@@ -1,4 +1,6 @@
 import { MAX_ITEMS } from '../game/sprites.js';
+import { WAV_ID, ANIMATION_ID } from '../project/media-registry.js';
+import { assetsFor } from './asset-fields.js';
 // Sprite scripts are ordinary top-level hats on the existing workspace.
 // Opening an existing script only navigates; it never replaces blocks.
 const types = {
@@ -71,35 +73,57 @@ export function ensureScript(B, workspace, owner, event, afterId, emptyClick = f
   }
 }
 
-// The shortcut is a real Blockly connection, not a second scripting path.
-// A late click cannot overwrite a command or edit another actor's script.
-// A shelf action creates one ordinary command, not hidden runtime state.
-// Existing scripts are never replaced. Creating and wiring it is one Undo.
-export function connectMedia(B, workspace, owner, entry) {
-  if (!Number.isInteger(owner) || owner < 1 || owner > MAX_ITEMS) throw new Error('mediaChooseSprite');
-  const spec = entry.id.startsWith('wav_')
-    ? { type: 'taas_game_sound', fields: { SOUND: entry.id } }
-    : { type: 'taas_sprite_animation', fields: { ANIMATION: entry.id } };
-  const hat = findScript(workspace, owner, 'start');
-  let end = hat?.getInputTargetBlock('BODY');
+// The menu can only target a top-level start/click for the exact object.
+const mediaType = event => event === 'click' ? types.click : event === 'start' ? types.start : null;
+
+function mediaSocket(hat) {
+  let end = hat.getInputTargetBlock('BODY');
   while (end?.getNextBlock()) end = end.getNextBlock();
-  const socket = end ? end.nextConnection : hat?.getInput('BODY')?.connection;
-  if (hat && (!hat.isEnabled() || !socket || socket.isConnected())) throw new Error('mediaScriptBlocked');
+  const socket = end ? end.nextConnection : hat.getInput('BODY')?.connection;
+  return socket && !socket.isConnected() ? socket : null;
+}
+
+export function mediaScripts(workspace, owner, event) {
+  const type = mediaType(event);
+  if (!type) return [];
+  return workspace.getTopBlocks(true)
+    .filter(hat => hat.type === type && Number(hat.getFieldValue('OWNER')) === owner)
+    .map(hat => {
+      const enabled = hat.isEnabled() && !hat.getInheritedDisabled();
+      return { hat, enabled, accepts: enabled && !!mediaSocket(hat) };
+    });
+}
+
+// One ordinary statement and, only when needed, one empty event hat.
+// Do not choose a different hat if the requested one no longer matches.
+export function connectMedia(B, workspace, { owner, event, scriptId }, id) {
+  const type = mediaType(event);
+  if (!type || !Number.isInteger(owner) || owner < 1 || owner > MAX_ITEMS) throw new Error('mediaInsertStale');
+  const spec = WAV_ID.test(id)
+    ? { type: 'taas_game_sound', fields: { SOUND: id } }
+    : ANIMATION_ID.test(id) ? { type: 'taas_sprite_animation', fields: { ANIMATION: id } } : null;
+  if (!spec || !assetsFor(workspace)?.findMedia(id)) throw new Error('mediaMissing');
+  const scripts = mediaScripts(workspace, owner, event);
+  const create = scriptId === null;
+  const target = scripts.find(({ hat }) => hat.id === scriptId);
+  const socket = target?.accepts ? mediaSocket(target.hat) : null;
+  if (create ? scripts.some(script => script.enabled) : !socket) throw new Error('mediaInsertStale');
   const group = B.Events.getGroup();
   if (!group) B.Events.setGroup(true);
   try {
-    if (!hat) {
-      return B.serialization.blocks.append({
-        ...freePlace(workspace), type: types.start, fields: { OWNER: String(owner) },
+    if (create) {
+      const hat = B.serialization.blocks.append({
+        ...freePlace(workspace), type, fields: { OWNER: String(owner) },
         inputs: { BODY: { block: spec } },
       }, workspace, { recordUndo: true });
+      return hat.getInputTargetBlock('BODY');
     }
     const block = B.serialization.blocks.append(spec, workspace, { recordUndo: true });
     if (!socket.connect(block.previousConnection)) {
       block.dispose(false);
-      throw new Error('mediaScriptBlocked');
+      throw new Error('mediaInsertUnavailable');
     }
-    return hat;
+    return block;
   } finally {
     if (!group) B.Events.setGroup(false);
   }
