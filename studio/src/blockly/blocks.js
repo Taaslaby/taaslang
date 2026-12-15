@@ -6,6 +6,7 @@ import { STORY_BLOCKS, storyBlocks } from '../story/blocks.js';
 import { gameBlocks, gameToolbox } from '../modules/game.js';
 import { extractBlockStem, sakhaAblativeSuffix } from '../lang/morphology.js';
 import { blockTip } from '../lang/messages.js';
+import { registerDataBlocks } from './data-blocks.js';
 import { COLORS, themeValue } from './theme.js';
 
 export { COLORS };
@@ -21,7 +22,7 @@ function collectWorkspaceVars(workspace, currentVal) {
       if (b.type === 'taas_var_decl' || b.type === 'taas_const_decl') {
         const n = (b.getFieldValue('NAME') || '').trim();
         if (n) names.add(n);
-      } else if (b.type === 'taas_for_range') {
+      } else if (b.type === 'taas_for_range' || b.type === 'taas_for_each') {
         const n = (b.getFieldValue('VAR') || '').trim();
         if (n) names.add(n);
       } else if (b.type === 'taas_func_def') {
@@ -90,6 +91,7 @@ export function registerTaasBlocks() {
   registerFunctionCalls(B, COLORS.functions);
   registerActorFields(B);
   registerValuePickerFields(B);
+  registerDataBlocks(B, createDynamicVarDropdown);
   B.defineBlocksWithJsonArray([
     // ── Түбэлтэ (События) ───────────────────────────────────────────────
     {
@@ -516,6 +518,7 @@ export const TOOLBOX = {
           inputs: { FROM: numShadow(1), TO: numShadow(5) },
         },
         { kind: 'block', type: 'taas_while' },
+        { kind: 'block', type: 'taas_for_each', inputs: { LIST: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } } } },
         { kind: 'block', type: 'taas_break' },
         { kind: 'block', type: 'taas_continue' },
       ],
@@ -551,6 +554,15 @@ export const TOOLBOX = {
         { kind: 'block', type: 'taas_logic' },
         { kind: 'block', type: 'taas_not' },
         { kind: 'block', type: 'taas_join', inputs: { A: txtShadow('Монета: '), B: numShadow(0) } },
+        { kind: 'label', text: 'Математика' },
+        { kind: 'block', type: 'taas_math', inputs: { X: numShadow(-5) } },
+        { kind: 'block', type: 'taas_minmax', inputs: { A: numShadow(3), B: numShadow(7) } },
+        { kind: 'block', type: 'taas_to_number', inputs: { VAL: txtShadow('42') } },
+        { kind: 'block', type: 'taas_to_text', inputs: { VAL: numShadow(42) } },
+        { kind: 'label', text: 'Тиэкис' },
+        { kind: 'block', type: 'taas_text_split', inputs: { TEXT: txtShadow('кыыл,балык,көтөр'), SEP: txtShadow(',') } },
+        { kind: 'block', type: 'taas_text_replace', inputs: { TEXT: txtShadow('Дорообо, Дойду!'), FROM: txtShadow('Дойду'), TO: txtShadow('доҕор') } },
+        { kind: 'block', type: 'taas_text_find', inputs: { TEXT: txtShadow('Дорообо'), PART: txtShadow('роо') } },
       ],
     },
     {
@@ -563,6 +575,14 @@ export const TOOLBOX = {
         { kind: 'block', type: 'taas_const_decl', inputs: { VAL: numShadow(5) } },
         { kind: 'block', type: 'taas_var_set', inputs: { VAL: numShadow(1) } },
         { kind: 'block', type: 'taas_var_get' },
+        { kind: 'label', text: 'Тиһиктэр' },
+        { kind: 'block', type: 'taas_list_empty' },
+        { kind: 'block', type: 'taas_list_new', inputs: { ITEM0: numShadow(1), ITEM1: numShadow(2), ITEM2: numShadow(3) } },
+        { kind: 'block', type: 'taas_list_add', inputs: { LIST: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } }, VAL: numShadow(4) } },
+        { kind: 'block', type: 'taas_list_get', inputs: { LIST: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } }, INDEX: numShadow(0) } },
+        { kind: 'block', type: 'taas_list_set', inputs: { INDEX: numShadow(0), VAL: numShadow(10) } },
+        { kind: 'block', type: 'taas_length', inputs: { VAL: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } } } },
+        { kind: 'block', type: 'taas_contains', inputs: { ITEM: numShadow(2), LIST: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } } } },
       ],
     },
     {

@@ -42,7 +42,7 @@ test('Локализация: все ссылки в index.html и blockTip(...)
     const key = match[1];
     assert.ok(key in UI_TEXT.sah || key in TOKENS.sah, `index.html ссылается на неизвестный ключ ${key}`);
   }
-  for (const file of ['../src/blockly/blocks.js', '../src/blockly/function-calls.js', '../src/story/blocks.js']) {
+  for (const file of ['../src/blockly/blocks.js', '../src/blockly/function-calls.js', '../src/blockly/data-blocks.js', '../src/story/blocks.js']) {
     const source = await read(file);
     for (const match of source.matchAll(/blockTip\('([^']+)'\)/g)) {
       const key = match[1];

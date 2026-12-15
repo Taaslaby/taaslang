@@ -6,6 +6,7 @@ import { sceneToTaas } from '../game/scene.js';
 import { actorReferences } from './actor-refs.js';
 import { sceneOf } from '../game/scene-store.js';
 import { callSlots } from './function-calls.js';
+import { installDataGenerator } from './data-blocks.js';
 
 import { moduleGenerators } from '../modules/registry.js';
 
@@ -292,6 +293,7 @@ export function createTaasGenerator() {
     return `алҕас_суруй(${val})\n`;
   };
 
+  installDataGenerator(gen, ORDER, sanitizeIdent);
   moduleGenerators(gen);
   return gen;
 }
@@ -304,7 +306,7 @@ function definitionArities(topBlocks, allBlocks) {
     if (block.isEnabled() && !block.getInheritedDisabled()) {
       if (['taas_var_decl', 'taas_const_decl', 'taas_var_set'].includes(block.type)) {
         hidden.add(sanitizeIdent(block.getFieldValue('NAME'), ''));
-      } else if (block.type === 'taas_for_range') {
+      } else if (block.type === 'taas_for_range' || block.type === 'taas_for_each') {
         hidden.add(sanitizeIdent(block.getFieldValue('VAR'), ''));
       } else if (block.type === 'taas_func_def') {
         for (const param of sanitizeParamList(block.getFieldValue('PARAMS')).split(', ')) hidden.add(param);
