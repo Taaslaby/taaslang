@@ -169,6 +169,7 @@ impl Scene {
     /// One JSON frame: the world, the camera and every live object.
     pub(crate) fn render(
         &mut self,
+        vm: &Vm,
         has_loop: bool,
         output: &[String],
         errors: &[String],
@@ -181,7 +182,7 @@ impl Scene {
             self.width, self.height, camera.x, camera.y, camera.width, camera.height
         );
         if let Some(trace) = self.trace.as_mut() {
-            trace.write(&mut out);
+            trace.write(vm, &mut out);
         }
         if let Some(id) = &self.background {
             let _ = write!(out, r#""background":{},"#, crate::json_str(id));
@@ -996,7 +997,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let text = scene
             .lock()
             .map_err(|_| LOCK)?
-            .render(true, &output, &errors);
+            .render(vm, true, &output, &errors);
         writeln!(stdout, "{text}")
             .and_then(|_| stdout.flush())
             .map_err(|e| e.to_string())

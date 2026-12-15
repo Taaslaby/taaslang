@@ -669,4 +669,19 @@ fn debug_reports_only_calls_executed_in_this_frame_and_keeps_real_owners() {
     ok(&traced);
     assert!(traced.contains(r#""omitted":36"#));
     assert_eq!(traced.matches("taas_game_sound").count(), 64);
+
+    let with_vars = format!(
+        r#"{GAME}баар очко = 10
+о.спрайт(1, "fox", 50, 50)
+үлэ шаг(dt) {{ очко += 5 }}
+о.кадр(1, шаг)"#
+    );
+    let v0 = rt.debug_start(&with_vars);
+    ok(&v0);
+    assert!(v0.contains(r#""vars":[{"name":"очко","value":"10"}]"#), "{v0}");
+    let v1 = rt.step("0 0.04");
+    ok(&v1);
+    assert!(v1.contains(r#""vars":[{"name":"очко","value":"15"}]"#), "{v1}");
+    ok(&rt.stop());
+    assert!(!rt.start(&with_vars).contains(r#""vars""#));
 }

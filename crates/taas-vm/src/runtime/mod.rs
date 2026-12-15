@@ -332,6 +332,16 @@ impl Vm {
         self.globals.get(name).cloned()
     }
 
+    /// Пользовательские глобальные переменные, объявленные программой.
+    pub fn declared_global_values(&self) -> Vec<(String, Value)> {
+        let mut names: Vec<&String> = self.declared_globals.iter().collect();
+        names.sort();
+        names
+            .into_iter()
+            .filter_map(|name| self.globals.get(name).map(|v| (name.clone(), v.clone())))
+            .collect()
+    }
+
     /// Задаёт глобальное слово до запуска.
     pub fn set_global(&mut self, name: &str, value: Value) {
         self.globals.insert(name.to_string(), value);

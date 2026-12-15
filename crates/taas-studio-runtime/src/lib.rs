@@ -226,7 +226,7 @@ fn api_game_start(state: &mut StudioRuntime, src: &str, debug: bool) -> String {
         .lock()
         .map(|mut s| {
             let has_loop = s.has_loop();
-            (has_loop, s.render(has_loop, &output, &errors))
+            (has_loop, s.render(&vm, has_loop, &output, &errors))
         })
         .map_err(drop);
     let Ok((has_loop, frame)) = rendered else {
@@ -302,7 +302,7 @@ fn api_game_step(state: &mut StudioRuntime, payload: &str) -> String {
     }
     let (output, errors) = (session.vm.take_output(), session.vm.take_error_output());
     match session.scene.lock() {
-        Ok(mut scene) => scene.render(true, &output, &errors),
+        Ok(mut scene) => scene.render(&session.vm, true, &output, &errors),
         Err(_) => r#"{"ok":false,"error":"Сцена недоступна"}"#.into(),
     }
 }

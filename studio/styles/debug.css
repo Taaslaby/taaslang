@@ -27,6 +27,29 @@
 #debug-panel [aria-disabled=true] { opacity: .62; cursor: default; }
 #debug-panel :focus-visible { outline: var(--focus-ring-width) solid var(--focus); }
 #debug-omitted { color: var(--muted); }
+.debug-vars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+.debug-vars[hidden] { display: none; }
+.debug-var {
+  display: inline-flex;
+  align-items: baseline;
+  padding: var(--space-1) var(--space-4);
+  border: var(--stroke-thin) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--ui-paper);
+  font-size: var(--type-detail);
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.debug-var.is-changed {
+  border-color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent) 18%, var(--ui-paper));
+}
 .stage-card.is-expanded #debug-panel { width: min(100%, 560px); margin-inline: auto; max-height: 40%; }
 .stage-card:is(.is-expanded, .is-story) #btn-debug { display: none; }
 #blockly-div .taas-debug-current > .blocklyPath {

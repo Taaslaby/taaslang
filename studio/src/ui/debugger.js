@@ -10,8 +10,9 @@ export function mountDebugger({ workspace, t, assetName, launch, toggle, step })
   const advance = byId('debug-step'), pause = byId('debug-toggle');
   const calls = byId('debug-calls'), reveal = byId('debug-show');
   const objects = byId('debug-objects'), detail = byId('debug-state');
+  const varsBox = byId('debug-vars');
   const counter = byId('debug-count'), missed = byId('debug-omitted');
-  let highlighted, lookup, source, current, previous, selectedId;
+  let highlighted, lookup, source, current, previous, selectedId, prevVars = new Map();
   const objectName = o => '#' + o.id + ' ' + (o.name || assetName(o.costume) || o.costume);
 
   function highlight(block) {
@@ -63,6 +64,24 @@ export function mountDebugger({ workspace, t, assetName, launch, toggle, step })
     objects.replaceChildren(...frame.objects.map(o => new Option(objectName(o), String(o.id))));
     if (selectedId != null && frame.objects.some(o => o.id === selectedId)) objects.value = String(selectedId);
     byId('debug-snapshot').hidden = !frame.objects.length;
+    const vars = frame.vars ?? [];
+    if (varsBox) {
+      varsBox.hidden = !vars.length;
+      const nextMap = new Map();
+      const pills = vars.map(({ name, value }) => {
+        nextMap.set(name, value);
+        const pill = document.createElement('span');
+        pill.className = 'debug-var' + (prevVars.has(name) && prevVars.get(name) !== value ? ' is-changed' : '');
+        const key = document.createElement('b');
+        key.textContent = name;
+        const val = document.createElement('span');
+        val.textContent = ' = ' + value;
+        pill.append(key, val);
+        return pill;
+      });
+      varsBox.replaceChildren(...pills);
+      if (retained == null) prevVars = nextMap;
+    }
     trace();
   }
 
@@ -97,6 +116,8 @@ export function mountDebugger({ workspace, t, assetName, launch, toggle, step })
     for (const key of ['frame', 'owner', 'paused', 'pending']) delete panel.dataset[key];
     calls.replaceChildren();
     objects.replaceChildren();
+    if (varsBox) { varsBox.replaceChildren(); varsBox.hidden = true; }
+    prevVars = new Map();
     detail.textContent = '';
   }
   launchButton.addEventListener('click', launch);
