@@ -1,4 +1,5 @@
 import { paintRect, paintSprite, spriteSize } from './sprites.js';
+import { paintHudItems, paintSpriteSpeech } from './hud.js';
 import { drawBackground } from '../render/background.js';
 import { Viewport2D } from '../render/viewport.js';
 import { gameFrame, SCREEN } from './frame.js';
@@ -156,14 +157,18 @@ function drawWorld(ctx, { camera, world, objects, selection }, picture) {
     else paintSprite(ctx, o, picture(o.costume)?.image);
     if (o.template) ctx.restore();
   }
-  if (selection) {
+  for (const o of objects) {
+    if (o.visible && !o.blink && o.say) paintSpriteSpeech(ctx, o);
+  }
+  if (selection?.item) {
     // A transient affordance only. No selection outline in a running frame.
     const { item, focus, paper } = selection;
     ctx.save();
     ctx.translate(item.x, item.y);
     ctx.beginPath();
-    if (item.shape === 'rect') {
-      const hw = item.w / 2 + 2, hh = item.h / 2 + 2;
+    if (item.shape === 'rect' || (item.scene && item.solid)) {
+      const w = item.w ?? 32, h = item.h ?? 32;
+      const hw = w / 2 + 2, hh = h / 2 + 2;
       ctx.rect(-hw, -hh, hw * 2, hh * 2);
       ctx.lineWidth = 4;
       ctx.strokeStyle = paper;
@@ -173,6 +178,9 @@ function drawWorld(ctx, { camera, world, objects, selection }, picture) {
       ctx.stroke();
       ctx.fillStyle = focus;
       for (const sx of [-hw, hw]) ctx.fillRect(sx - 3, -4, 6, 8);
+      if (item.scene && item.solid) {
+        for (const sy of [-hh, hh]) ctx.fillRect(-4, sy - 3, 8, 6);
+      }
     } else {
       const r = spriteSize() * (item.scale ?? 1) / 2 + 3;
       ctx.rotate((item.angle ?? 0) * Math.PI / 180);
@@ -194,6 +202,8 @@ function drawWorld(ctx, { camera, world, objects, selection }, picture) {
 }
 
 function drawSpeech(ctx, frame, { width: w, height: h }) {
+  // Экранный HUD (текст, шкалы, кнопки) от о.худ_*
+  paintHudItems(ctx, frame.hud, frame.selection);
   // Облачко надписи от о.суруй(...)
   if (frame.text) {
     ctx.save();
@@ -202,7 +212,7 @@ function drawSpeech(ctx, frame, { width: w, height: h }) {
     const textWidth = Math.min(w - 36, ctx.measureText(frame.text).width);
     const boxW = textWidth + padX * 2;
     const boxH = 28;
-    const boxX = 12, boxY = 10;
+    const boxX = 12, boxY = frame.hud?.length ? h - boxH - 10 : 10;
     ctx.fillStyle = 'rgba(23, 33, 43, 0.88)';
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 5);
@@ -244,6 +254,15 @@ export class StageView {
   // writing to Blockly. Recenter from the new blocks only on commit.
   edit(item, colours) {
     if (!item) return this.viewport.present(this.state);
+    if (item.hud) {
+      const hudItem = item.hud;
+      const frame = {
+        ...this.state,
+        selection: { hud: hudItem, ...colours },
+        hud: (this.state.hud ?? []).map(h => h.id === hudItem.id ? { ...h, ...hudItem } : h),
+      };
+      return this.viewport.present(frame);
+    }
     const frame = { ...this.state, selection: { item, ...colours } };
     frame.objects = frame.objects.map(o => o.id === item.id
       ? { ...o, x: item.x, y: item.y, ...(item.w != null && { w: item.w, h: item.h }) } : o);

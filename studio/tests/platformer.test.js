@@ -153,3 +153,75 @@ test('Платформа: перенос и изменение ширины об
   ws.undo(false);
   assert.equal(generateTaasProgram(ws, createTaasGenerator(), ws.getAllBlocks(false)).code, oldCode);
 });
+
+test('PNG-объект сцены превращается в платформу и ресайзится одним Undo', async t => {
+  const { spriteModel, editSprite } = await import('../src/blockly/sprite-model.js');
+  const { setScene, sceneOf } = await import('../src/game/scene-store.js');
+  const { isSizedPlatform } = await import('../src/game/sprites.js');
+  const { generateTaasProgram } = await import('../src/blockly/generator.js');
+  const ws = new Blockly.Workspace();
+  t.after(() => ws.dispose());
+  setScene(Blockly, ws, {
+    ...sceneOf(ws),
+    nodes: [{ id: 1, x: 180, y: 220, costume: 'default', name: 'Таас' }],
+  });
+  const before = spriteModel(Blockly, ws).plan;
+  assert.ok(editSprite(Blockly, ws, before, { kind: 'platform-toggle', id: 1, enabled: true }));
+  const toggled = spriteModel(Blockly, ws).plan;
+  const node = toggled.items[0];
+  assert.equal(node.solid, true);
+  assert.equal(node.w, 120);
+  assert.equal(node.h, 24);
+  assert.equal(isSizedPlatform(node), true);
+  const code = generateTaasProgram(ws, createTaasGenerator(), ws.getAllBlocks(false)).code;
+  assert.ok(code.includes('о.рамка(1, 120, 24)') && code.includes('о.кытаанах(1)'), code);
+
+  assert.ok(editSprite(Blockly, ws, toggled, { kind: 'resize', id: 1, point: { x: 200, y: 220 }, w: 160, h: 28 }));
+  const resized = spriteModel(Blockly, ws).plan.items[0];
+  assert.equal(resized.w, 160);
+  assert.equal(resized.h, 28);
+  await new Promise(r => setTimeout(r, 10));
+  ws.undo(false);
+  const undone = spriteModel(Blockly, ws).plan.items[0];
+  assert.equal(undone.w, 120);
+  assert.equal(undone.h, 24);
+});
+
+test('HUD и сцены: превью переключает сцены, drag/resize HUD откатывается одним Undo', async t => {
+  const { spriteModel, editSprite, appendHud } = await import('../src/blockly/sprite-model.js');
+  const { hudClickTarget } = await import('../src/game/hud.js');
+  const { generateTaasProgram } = await import('../src/blockly/generator.js');
+  const { PRESETS } = await import('../src/blockly/presets.js');
+  const ws = new Blockly.Workspace();
+  t.after(() => ws.dispose());
+  Blockly.serialization.workspaces.load(PRESETS.levels, ws);
+
+  const menuPlan = spriteModel(Blockly, ws).plan;
+  assert.deepEqual(menuPlan.scenes, ['Меню', 'Таһым 1', 'Таһым 2', 'Кыайыы']);
+  assert.equal(menuPlan.activeScene, 'Меню');
+  const playBtn = menuPlan.hud.find(h => h.id === 'оонньоо');
+  assert.ok(playBtn && playBtn.kind === 'button');
+  assert.equal(hudClickTarget(menuPlan.level, { x: playBtn.x + 10, y: playBtn.y + 10, inside: true }), 'h=оонньоо');
+
+  const oldCode = generateTaasProgram(ws, createTaasGenerator(), ws.getAllBlocks(false)).code;
+  assert.match(oldCode, /о\.сцена\("Меню", сцена_\d+\)/);
+  assert.ok(oldCode.includes('о.худ_кнопка("оонньоо"'));
+
+  assert.ok(editSprite(Blockly, ws, menuPlan, {
+    kind: 'hud', block: playBtn.block, next: { x: 100, y: 170, w: 168, h: 44 },
+  }));
+  const movedCode = generateTaasProgram(ws, createTaasGenerator(), ws.getAllBlocks(false)).code;
+  assert.ok(movedCode.includes('100, 170, 168, 44'), movedCode);
+  await new Promise(r => setTimeout(r, 10));
+  ws.undo(false);
+  assert.equal(generateTaasProgram(ws, createTaasGenerator(), ws.getAllBlocks(false)).code, oldCode);
+
+  const level1Plan = spriteModel(Blockly, ws, 'Таһым 1').plan;
+  assert.equal(level1Plan.activeScene, 'Таһым 1');
+  assert.ok(level1Plan.platforms.length >= 3);
+  assert.ok(level1Plan.hud.some(h => h.kind === 'bar' && h.id === 'үлэ'));
+
+  const added = appendHud(Blockly, ws, 'text', 'Таһым 1');
+  assert.ok(added && added.type === 'taas_game_hud_text');
+  assert.ok(spriteModel(Blockly, ws, 'Таһым 1').plan.hud.some(h => h.block === added.id));
+});

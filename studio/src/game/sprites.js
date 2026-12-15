@@ -56,7 +56,14 @@ function drawTree(ctx, x, y) {
   ctx.restore();
 }
 
+export const isSizedPlatform = item =>
+  !!(item?.solid && item.w && item.h && (item.w !== 32 || item.h !== 32));
+
 function box(item, image) {
+  if (isSizedPlatform(item)) {
+    const scale = Math.min(item.w / image.width, item.h / image.height);
+    return { left: item.x - item.w / 2, top: item.y - item.h / 2, width: item.w, height: item.h, scale };
+  }
   const size = SPRITE_ART;
   const scale = size / Math.max(image.width, image.height);
   const width = image.width * scale, height = image.height * scale;
@@ -80,7 +87,8 @@ export function paintSprite(ctx, item, image) {
     ctx.scale(-1, 1);
   }
   if (!image) {
-    if (costume === 'coin') drawCoin(ctx, item.x, item.y);
+    if (isSizedPlatform(item)) paintRect(ctx, item);
+    else if (costume === 'coin') drawCoin(ctx, item.x, item.y);
     else drawTree(ctx, item.x, item.y);
   } else {
     const { left, top, width, height, scale } = box(item, image);
@@ -116,6 +124,9 @@ function hit(item, point, picture) {
   const cos = Math.cos(radians), sin = Math.sin(radians), scale = item.scale ?? 1;
   const dx = point.x - item.x, dy = point.y - item.y;
   const x = (dx * cos + dy * sin) / scale, y = (-dx * sin + dy * cos) / scale;
+  if (isSizedPlatform(item)) {
+    return Math.abs(x) <= item.w / 2 && Math.abs(y) <= item.h / 2;
+  }
   const half = SPRITE_ART / 2;
   if (Math.abs(x) > half || Math.abs(y) > half) return false;
   const costume = item.costume ?? item.asset;

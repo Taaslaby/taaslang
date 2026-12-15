@@ -230,9 +230,17 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
         if (o.angle || (o.scale && o.scale !== 1)) { ctx.translate(o.x, o.y); ctx.rotate((o.angle || 0) * Math.PI / 180); ctx.scale(o.scale || 1, o.scale || 1); ctx.translate(-o.x, -o.y); }
         if (o.flip) { ctx.translate(2 * o.x, 0); ctx.scale(-1, 1); }
         const img = sprites.get(o.costume);
-        if (img) {
+        const sizedPlat = o.solid && o.w && o.h && (o.w !== 32 || o.h !== 32);
+        if (img && sizedPlat) {
+          const s = Math.min(o.w / img.width, o.h / img.height);
+          ctx.imageSmoothingEnabled = s < 1; ctx.drawImage(img, o.x - o.w / 2, o.y - o.h / 2, o.w, o.h);
+        } else if (img) {
           const s = 40 / Math.max(img.width, img.height), w = img.width * s, h = img.height * s;
           ctx.imageSmoothingEnabled = s < 1; ctx.drawImage(img, o.x - w / 2, o.y - h / 2, w, h);
+        } else if (sizedPlat) {
+          const x = o.x - o.w / 2, y = o.y - o.h / 2;
+          ctx.fillStyle = '#3f6e68'; ctx.fillRect(x, y, o.w, o.h);
+          ctx.fillStyle = '#a4ce69'; ctx.fillRect(x, y, o.w, Math.min(3, o.h));
         } else if (o.costume === 'coin') {
           ctx.beginPath(); ctx.arc(o.x, o.y, 11, 0, Math.PI * 2); ctx.fillStyle = '#ffc943'; ctx.fill();
           ctx.lineWidth = 2; ctx.strokeStyle = '#875128'; ctx.stroke();
@@ -243,12 +251,49 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
         ctx.restore();
       }
     }
+    for (const o of objs) {
+      if (o.visible === false || o.blink || !o.say) continue;
+      ctx.save(); ctx.font = '600 11.5px "Segoe UI", system-ui, sans-serif';
+      const tw = Math.min(180, ctx.measureText(o.say).width), bw = Math.max(28, tw + 16), bh = 22;
+      const ty = o.y - Math.max(22, (o.h || 32) / 2) - bh - 8, bx = o.x - bw / 2;
+      ctx.fillStyle = 'rgba(255,253,248,0.96)'; ctx.strokeStyle = '#1c2430'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(bx, ty, bw, bh, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#1c2430'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(o.say, o.x, ty + bh / 2 + 0.5, 180); ctx.restore();
+    }
     ctx.restore();
+    const isLight = hex => typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex) && (parseInt(hex.slice(1, 3), 16) * 299 + parseInt(hex.slice(3, 5), 16) * 587 + parseInt(hex.slice(5, 7), 16) * 114) / 1000 > 186;
+    const hud = Array.isArray(f.hud) ? f.hud : [];
+    for (const h of hud) {
+      ctx.save();
+      if (h.kind === 'text') {
+        const label = String(h.text || '');
+        ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
+        const bw = Math.max(24, Math.min(380, ctx.measureText(label).width) + 16);
+        ctx.fillStyle = isLight(h.color || '#ffffff') ? 'rgba(20,29,39,0.72)' : 'rgba(255,253,248,0.86)';
+        ctx.beginPath(); ctx.roundRect(h.x, h.y, bw, 24, 6); ctx.fill();
+        ctx.fillStyle = h.color || '#ffffff'; ctx.textBaseline = 'middle';
+        ctx.fillText(label, h.x + 8, h.y + 12.5, 380);
+      } else if (h.kind === 'bar') {
+        const w = h.w || 120, r = Math.max(0, Math.min(1, (h.value || 0) / Math.max(0.0001, h.max || 100)));
+        ctx.fillStyle = 'rgba(20,29,39,0.82)'; ctx.beginPath(); ctx.roundRect(h.x, h.y, w, 14, 7); ctx.fill();
+        const fw = Math.max(r > 0 ? 4 : 0, Math.round((w - 4) * r));
+        if (fw > 0) { ctx.fillStyle = h.color || '#2e9d68'; ctx.beginPath(); ctx.roundRect(h.x + 2, h.y + 2, fw, 10, 5); ctx.fill(); }
+      } else if (h.kind === 'button') {
+        const w = h.w || 120, bh = h.h || 34, col = h.color || '#2c6f65';
+        ctx.fillStyle = 'rgba(18,25,34,0.34)'; ctx.beginPath(); ctx.roundRect(h.x, h.y + 2, w, bh, 8); ctx.fill();
+        ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(h.x, h.y, w, bh, 8); ctx.fill();
+        ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isLight(col) ? '#1c2430' : '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(h.text || ''), h.x + w / 2, h.y + bh / 2 + 0.5, Math.max(16, w - 14));
+      }
+      ctx.restore();
+    }
     if (f.text) {
       ctx.save(); ctx.font = '600 12.5px "Segoe UI", system-ui, sans-serif';
-      const w = Math.min(384, ctx.measureText(f.text).width) + 24;
-      ctx.fillStyle = 'rgba(23, 33, 43, 0.88)'; ctx.beginPath(); ctx.roundRect(12, 10, w, 28, 5); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(f.text, 24, 24.5, 384); ctx.restore();
+      const w = Math.min(384, ctx.measureText(f.text).width) + 24, by = hud.length ? 262 : 10;
+      ctx.fillStyle = 'rgba(23, 33, 43, 0.88)'; ctx.beginPath(); ctx.roundRect(12, by, w, 28, 5); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(f.text, 24, by + 14.5, 384); ctx.restore();
     }
     if (Array.isArray(f.sounds)) f.sounds.forEach(s => playSound(s).catch(() => {}));
   }
@@ -271,14 +316,35 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     const r = canvas.getBoundingClientRect(), cam = (lastFrame && lastFrame.camera) || { x: 0, y: 0, width: 420, height: 300 };
     return { x: cam.x + (ev.clientX - r.left) / r.width * cam.width, y: cam.y + (ev.clientY - r.top) / r.height * cam.height };
   }
-  canvas.addEventListener('pointermove', e => { pointerClient = e; });
+  function toScreen(ev) {
+    const r = canvas.getBoundingClientRect();
+    return { x: (ev.clientX - r.left) / r.width * 420, y: (ev.clientY - r.top) / r.height * 300 };
+  }
+  function hitHudBtn(ev) {
+    const hud = (lastFrame && lastFrame.hud) || [];
+    const s = toScreen(ev);
+    for (let i = hud.length - 1; i >= 0; i--) {
+      const h = hud[i];
+      if (h.kind === 'button' && s.x >= h.x && s.x <= h.x + (h.w || 120) && s.y >= h.y && s.y <= h.y + (h.h || 34)) return h.id;
+    }
+    return null;
+  }
+  canvas.addEventListener('pointermove', e => {
+    pointerClient = e;
+    canvas.style.cursor = timer && hitHudBtn(e) ? 'pointer' : '';
+  });
   canvas.addEventListener('pointerdown', e => {
     getAudio(); pointerClient = e; pointerDown = true;
-    if (!lastFrame || !lastFrame.objects) return;
+    if (!lastFrame) return;
+    const hudId = hitHudBtn(e);
+    if (hudId) { queuedClick = 'h=' + String(hudId).replace(/ /g, '%20'); return; }
+    if (!lastFrame.objects) return;
     const p = toWorld(e);
     for (let i = lastFrame.objects.length - 1; i >= 0; i--) {
       const o = lastFrame.objects[i]; if (o.visible === false) continue;
-      const hw = o.shape === 'rect' ? o.w / 2 : 20 * (o.scale || 1), hh = o.shape === 'rect' ? o.h / 2 : 20 * (o.scale || 1);
+      const sizedPlat = o.solid && o.w && o.h && (o.w !== 32 || o.h !== 32);
+      const hw = o.shape === 'rect' || sizedPlat ? o.w / 2 : 20 * (o.scale || 1);
+      const hh = o.shape === 'rect' || sizedPlat ? o.h / 2 : 20 * (o.scale || 1);
       if (Math.abs(p.x - o.x) <= hw && Math.abs(p.y - o.y) <= hh) { if (o.click) queuedClick = o.id; break; }
     }
   });
@@ -373,7 +439,7 @@ export async function exportStandaloneHtml({ title, program, assets, lang, t, to
       lang,
     });
     const safe = (title || 'taas_game').replace(/[\\/:*?"<>|]/g, '_');
-    download(safe + '.html', html, 'text/html;charset=utf-8');
+    download(html, safe + '.html', 'text/html');
     toast(t('exportHtmlDone'));
     return true;
   } catch (error) {

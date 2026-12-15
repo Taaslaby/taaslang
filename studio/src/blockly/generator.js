@@ -1,5 +1,5 @@
 import { STORY_BLOCKS, installStoryGenerator } from '../story/blocks.js';
-import { GAME_BLOCKS, GAME_NAME, installGameGenerator, isSpriteHat } from '../modules/game.js';
+import { GAME_BLOCKS, GAME_NAME, installGameGenerator, isSceneHat, isSpriteHat } from '../modules/game.js';
 import { extractBlockStem, sakhaAblativeSuffix } from '../lang/morphology.js';
 import { BlockSourceMap } from './source-map.js';
 import { assetsFor } from './asset-fields.js';
@@ -373,6 +373,9 @@ function emit(topBlocks, generator, allBlocks, collectIssues = false) {
   const usesGame = !!scene || allBlocks.some(b => GAME_BLOCKS.has(b.type) && !blankTick(b));
   generator.storyIndex = 0;
   generator.signalIndex = 0;
+  generator.sceneIndex = 0;
+  generator.hudBtnIndex = 0;
+  generator.taasHoisted = [];
   generator.taasModules = new Map();
   generator.taasUsedAliases = new Set(['о', 'к']);
   for (const block of allBlocks) {
@@ -384,6 +387,7 @@ function emit(topBlocks, generator, allBlocks, collectIssues = false) {
   }
 
   const funcParts = [];
+  const sceneParts = [];
   const startParts = [];
   const tickParts = [];
   const otherParts = [];
@@ -402,6 +406,7 @@ function emit(topBlocks, generator, allBlocks, collectIssues = false) {
     const code = generator.blockToCode(block);
     if (!code || typeof code !== 'string') continue;
     if (block.type === 'taas_func_def') funcParts.push(code.trimEnd());
+    else if (isSceneHat(block)) sceneParts.push(code.trimEnd());
     else if (block.type === 'taas_on_start') startParts.push(code.trimEnd());
     else if (block.type === 'taas_on_tick' || isSpriteHat(block)) {
       tickParts.push(code.trimEnd());
@@ -419,7 +424,9 @@ function emit(topBlocks, generator, allBlocks, collectIssues = false) {
   }
   // The scene's objects exist before any function or setup block runs.
   if (scene) sections.push(scene);
+  if (generator.taasHoisted.length) sections.push(generator.taasHoisted.join('\n\n'));
   if (funcParts.length) sections.push(funcParts.join('\n\n'));
+  if (sceneParts.length) sections.push(sceneParts.join('\n\n'));
   const initCode = [...startParts, ...otherParts].filter(Boolean).join('\n\n');
   if (initCode) sections.push(initCode);
   if (tickParts.length) sections.push(tickParts.join('\n\n'));

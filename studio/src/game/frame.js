@@ -20,12 +20,14 @@ function object(o) {
     blink: !!o.blink,
     flip: !!o.flip,
     click: !!o.click,
+    solid: !!o.solid,
     angle: finite(o.angle) ? o.angle : 0,
     scale: finite(o.scale) && o.scale > 0 ? o.scale : 1,
     ...(finite(o.parent) && { parent: o.parent }),
     ...(typeof o.name === 'string' && { name: o.name }),
     ...(Array.isArray(o.tags) && { tags: o.tags }),
     ...(finite(o.origin) && { origin: o.origin }),
+    ...(typeof o.say === 'string' && o.say && { say: o.say }),
     ...(finite(o.gravity) && { gravity: o.gravity, vy: o.vy ?? 0, grounded: !!o.grounded }),
   };
 }
@@ -48,5 +50,8 @@ export function gameFrame(frame) {
     sounds: Array.isArray(frame?.sounds) ? frame.sounds : [],
     text: frame?.text ?? '',
     background: frame?.background,
+    hud: Array.isArray(frame?.hud) ? frame.hud : [],
+    scene: typeof frame?.scene === 'string' ? frame.scene : '',
+    scenes: Array.isArray(frame?.scenes) ? frame.scenes : [],
   };
 }

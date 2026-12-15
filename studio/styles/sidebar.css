@@ -1,3 +1,47 @@
+#stage-hud-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-7);
+  border-bottom: var(--stroke-thin) solid var(--line);
+  background: var(--ui-surface);
+}
+#stage-hud-strip[hidden], #stage-scenes[hidden] { display: none; }
+#stage-scenes, #hud-quick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+#hud-quick-bar { margin-inline-start: auto; }
+#stage-scenes .ui-btn[aria-selected="true"] {
+  background: var(--focus);
+  border-color: var(--focus);
+  color: var(--ui-surface);
+}
+.stage-card.is-story #stage-hud-strip,
+.stage-card.is-story #hud-inspector,
+.stage-card:has(#status-dot.is-running) #hud-quick-bar,
+.stage-card:has(#status-dot.is-running) #hud-inspector { display: none; }
+
+#hud-inspector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-7);
+  border-bottom: var(--stroke-thin) solid var(--line);
+  background: var(--ui-surface);
+  font-size: var(--type-detail);
+}
+#hud-inspector[hidden], #hud-inspector label[hidden] { display: none; }
+#hud-badge { font-weight: 600; color: var(--focus); }
+#hud-inspector label { display: inline-flex; align-items: center; gap: var(--space-2); }
+#hud-inspector input[type="number"] { width: 3.8rem; }
+#hud-inspector input[type="text"] { width: 8.5rem; }
+
 #sidebar-tabs { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 #sidebar-tabs [role=tab] { white-space: nowrap; }
 #sidebar-tabs [role=tab]:focus-visible { outline-color: var(--panel-focus); }
@@ -60,10 +104,12 @@
 .stage-card:not(.is-expanded) .sprite-title { flex: 1; }
 .stage-card:not(.is-expanded) #sprite-x,
 .stage-card:not(.is-expanded) #sprite-y { padding-inline: var(--space-5); min-width: 0; }
+.sprite-role-toggles { display: flex; gap: var(--space-2); align-items: stretch; }
+.sprite-role-toggles .ui-btn { flex: 1 1 auto; min-width: 0; padding-inline: var(--space-4); }
 @container (min-width: 295px) {
   .stage-card:not(.is-expanded) .sprite-core-grid {
-    grid-template-columns: minmax(0, .8fr) minmax(0, .8fr) minmax(0, 1.2fr) auto;
-    gap: var(--space-4);
+    grid-template-columns: minmax(0, .75fr) minmax(0, .75fr) minmax(0, 1.15fr) auto;
+    gap: var(--space-3);
   }
 }
 #panel-assets { padding: var(--space-7); }

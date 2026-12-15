@@ -37,7 +37,22 @@ export async function verifyDecor(browser, url, native = false) {
   // Real pointer from the flyout. Blockly is queried only for the target
   // socket, never used to inject a block or change its fields.
   const rail = () => p.locator('.blocklyToolbox [role="treeitem"]');
+  async function scrollFlyout(type) {
+    const fly = p.locator('.blocklyToolboxFlyout');
+    const node = p.locator('.blocklyToolboxFlyout .' + type + ' > .blocklyPath').first();
+    await node.waitFor();
+    const fb = await fly.boundingBox();
+    for (let i = 0; i < 12; i++) {
+      const r = await node.boundingBox();
+      if (r && r.y >= fb.y + 20 && r.y + r.height <= fb.y + fb.height - 20) break;
+      const delta = r.y < fb.y + 20 ? -180 : 180;
+      await p.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2);
+      await p.mouse.wheel(0, delta);
+      await p.waitForTimeout(40);
+    }
+  }
   async function drag(type, x, y) {
+    await scrollFlyout(type);
     const node = p.locator('.blocklyToolboxFlyout .' + type + ' > .blocklyPath').first();
     await node.waitFor();
     const r = await node.boundingBox();
@@ -91,9 +106,10 @@ export async function verifyDecor(browser, url, native = false) {
   await blank();
   await importPng(); // Being in the picker does not assign a sprite or a background.
   await rail().first().click();
-  await drag('taas_on_start', 503, 172);
+  await drag('taas_on_start', 620, 172);
   await p.locator('#sprite-inspector[data-empty]').waitFor();
   await rail().nth(1).click();
+  await scrollFlyout('taas_game_sprite');
   const [x, y] = await p.evaluate(() => {
     const ws = Blockly.getMainWorkspace();
     const [start] = ws.getBlocksByType('taas_on_start');

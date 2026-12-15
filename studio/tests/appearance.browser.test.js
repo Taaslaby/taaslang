@@ -92,7 +92,7 @@ test('Studio dark and light: real workspace, controls, draft, small viewports an
   await page.waitForFunction(() => getComputedStyle(document.getElementById('btn-file')).backgroundColor === 'rgb(32, 39, 53)');
   const firstItem = page.locator('#blockly-div .blocklyToolbox').getByRole('treeitem').first();
   const toolbar = page.locator('#blockly-div .blocklyToolboxFlyout');
-  const label = toolbar.locator('.blocklyFlyoutLabel text');
+  const label = toolbar.locator('.blocklyFlyoutLabel text').first();
   const palette = async () => {
     await firstItem.click();
     await label.waitFor();

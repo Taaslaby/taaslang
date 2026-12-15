@@ -20,8 +20,9 @@ if (game.schema !== 1 || game.version !== 2) throw new Error('Unsupported game m
 const commands = game.exports.filter(cmd => cmd.block);
 export const GAME_NAME = game.name;
 export const GAME_BUILTIN = game.name + '@' + game.version;
-const hats = new Set(commands.filter(c => c.args.some(a => a.type === 'callback')).map(c => c.block.id));
+const hats = new Set(commands.filter(c => c.args.some(a => a.type === 'callback') && c.args.some(a => a.slot === 'OWNER')).map(c => c.block.id));
 export const isSpriteHat = block => hats.has(block?.type);
+export const isSceneHat = block => block?.type === 'taas_game_level';
 export const GAME_BLOCKS = new Set(['taas_on_tick', ...commands.map(cmd => cmd.block.id)]);
 
 const keys = [
@@ -29,9 +30,16 @@ const keys = [
   ['␣ Пробел', 'Space'], ['W', 'W'], ['A', 'A'], ['S', 'S'], ['D', 'D'],
 ];
 const sides = [['← хаҥас', 'хаҥас'], ['→ уҥа', 'уҥа']];
+const hudColors = [
+  ['Күөх', '#2e9d68'], ['Кыһыл', '#d94f45'], ['Халлаан', '#2d7dd2'],
+  ['Араҕас', '#d99b1e'], ['Бирюза', '#2c6f65'], ['Үрүҥ', '#ffffff'], ['Хара', '#1c2430'],
+];
 function input(arg) {
-  if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL' || arg.slot === 'TAG') {
+  if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL' || arg.slot === 'TAG' || arg.slot === 'ID' || arg.slot === 'SCENE') {
     return { type: 'field_input', name: arg.slot, text: arg.default };
+  }
+  if (arg.slot === 'COLOR') {
+    return { type: 'field_dropdown', name: 'COLOR', options: hudColors };
   }
   if (arg.slot === 'PARENT') return { type: 'field_taas_actor', name: 'PARENT' };
   if (arg.slot === 'OWNER' || arg.slot === 'TARGET' || arg.slot === 'OBJECT') {
@@ -66,7 +74,13 @@ export function gameBlocks(colors) {
       definition.args0 = args.filter(arg => arg.type !== 'callback').map(input);
       definition.message1 = '%1';
       definition.args1 = [{ type: 'input_statement', name: 'BODY' }];
-      definition.hat = 'cap';
+      if (block.statement) {
+        definition.inputsInline = true;
+        definition.previousStatement = null;
+        definition.nextStatement = null;
+      } else {
+        definition.hat = 'cap';
+      }
       return definition;
     }
     if (args.length) definition.args0 = args.map(input);
@@ -75,17 +89,19 @@ export function gameBlocks(colors) {
       definition.previousStatement = null;
       definition.nextStatement = null;
     } else {
-      definition.output = result === 'boolean' ? 'Boolean' : result === 'handle' ? null : 'Number';
+      definition.output = result === 'boolean' ? 'Boolean' : result === 'text' ? 'String' : result === 'handle' ? null : 'Number';
     }
     return definition;
   });
 }
 
+const FIELD_SLOTS = new Set(['KEY', 'SOUND', 'ANIMATION', 'SIDE', 'ASSET', 'INDEX', 'OWNER', 'PARENT', 'TARGET', 'OBJECT', 'TAG', 'SIGNAL', 'LABEL', 'ID', 'SCENE', 'COLOR', 'BODY']);
+
 export function gameToolbox(category) {
   return commands.filter(cmd => cmd.block.category === category).map(({ block, args }) => {
     const inputs = {};
     for (const arg of args) {
-      if (['KEY', 'SOUND', 'ANIMATION', 'SIDE', 'ASSET', 'INDEX', 'OWNER', 'PARENT', 'TARGET', 'OBJECT', 'TAG', 'SIGNAL', 'LABEL', 'BODY'].includes(arg.slot)) continue;
+      if (FIELD_SLOTS.has(arg.slot)) continue;
       const shadow = arg.type === 'number'
         ? { type: 'taas_number', fields: { NUM: Number(arg.default) } }
         : { type: 'taas_text', fields: { TEXT: arg.default } };
@@ -97,23 +113,33 @@ export function gameToolbox(category) {
 
 export function installGameGenerator(generator, order) {
   generator.signalIndex = 0;
+  generator.sceneIndex = 0;
+  generator.hudBtnIndex = 0;
   for (const cmd of commands) {
     generator.forBlock[cmd.block.id] = (block, g) => {
       // The message is an escaped string, never part of a Taas identifier.
       // Distinct hats may listen to the same message on the same sprite.
-      const handler = isSpriteHat(block);
-      let suffix = handler && cmd.args.some(arg => arg.slot === 'SIGNAL') ? '_' + ++g.signalIndex : '';
+      const spriteHat = isSpriteHat(block);
+      const sceneHat = isSceneHat(block);
+      const callbackStmt = cmd.block.statement && cmd.args.some(arg => arg.type === 'callback');
+      let suffix = spriteHat && cmd.args.some(arg => arg.slot === 'SIGNAL') ? '_' + ++g.signalIndex : '';
       // Different directed pairs share an owner. Changing a label must
       // not rename generated functions or alter a saved reference.
-      if (handler && cmd.args.some(arg => arg.slot === 'TARGET')) {
+      if (spriteHat && cmd.args.some(arg => arg.slot === 'TARGET')) {
         const target = block.getFieldValue('TARGET');
         suffix = target.startsWith('tag:') ? '_' + target.slice(4).replace(/[^\p{L}\p{N}_]/gu, '_') : '_' + Number(target);
       }
-      const name = handler ? 'спрайт_' + Number(block.getFieldValue('OWNER')) + '_' + cmd.name + suffix : '';
+      const name = spriteHat
+        ? 'спрайт_' + Number(block.getFieldValue('OWNER')) + '_' + cmd.name + suffix
+        : sceneHat
+          ? 'сцена_' + (++g.sceneIndex)
+          : callbackStmt
+            ? 'худ_кнопка_' + (++g.hudBtnIndex)
+            : '';
       const args = cmd.args.map(arg => {
         if (arg.type === 'callback') return name;
         if (arg.slot === 'OWNER' || arg.slot === 'PARENT') return String(Number(block.getFieldValue(arg.slot)));
-        if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL' || arg.slot === 'TAG') {
+        if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL' || arg.slot === 'TAG' || arg.slot === 'ID' || arg.slot === 'SCENE' || arg.slot === 'COLOR') {
           return JSON.stringify(block.getFieldValue(arg.slot) ?? arg.default);
         }
         // "This object" is the owner of the running event, chosen at run time.
@@ -131,7 +157,12 @@ export function installGameGenerator(generator, order) {
         return g.valueToCode(block, arg.slot, order.NONE) || (arg.type === 'number' ? '0' : '""');
       });
       const code = 'о.' + cmd.name + '(' + args.join(', ') + ')';
-      if (handler) {
+      if (callbackStmt) {
+        const body = g.statementToCode(block, 'BODY');
+        g.taasHoisted?.push('үлэ ' + name + '() {\n' + body + '}');
+        return code + '\n';
+      }
+      if (spriteHat || sceneHat) {
         const body = g.statementToCode(block, 'BODY');
         const params = cmd.args.some(a => a.type === 'callback' && a.arity === 1) ? 'dt' : '';
         return 'үлэ ' + name + '(' + params + ') {\n' + body + '}\n' + code + '\n';

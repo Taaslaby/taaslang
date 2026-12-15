@@ -47,6 +47,7 @@
         <div class="topbar-drop" role="group" id="examples-list" aria-labelledby="btn-examples" hidden>
           <strong class="drop-label" data-i18n="exampleGames">Оонньуулар</strong>
           <button type="button" class="ui-btn ui-btn--quiet preset-btn is-active" data-preset="coins" data-i18n="presetCoins">Монеталар (оонньуу)</button>
+          <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="levels" data-i18n="presetLevels">Меню уонна таһымнар</button>
           <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="jump" data-i18n="presetJump">Ыстан!</button>
           <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="world" data-i18n="presetWorld">Улахан эйгэ</button>
           <button type="button" class="ui-btn ui-btn--quiet preset-btn" data-preset="clones" data-i18n="presetClones">Сулус ардаҕа</button>
@@ -174,6 +175,32 @@
           <div id="story-line" tabindex="-1" role="status" aria-live="polite" aria-atomic="true" hidden></div>
         </div>
 
+        <div id="stage-hud-strip" hidden>
+          <div id="stage-scenes" role="tablist" aria-label="Сценалар" data-i18n-aria="stageScenes" hidden></div>
+          <div id="hud-quick-bar" role="group" aria-label="HUD">
+            <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet" data-hud-add="text" data-i18n="hudAddText">+ Тиэкис</button>
+            <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet" data-hud-add="bar" data-i18n="hudAddBar">+ Шкала</button>
+            <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet" data-hud-add="button" data-i18n="hudAddButton">+ Тимэх</button>
+          </div>
+        </div>
+
+        <div id="hud-inspector" role="group" aria-label="HUD" hidden>
+          <span id="hud-badge"></span>
+          <label id="hud-text-wrap"><span data-i18n="hudText">Тиэкис</span><input id="hud-text" type="text" class="ui-input ui-input--compact"></label>
+          <label><span>X</span><input id="hud-x" type="number" min="0" max="420" step="1" class="ui-input ui-input--compact"></label>
+          <label><span>Y</span><input id="hud-y" type="number" min="0" max="300" step="1" class="ui-input ui-input--compact"></label>
+          <label id="hud-w-wrap"><span>W</span><input id="hud-w" type="number" min="16" max="400" step="1" class="ui-input ui-input--compact"></label>
+          <label id="hud-h-wrap"><span>H</span><input id="hud-h" type="number" min="18" max="120" step="1" class="ui-input ui-input--compact"></label>
+          <label id="hud-color-wrap"><span data-i18n="hudColor">Өҥ</span><select id="hud-color" class="ui-input ui-input--compact">
+            <option value="#2e9d68">От күөх</option>
+            <option value="#2d7dd2">Халлаан күөх</option>
+            <option value="#d99b1e">Араҕас</option>
+            <option value="#c94a38">Кыһыл</option>
+          </select></label>
+          <button type="button" id="hud-open" class="ui-btn ui-btn--compact ui-btn--quiet" data-i18n="hudOpenBlock">↗ Блок</button>
+          <button type="button" id="hud-remove" class="ui-btn ui-btn--compact ui-btn--quiet" aria-label="Сот" data-i18n-aria="hudDelete">×</button>
+        </div>
+
         <div id="story-actions" role="group" aria-describedby="story-line" hidden></div>
         <div id="world-info" hidden>
           <canvas id="world-map" width="116" height="32" aria-hidden="true"></canvas>
@@ -232,7 +259,10 @@
               <label class="field-box"><span>X</span><input class="ui-field" id="sprite-x" type="number" min="12" step="1" inputmode="numeric" /></label>
               <label class="field-box"><span>Y</span><input class="ui-field" id="sprite-y" type="number" min="12" step="1" inputmode="numeric" /></label>
               <label class="field-box field-box--look"><span data-i18n="spriteLook">Ойуу</span><select class="ui-field" id="sprite-look"></select></label>
-              <button type="button" class="ui-btn ui-btn--compact ui-btn--toggle sprite-phys-btn" id="sprite-physics" aria-pressed="false"><span id="sprite-physics-label">Физика</span></button>
+              <div class="sprite-role-toggles">
+                <button type="button" class="ui-btn ui-btn--compact ui-btn--toggle sprite-phys-btn" id="sprite-physics" aria-pressed="false"><span id="sprite-physics-label">Физика</span></button>
+                <button type="button" class="ui-btn ui-btn--compact ui-btn--toggle sprite-plat-btn" id="sprite-platform" aria-pressed="false"><span id="sprite-platform-label">Платформа</span></button>
+              </div>
             </div>
 
             <div class="sprite-section" id="sprite-scripts">

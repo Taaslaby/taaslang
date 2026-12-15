@@ -49,7 +49,7 @@ export async function verifyMenus(browser, url, native = false) {
   await page.locator('#btn-examples').press('ArrowDown');
   await focused('[data-preset=coins]');
   await press('ArrowDown');
-  await focused('[data-preset=jump]');
+  await focused('[data-preset=levels]');
   await press('End');
   await focused('[data-preset=empty]');
   await press('Escape');
@@ -65,7 +65,7 @@ export async function verifyMenus(browser, url, native = false) {
   await click('#btn-lang'); // outside click
   assert.ok(await page.locator('#examples-list').isHidden());
   await click('#btn-examples');
-  assert.equal(await page.locator('#examples-list .preset-btn').count(), 11);
+  assert.equal(await page.locator('#examples-list .preset-btn').count(), 12);
   assert.ok(await page.locator('[data-preset=actors]').isVisible());
   assert.ok(await page.locator('[data-preset=meet]').isVisible());
   assert.ok(await page.locator('[data-preset=bodies]').isVisible());

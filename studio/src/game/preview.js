@@ -16,12 +16,15 @@ export const PREVIEW_STATIC = new Set([
   'taas_game_say', 'taas_game_sound', 'taas_game_sprite', 'taas_game_platform', 'taas_game_name',
   'taas_game_tag', 'taas_game_costume', 'taas_game_physics', 'taas_game_solid', 'taas_game_hitbox',
   'taas_game_parent', 'taas_game_template',
+  'taas_game_hud_text', 'taas_game_hud_bar', 'taas_game_hud_button',
+  'taas_game_hud_remove', 'taas_game_hud_clear',
 ]);
 export const PREVIEW_DYNAMIC = new Set([
   'taas_game_move', 'taas_game_goto', 'taas_game_jump', 'taas_game_face', 'taas_game_send',
   'taas_sprite_wear', 'taas_sprite_next_costume', 'taas_sprite_show', 'taas_sprite_hide',
-  'taas_sprite_blink', 'taas_sprite_wait', 'taas_game_clone', 'taas_game_delete',
+  'taas_sprite_blink', 'taas_sprite_wait', 'taas_sprite_say', 'taas_game_clone', 'taas_game_delete',
   'taas_game_turn', 'taas_game_size', 'taas_sprite_animation', 'taas_sprite_animation_stop',
+  'taas_game_level_goto',
 ]);
 
 // Match Objects::frame in Rust. Positions already belong to the world;
@@ -44,16 +47,29 @@ function worldPictures(objects) {
   return [...objects.values()].every(resolve);
 }
 
-export function layout(state) {
+export function layout(state, activeScene) {
   const tops = state.blocks?.blocks?.filter(b => !b.disabledReasons?.length) ?? [];
   const starts = tops.filter(b => b.type === 'taas_on_start');
+  const levelHats = tops.filter(b => b.type === 'taas_game_level' && b.fields?.SCENE);
+  const sceneNames = [...new Set(levelHats.map(b => String(b.fields.SCENE).trim()).filter(Boolean))];
   const scene = state.scene;
-  if (starts.length > 1 || (!starts.length && !scene)) return null;
+  if (starts.length > 1 || (!starts.length && !scene && !levelHats.length)) return null;
   const start = starts[0];
+  let chosenScene = activeScene && sceneNames.includes(activeScene) ? activeScene : '';
+  // If start immediately jumps into a named scene, preview that scene by default.
+  if (!chosenScene && start && sceneNames.length) {
+    for (let b = start.inputs?.BODY?.block; b; b = b.next?.block) {
+      if (!b.disabledReasons?.length && b.type === 'taas_game_level_goto') {
+        const target = String(b.fields?.SCENE ?? '').trim();
+        if (sceneNames.includes(target)) chosenScene = target;
+      }
+    }
+  }
+  const activeHat = chosenScene ? levelHats.find(b => String(b.fields.SCENE).trim() === chosenScene) : null;
   let background, follow, world = SCREEN, view = SCREEN, autoId = 1000;
-  const objects = new Map(), extras = [];
-  // Scene data comes first, exactly as its generated setup code does.
-  if (scene) {
+  const objects = new Map(), extras = [], hudMap = new Map();
+  // Scene data comes first, exactly as its generated setup code does (unless viewing a named scene).
+  if (scene && !activeHat) {
     world = scene.world;
     view = { width: scene.camera.width, height: scene.camera.height };
     if (scene.background !== 'default') background = scene.background;
@@ -67,17 +83,24 @@ export function layout(state) {
         ...(n.body?.gravity != null && { gravity: n.body.gravity }), ...(n.parent && { parent: n.parent }),
         ...(n.angle && { angle: n.angle }), ...(n.scale && n.scale !== 100 && { scale: n.scale / 100 }),
         ...(n.body?.w && { w: n.body.w }), ...(n.body?.h && { h: n.body.h }),
+        ...(n.body?.solid && { solid: true }),
         ...(n.template && { template: true }),
       });
     }
   }
 
-  for (let b = start?.inputs?.BODY?.block; b; b = b.next?.block) {
+  const stackRoot = activeHat ?? start;
+  for (let b = stackRoot?.inputs?.BODY?.block; b; b = b.next?.block) {
     if (b.disabledReasons?.length) continue;
     const value = slot => {
       const input = b.inputs?.[slot];
       const child = input?.block ?? input?.shadow;
       return child?.type === 'taas_number' && !child.disabledReasons?.length ? child.fields?.NUM : undefined;
+    };
+    const textVal = (slot, fallback = '…') => {
+      const input = b.inputs?.[slot];
+      const child = input?.block ?? input?.shadow;
+      return child?.type === 'taas_text' && !child.disabledReasons?.length ? String(child.fields?.TEXT ?? '') : fallback;
     };
     const owner = () => {
       const id = Number(b.fields?.OWNER);
@@ -169,11 +192,55 @@ export function layout(state) {
         item.template = true;
         break;
       }
-      case 'taas_game_solid':
-      case 'taas_game_hitbox':
-        if (!owner()) return null;
+      case 'taas_game_solid': {
+        const item = owner();
+        if (!item) return null;
+        item.solid = true;
+        break;
+      }
+      case 'taas_game_hitbox': {
+        const item = owner();
+        if (!item) return null;
+        const w = value('W'), h = value('H');
+        if (valid(w, 2, 1024)) item.w = w;
+        if (valid(h, 2, 1024)) item.h = h;
+        break;
+      }
+      case 'taas_game_hud_text': {
+        const id = String(b.fields?.ID ?? '').trim();
+        const x = value('X'), y = value('Y');
+        if (id && valid(x, 0, SCREEN.width) && valid(y, 0, SCREEN.height)) {
+          hudMap.set(id, { id, kind: 'text', text: textVal('TEXT'), x, y, color: '#ffffff', block: b.id });
+        }
+        break;
+      }
+      case 'taas_game_hud_bar': {
+        const id = String(b.fields?.ID ?? '').trim();
+        const x = value('X'), y = value('Y'), w = value('WIDTH');
+        const val = value('VALUE') ?? 75, max = value('MAX') ?? 100;
+        if (id && valid(x, 0, SCREEN.width) && valid(y, 0, SCREEN.height) && valid(w, 16, 400)) {
+          hudMap.set(id, { id, kind: 'bar', x, y, w, value: val, max, color: b.fields?.COLOR || '#2e9d68', block: b.id });
+        }
+        break;
+      }
+      case 'taas_game_hud_button': {
+        const id = String(b.fields?.ID ?? '').trim();
+        const x = value('X'), y = value('Y'), w = value('WIDTH'), h = value('HEIGHT');
+        if (id && valid(x, 0, SCREEN.width) && valid(y, 0, SCREEN.height) && valid(w, 24, 400) && valid(h, 18, 120)) {
+          hudMap.set(id, { id, kind: 'button', text: textVal('TEXT', id), x, y, w, h, color: '#2c6f65', block: b.id });
+        }
+        break;
+      }
+      case 'taas_game_hud_remove': {
+        const id = String(b.fields?.ID ?? '').trim();
+        if (id) hudMap.delete(id);
+        break;
+      }
+      case 'taas_game_hud_clear':
+        hudMap.clear();
         break;
       case 'taas_game_say': case 'taas_game_sound':
+      case 'taas_game_level_goto':
       case 'taas_var_decl': case 'taas_const_decl': case 'taas_var_set': break;
       default: return null;
     }
@@ -193,13 +260,22 @@ export function layout(state) {
   const ghost = o => !!o && (o.template || ghost(objects.get(o.parent)));
   const drawn = [...items, ...extras].map(o => ({
     id: o.id, shape: o.shape, costume: o.costume, x: o.x, y: o.y, w: o.w ?? 32, h: o.h ?? 32,
-    visible: true, ...(o.name && { name: o.name }), ...(o.tags && { tags: o.tags }), ...(o.gravity > 0 && { gravity: o.gravity }),
+    visible: true, ...(o.solid && { solid: true }), ...(o.name && { name: o.name }), ...(o.tags && { tags: o.tags }), ...(o.gravity > 0 && { gravity: o.gravity }),
     ...(o.parent && { parent: o.parent }), ...(o.angle && { angle: o.angle }), ...(o.scale && { scale: o.scale }),
     ...(ghost(o) && { template: true }),
   }));
-  return { start: start?.id, items, platforms: extras, level: { world, camera, objects: drawn, background } };
+  const hud = [...hudMap.values()];
+  return {
+    start: start?.id,
+    items,
+    platforms: extras,
+    hud,
+    scenes: sceneNames,
+    activeScene: chosenScene,
+    level: { world, camera, objects: drawn, background, hud, scene: chosenScene, scenes: sceneNames },
+  };
 }
 
-export function previewLevel(state) {
-  return layout(state)?.level ?? null;
+export function previewLevel(state, activeScene) {
+  return layout(state, activeScene)?.level ?? null;
 }

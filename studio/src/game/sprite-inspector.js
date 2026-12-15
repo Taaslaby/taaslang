@@ -9,7 +9,7 @@ import { actorNameError, refreshActorLabels } from '../blockly/actor-names.js';
 import { connectMedia, connectNextCostume, ensureScript, findScript, revealScript } from '../blockly/sprite-events.js';
 import { mountScope } from '../ui/scope.js';
 import { assetsFor } from '../blockly/asset-fields.js';
-import { editSprite, spriteModel } from '../blockly/sprite-model.js';
+import { appendHud, editSprite, spriteModel } from '../blockly/sprite-model.js';
 import { mountSceneTree } from '../ui/scene-tree.js';
 import { FOX, SNOW_FOX, foxSkin } from './fox.js';
 import { mountFirstSprite } from './first-sprite.js';
@@ -22,7 +22,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   const element = id => document.getElementById(id);
   const panel = element('sprite-inspector'), list = element('sprite-list');
   const components = mountSceneInspector({ B, workspace, t });
-  const rename = element('sprite-rename'), physics = element('sprite-physics');
+  const rename = element('sprite-rename'), physics = element('sprite-physics'), platformBtn = element('sprite-platform');
   const look = element('sprite-look'), add = element('btn-add-sprite');
   const strip = element('costume-strip'), costumes = element('costume-list');
   const addCostume = element('costume-add'), step = element('sprite-next');
@@ -32,7 +32,38 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   const picture = id => assetsFor(workspace)?.get(id);
   const styles = getComputedStyle(document.documentElement);
   const colours = { focus: styles.getPropertyValue('--focus'), paper: styles.getPropertyValue('--paper') };
-  let plan, item, blank = false, playing = false, queued = false;
+  const hudStrip = element('stage-hud-strip'), sceneTabs = element('stage-scenes');
+  const hudPanel = element('hud-inspector'), hudBadge = element('hud-badge');
+  const hudText = element('hud-text'), hudTextWrap = element('hud-text-wrap');
+  const hudX = element('hud-x'), hudY = element('hud-y');
+  const hudW = element('hud-w'), hudWWrap = element('hud-w-wrap');
+  const hudH = element('hud-h'), hudHWrap = element('hud-h-wrap');
+  const hudColor = element('hud-color'), hudColorWrap = element('hud-color-wrap');
+  const hudOpen = element('hud-open'), hudRemove = element('hud-remove');
+  let plan, item, activeScene = '', selectedHudId = '', blank = false, playing = false, queued = false;
+  const currentHud = () => selectedHudId ? plan?.hud?.find(h => h.block === selectedHudId) ?? null : null;
+  function showHud(h) {
+    if (!hudPanel) return;
+    if (!h || playing) {
+      hudPanel.hidden = true;
+      return;
+    }
+    hudPanel.hidden = false;
+    hudBadge.textContent = 'HUD · ' + h.id;
+    const block = workspace.getBlockById(h.block);
+    const literalText = block?.getInputTargetBlock('TEXT')?.type === 'taas_text';
+    hudTextWrap.hidden = h.kind === 'bar';
+    hudText.disabled = !literalText;
+    hudText.value = h.text ?? '';
+    hudX.value = Math.round(h.x);
+    hudY.value = Math.round(h.y);
+    hudWWrap.hidden = h.kind === 'text';
+    if (h.w != null) hudW.value = Math.round(h.w);
+    hudHWrap.hidden = h.kind !== 'button';
+    if (h.h != null) hudH.value = Math.round(h.h);
+    hudColorWrap.hidden = h.kind !== 'bar';
+    if (h.kind === 'bar') hudColor.value = h.color || '#2e9d68';
+  }
   const skinName = key => key === FOX ? t('foxName') : key === SNOW_FOX ? t('foxWinter') :
     picture(key)?.record.name ?? t('spriteDefault');
   const name = o => {
@@ -47,12 +78,20 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   const gesture = mountSpriteGesture({
     canvas, picture, select,
     current: () => active() ? plan : null,
+    selected: () => item,
     preview(ghost) {
-      if (ghost.shape !== 'rect') coords(ghost);
+      if (ghost?.hud) {
+        selectedHudId = ghost.hud.block;
+        showHud(ghost.hud);
+      } else if (ghost && ghost.shape !== 'rect') {
+        coords(ghost);
+      }
       stage.edit(ghost, colours);
     },
     move: (id, point) => commit({ kind: 'move', id, point }),
+    resizeSprite: (id, box) => commit({ kind: 'resize', id, point: { x: box.x, y: box.y }, w: box.w, h: box.h }),
     movePlatform: (block, rect) => commit({ kind: 'platform', block, rect }),
+    moveHud: (block, next) => { selectedHudId = block; commit({ kind: 'hud', block, next }); },
   });
   const editable = () => active() && !gesture.busy();
 
@@ -113,6 +152,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     (sceneOf(workspace).nodes.length > 0 || !workspace.getBlocksByType('taas_on_start', false).length);
   function showState() {
     components.show(item && plan?.items.some(o => o.id === item.id) ? item : null, { scene: sceneFirst(), playing });
+    if (playing) showHud(null);
     panel.disabled = playing || (!blank && !plan);
     panel.toggleAttribute('data-empty', blank || plan?.items.length === 0);
     tree.running(playing);
@@ -140,6 +180,15 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     physics.setAttribute('aria-pressed', String(physical));
     physics.setAttribute('aria-label', mode + ' · ' + owner.textContent);
     physics.title = t(physics.disabled ? 'actorPhysicsBlock' : 'actorPhysics');
+    if (platformBtn) {
+      const isPlatform = !!(item?.solid && !(item?.gravity > 0));
+      platformBtn.disabled = !item?.scene;
+      platformBtn.setAttribute('aria-pressed', String(isPlatform));
+      const label = t(isPlatform ? 'assetPlatformOn' : 'assetPlatformOff');
+      element('sprite-platform-label').textContent = label;
+      platformBtn.setAttribute('aria-label', label + ' · ' + owner.textContent);
+      platformBtn.title = t('actorPlatform');
+    }
     element('sprite-main').hidden = !plan?.start;
     const contact = lastContact && workspace.getBlockById(lastContact);
     const preferred = contact?.getFieldValue('OWNER') === String(item?.id) &&
@@ -164,6 +213,10 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   physics.addEventListener('click', () => {
     if (!editable() || !item?.canTogglePhysics) return;
     commit({ kind: 'physics', id: item.id, enabled: !(item.gravity > 0) });
+  });
+  platformBtn?.addEventListener('click', () => {
+    if (!editable() || !item?.scene) return;
+    commit({ kind: 'platform-toggle', id: item.id, enabled: !(item.solid && !(item.gravity > 0)) });
   });
 
   rename.addEventListener('click', () => renameActor(rename));
@@ -212,7 +265,11 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   });
 
   function select(next, keepScript = false) {
-    if (!keepScript) selectedBlock = undefined;
+    if (!keepScript) {
+      selectedBlock = undefined;
+      selectedHudId = '';
+      showHud(null);
+    }
     item = next;
     reflect(!keepScript);
     for (const button of list.children) {
@@ -314,23 +371,96 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     return button;
   }
 
+  function renderScenes() {
+    const scenes = plan?.scenes ?? [];
+    if (hudStrip) hudStrip.hidden = !plan || playing && !scenes.length;
+    if (!sceneTabs) return;
+    sceneTabs.hidden = !scenes.length;
+    const current = plan?.activeScene || scenes[0] || '';
+    sceneTabs.replaceChildren(...scenes.map(label => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'tab';
+      btn.className = 'ui-btn ui-btn--compact ui-btn--quiet';
+      btn.dataset.sceneName = label;
+      btn.textContent = label;
+      btn.setAttribute('aria-selected', String(label === current));
+      btn.addEventListener('click', () => {
+        if (playing) return;
+        activeScene = label;
+        refresh(true, undefined, false, false);
+        const hat = workspace.getTopBlocks(false).find(b =>
+          b.type === 'taas_game_level' && String(b.getFieldValue('SCENE') ?? '').trim() === label);
+        if (hat) revealScript(B, workspace, hat);
+      });
+      return btn;
+    }));
+  }
+
+  for (const btn of document.querySelectorAll('[data-hud-add]')) {
+    btn.addEventListener('click', () => {
+      if (!active() || playing) return;
+      const created = appendHud(B, workspace, btn.dataset.hudAdd, plan?.activeScene || activeScene);
+      if (created) {
+        selectedHudId = created.id;
+        refresh(true);
+        revealScript(B, workspace, created);
+      }
+    });
+  }
+
+  hudText?.addEventListener('change', () => {
+    const h = currentHud();
+    if (!editable() || !h) return;
+    commit({ kind: 'hud', block: h.block, next: { text: hudText.value } });
+  });
+  for (const [el, prop, lo, hi] of [
+    [hudX, 'x', 0, 420], [hudY, 'y', 0, 300], [hudW, 'w', 16, 400], [hudH, 'h', 18, 120],
+  ]) {
+    el?.addEventListener('change', () => {
+      const h = currentHud();
+      if (!editable() || !h || !Number.isFinite(el.valueAsNumber)) return showHud(h);
+      const val = Math.max(lo, Math.min(hi, Math.round(el.valueAsNumber)));
+      commit({ kind: 'hud', block: h.block, next: { [prop]: val } });
+    });
+  }
+  hudColor?.addEventListener('change', () => {
+    const h = currentHud();
+    if (!editable() || !h) return;
+    commit({ kind: 'hud', block: h.block, next: { color: hudColor.value } });
+  });
+  hudOpen?.addEventListener('click', () => {
+    const h = currentHud();
+    if (editable() && h) openScript(workspace.getBlockById(h.block));
+  });
+  hudRemove?.addEventListener('click', () => {
+    const h = currentHud();
+    if (!editable() || !h) return;
+    selectedHudId = '';
+    commit({ kind: 'hud-remove', block: h.block });
+  });
+
   function refresh(repaint = true, selected = item?.id, ifChanged = false, reset = false) {
     queued = false;
+    if (reset) { activeScene = ''; selectedHudId = ''; }
     if (reset || (selectedBlock && !workspace.getBlockById(selectedBlock))) selectedBlock = undefined;
-    const model = spriteModel(B, workspace);
+    const model = spriteModel(B, workspace, activeScene);
     if (ifChanged && plan && model?.plan &&
         JSON.stringify(model.plan) === JSON.stringify(plan)) {
       outline();
       if (selectedBlock) markScript(workspace.getBlockById(selectedBlock));
       else reflect();
+      renderScenes();
       return scripts();
     }
     gesture.release();
     blank = !model && !workspace.getTopBlocks(false).length;
     panel.hidden = !model && !blank;
     plan = model?.plan;
+    if (plan?.activeScene) activeScene = plan.activeScene;
     item = undefined;
     showState();
+    renderScenes();
     outline(reset);
     if (!model) {
       first.show(blank, assetsFor(workspace)?.records ?? []);
@@ -359,6 +489,9 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     const id = selectedBlock ? context().owner : selected;
     const selectedItem = plan.items.find(o => o.id === id) ?? plan.items.find(o => o.id === selected) ?? plan.items[0];
     if (!playing) select(selectedItem, true);
+    const activeHud = currentHud();
+    showHud(activeHud);
+    if (activeHud && !playing) stage.edit({ hud: activeHud }, colours);
   }
 
   function commit(change) {
@@ -382,7 +515,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
 
   // Commit only one scene/Blockly edit. The caller publishes the matching
   // image and refreshes the UI after the transaction succeeds.
-  function placeAsset(record, drop, label = record.name) {
+  function placeAsset(record, drop, label = record.name, role = 'sprite') {
     if (!canPlaceAsset() || !picture(record.id)) return false;
     const scene = sceneOf(workspace);
     const current = spriteModel(B, workspace)?.plan;
@@ -403,14 +536,26 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
       name = [...base].slice(0, 24 - suffix.length).join('').trimEnd() + suffix;
     }
     const asset = record.id;
+    const body = role === 'platform'
+      ? { solid: true, gravity: 0, w: 120, h: 24 }
+      : role === 'physics'
+        ? { solid: true, gravity: 900, w: 32, h: 32 }
+        : undefined;
+    const tags = role === 'platform' ? ['сир'] : undefined;
     if (!current && vacant) {
-      if (!setScene(B, workspace, { ...scene, nodes: [{ id: next.id, ...point, costume: asset, name }] })) return false;
+      if (!setScene(B, workspace, {
+        ...scene,
+        nodes: [{ id: next.id, ...point, costume: asset, name, ...(body && { body }), ...(tags && { tags }) }],
+      })) return false;
     } else {
       // A legacy 'world size' block must run before any object exists.
       // Keep that setup in its original stack instead of prepending a node.
       const modern = !workspace.getBlocksByType('taas_game_world', false).length &&
         point.x <= scene.world.width && point.y <= scene.world.height;
-      if (!editSprite(B, workspace, current, { ...next, point, kind: 'add', asset, name, scene: modern })) return false;
+      if (!editSprite(B, workspace, current, {
+        ...next, point, kind: 'add', asset, name, scene: modern,
+        ...(body && { body }), ...(tags && { tags }),
+      })) return false;
     }
     return next.id;
   }

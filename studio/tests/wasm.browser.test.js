@@ -396,7 +396,7 @@ test('Studio WASM: черновик, перенос без генерации, �
   assert.equal(await saved(), null);
   const rail = page.locator('.blocklyToolbox');
   const events = rail.locator('.blocklyToolboxCategory').first();
-  const title = page.locator('.blocklyToolboxFlyout .blocklyFlyoutLabel text');
+  const title = page.locator('.blocklyToolboxFlyout .blocklyFlyoutLabel text').first();
   const original = await snapshot();
   assert.ok((await rail.boundingBox()).width <= 76);
   await events.hover();
@@ -766,6 +766,121 @@ test('Studio WASM: первый спрайт из пустого проекта,
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyFirstSprite(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: сцены, меню/уровни, кликабельный и редактируемый HUD, PNG-платформа и file:// HTML-экспорт', { timeout: 90_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(10_000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(studio.url);
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('170'));
+
+  // 1. Open «Меню уонна таһымнар» example and verify scene tabs
+  await page.locator('#btn-examples').click();
+  await page.locator('[data-preset="levels"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('#stage-scenes [data-scene-name]').length === 4);
+  const tabs = await page.locator('#stage-scenes [data-scene-name]').evaluateAll(els => els.map(el => el.dataset.sceneName));
+  assert.deepEqual(tabs, ['Меню', 'Таһым 1', 'Таһым 2', 'Кыайыы']);
+
+  // 2. Switch scene preview to Таһым 1 and back to Меню
+  await page.locator('#stage-scenes [data-scene-name="Таһым 1"]').click();
+  assert.equal(await page.locator('#stage-scenes [data-scene-name="Таһым 1"]').getAttribute('aria-selected'), 'true');
+  await page.locator('#stage-scenes [data-scene-name="Меню"]').click();
+
+  // 3. Edit HUD visually on stage: click «▶ Оонньоо!» button in editor, inspect, drag, Undo
+  const stagePos = async (sx, sy) => {
+    const r = await page.locator('#stage-canvas').boundingBox();
+    return [r.x + (sx / 420) * r.width, r.y + (sy / 300) * r.height];
+  };
+  const [bx, by] = await stagePos(210, 199);
+  await page.mouse.click(bx, by);
+  await page.locator('#hud-inspector').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#hud-text').inputValue(), '▶ Оонньоо!');
+  assert.equal(await page.locator('#hud-x').inputValue(), '140');
+  const [dx, dy] = await stagePos(230, 199);
+  await page.mouse.move(bx, by);
+  await page.mouse.down();
+  await page.mouse.move(dx, dy, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForFunction(() => Number(document.getElementById('hud-x').value) > 150);
+  await page.evaluate(() => Blockly.getMainWorkspace().undo(false));
+  await page.waitForFunction(() => document.getElementById('hud-x').value === '140');
+
+  // 4. Run real WASM game: click HUD «▶ Оонньоо!» → Таһым 1 → click «Меню» → Меню
+  const sampleCanvas = () => page.locator('#stage-canvas').evaluate(c => c.toDataURL('image/png'));
+  await page.locator('#btn-run').click();
+  await page.waitForFunction(() => !document.getElementById('btn-stop').disabled);
+  await page.waitForTimeout(300);
+  const menuSnap = await sampleCanvas();
+  await page.mouse.click(bx, by);
+  await page.waitForTimeout(350);
+  const level1Snap = await sampleCanvas();
+  assert.notEqual(level1Snap, menuSnap, 'Clicking HUD «▶ Оонньоо!» must transition from Меню to Таһым 1');
+  const [mx, my] = await stagePos(376, 21);
+  await page.mouse.click(mx, my);
+  await page.waitForTimeout(350);
+  const backSnap = await sampleCanvas();
+  assert.notEqual(backSnap, level1Snap, 'Clicking HUD «Меню» must return to Меню');
+  await page.locator('#btn-stop').click();
+  await page.waitForFunction(() => document.getElementById('btn-stop').disabled);
+
+  // 5. Export standalone HTML and verify it boots and clicks HUD button directly over file://
+  await page.locator('#btn-file').click();
+  const [dl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('#btn-export-html').click(),
+  ]);
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const expDir = await mkdtemp(join(tmpdir(), 'taas-export-'));
+  t.after(() => rm(expDir, { recursive: true, force: true }));
+  const htmlPath = join(expDir, 'levels.html');
+  await dl.saveAs(htmlPath);
+  const exp = await browser.newPage({ viewport: { width: 900, height: 700 }, serviceWorkers: 'block' });
+  const expErrors = [];
+  exp.on('pageerror', e => expErrors.push(e.message));
+  await exp.goto(pathToFileURL(htmlPath).href);
+  await exp.waitForFunction(() => !document.getElementById('stage-wrap')?.hidden && !document.getElementById('btn-stop')?.disabled);
+  await exp.waitForTimeout(350);
+  const expMenu = await exp.locator('#stage').evaluate(c => c.toDataURL('image/png'));
+  const er = await exp.locator('#stage').boundingBox();
+  await exp.mouse.click(er.x + (210 / 420) * er.width, er.y + (199 / 300) * er.height);
+  await exp.waitForTimeout(350);
+  const expLevel1 = await exp.locator('#stage').evaluate(c => c.toDataURL('image/png'));
+  assert.notEqual(expLevel1, expMenu, 'Exported file:// HTML game must handle HUD button click to enter Таһым 1');
+  assert.deepEqual(expErrors, []);
+  await exp.close();
+
+  // 6. Verify PNG asset → one-click «+ Платформа» creates solid sized PNG platform in scene
+  await page.locator('#btn-file').click();
+  await page.locator('#btn-new-project').click();
+  const pngB64 = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 16; c.height = 8;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#5a8f49';
+    ctx.fillRect(0, 0, 16, 8);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#asset-file').setInputFiles({
+    name: 'Платформа.png', mimeType: 'image/png', buffer: Buffer.from(pngB64, 'base64'),
+  });
+  await page.locator('#sidebar-assets').click();
+  await page.locator('[data-asset-platform]').first().click();
+  await page.waitForFunction(() => {
+    const code = document.getElementById('code-view').textContent;
+    return code.includes('о.кытаанах(') && code.includes('о.рамка(');
+  });
+  assert.deepEqual(errors, []);
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);
 });

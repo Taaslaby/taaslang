@@ -24,6 +24,38 @@ const CATEGORY_KEYS = {
   'taas-icon-output': 'catOutput',
 };
 
+const SECTION_RU = {
+  'Оонньуу уонна сценалар': 'Игра и сцены',
+  'Объект түбэлтэлэрэ': 'События объекта',
+  'Хамсааһын': 'Движение',
+  'Физика уонна платформа': 'Физика и платформы',
+  'Көстүү уонна медиа': 'Внешность и медиа',
+  'Эйгэ уонна тутул': 'Мир и иерархия',
+  'Усулуобуйа': 'Условия',
+  'Эргиир': 'Циклы',
+  'Кэм, сигнал уонна копия': 'Пауза, сигналы и копии',
+  'Клавиатура уонна мышка': 'Клавиши и мышь',
+  'Координата уонна турук': 'Координаты и состояние',
+  'Объектар уонна таарыйыы': 'Объекты и касания',
+  'Тиэкис': 'Текст',
+  'Тиһиктэр': 'Списки',
+  'Экран (HUD)': 'Экран (HUD)',
+  'Консоль': 'Консоль',
+  'Кэпсээн': 'История',
+};
+const SECTION_SAH = Object.fromEntries(Object.entries(SECTION_RU).map(([s, r]) => [r, s]));
+
+function translateFlyoutSections(flyout) {
+  const isRu = typeof document !== 'undefined' && document.documentElement.lang === 'ru';
+  const labels = [...flyout.querySelectorAll('.blocklyFlyoutLabel text')];
+  for (let i = 1; i < labels.length; i++) {
+    const el = labels[i];
+    const current = el.textContent;
+    const mapped = isRu ? SECTION_RU[current] : SECTION_SAH[current];
+    if (mapped && mapped !== current) el.textContent = mapped;
+  }
+}
+
 export function mountPalette(root, workspace, t) {
   const rail = root.querySelector('.blocklyToolbox');
   const flyout = root.querySelector('.blocklyToolboxFlyout');
@@ -60,6 +92,7 @@ export function mountPalette(root, workspace, t) {
         requestAnimationFrame(centerTitle);
       }
     }
+    translateFlyoutSections(flyout);
   }
 
   function cancelReveal() {
@@ -79,6 +112,7 @@ export function mountPalette(root, workspace, t) {
       const text = key && t(key);
       if (text && text !== key && title.textContent !== text) title.textContent = text;
     }
+    translateFlyoutSections(flyout);
     finder.position();
     if (!title || !flyout.getBoundingClientRect().width) return;
     const matrix = title.parentNode.getScreenCTM();

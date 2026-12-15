@@ -65,11 +65,11 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
     onPick: () => objectInput.click(),
     onDraw: opener => editDrawing(opener),
     onEdit: (source, uses, opener) => editDrawing(opener, source, uses),
-    place: record => {
+    place: (record, role = 'sprite') => {
       if (!canPlace()) return;
       cancelOpen();
       try {
-        const id = sprites.placeAsset(record);
+        const id = sprites.placeAsset(record, undefined, record.name, role);
         if (!id) throw new Error('assetObjectLocked');
         sprites.revealAssetObject(id);
         shelf.refresh();

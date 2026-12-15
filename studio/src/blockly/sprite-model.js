@@ -15,7 +15,7 @@ const enabled = b => b.isEnabled() && !b.getInheritedDisabled();
 
 // A null model is not a game. A game with no plan has non-literal or
 // ambiguous setup: keep its expressions and let the user edit those blocks.
-export function spriteModel(B, workspace) {
+export function spriteModel(B, workspace, activeScene) {
   const blocks = workspace.getAllBlocks(false);
   // An empty start can receive a numbered sprite from the inspector.
   // This is distinct from the explicit first-fox action on a blank sheet.
@@ -29,9 +29,52 @@ export function spriteModel(B, workspace) {
   state.scene ??= sceneOf(workspace);
   const loose = workspace.getTopBlocks(false).some(b =>
     enabled(b) && b.previousConnection && !b.outputConnection);
-  const plan = loose ? null : layout(state);
+  const plan = loose ? null : layout(state, activeScene);
   if (plan) plan.reserved = actorReferences(workspace, blocks).reserved;
   return { state, plan };
+}
+
+export function appendHud(B, workspace, kind, activeScene) {
+  const tops = workspace.getTopBlocks(false).filter(enabled);
+  const levelHat = activeScene
+    ? tops.find(b => b.type === 'taas_game_level' && String(b.getFieldValue('SCENE') ?? '').trim() === activeScene)
+    : null;
+  const numShadow = NUM => ({ shadow: { type: 'taas_number', fields: { NUM } } });
+  const txtShadow = TEXT => ({ shadow: { type: 'taas_text', fields: { TEXT } } });
+  const existing = new Set(workspace.getAllBlocks(false)
+    .filter(b => b.type.startsWith('taas_game_hud_'))
+    .map(b => String(b.getFieldValue('ID') ?? '')));
+  const nextId = base => {
+    let i = 1;
+    while (existing.has(base + '_' + i)) i++;
+    return base + '_' + i;
+  };
+  return grouped(B, () => {
+    let container = levelHat ?? tops.find(b => b.type === 'taas_on_start');
+    if (!container) {
+      container = B.serialization.blocks.append({ type: 'taas_on_start', x: 24, y: 24 }, workspace, { recordUndo: true });
+    }
+    const offset = (existing.size % 5) * 28;
+    if (kind === 'text') {
+      const id = nextId('тиэкис');
+      return append(B, workspace, container, 'taas_game_hud_text', { ID: id }, null, {
+        TEXT: txtShadow('Очко: 0'), X: numShadow(14), Y: numShadow(12 + offset),
+      });
+    }
+    if (kind === 'bar') {
+      const id = nextId('шкала');
+      return append(B, workspace, container, 'taas_game_hud_bar', { ID: id, COLOR: '#2e9d68' }, null, {
+        VALUE: numShadow(80), MAX: numShadow(100), X: numShadow(14), Y: numShadow(44 + offset), WIDTH: numShadow(120),
+      });
+    }
+    if (kind === 'button') {
+      const id = nextId('тимэх');
+      return append(B, workspace, container, 'taas_game_hud_button', { ID: id }, null, {
+        TEXT: txtShadow('Оонньоо!'), X: numShadow(150), Y: numShadow(130 + offset), WIDTH: numShadow(120), HEIGHT: numShadow(36),
+      });
+    }
+    return null;
+  });
 }
 
 // The standard examples put event hats immediately below the start hat.
@@ -90,6 +133,21 @@ function editNode(B, workspace, plan, item, change) {
   const { point, asset } = change;
   switch (change.kind) {
     case 'move': return update(n => ({ ...n, x: point.x, y: point.y }));
+    case 'resize': {
+      const w = Math.round(change.w), h = Math.round(change.h);
+      if (!Number.isInteger(w) || !Number.isInteger(h) || w < 2 || w > 1024 || h < 2 || h > 1024) return false;
+      return update(n => ({ ...n, x: point.x, y: point.y, body: { ...n.body, w, h } }));
+    }
+    case 'platform-toggle':
+      if (typeof change.enabled !== 'boolean') return false;
+      return update(n => {
+        const prev = n.body ?? {};
+        if (!change.enabled) return { ...n, body: { ...prev, solid: false } };
+        const w = prev.w && prev.w !== 32 ? prev.w : 120;
+        const h = prev.h && prev.h !== 32 ? prev.h : 24;
+        const tags = [...new Set([...(n.tags ?? []), 'сир'])];
+        return { ...n, tags, body: { ...prev, solid: true, gravity: 0, w, h } };
+      });
     case 'rename':
       if (typeof change.name !== 'string' || actorNameError(plan.items, item.id, change.name)) return false;
       return update(n => ({ ...n, name: change.name.trim() }));
@@ -121,11 +179,46 @@ export function editSprite(B, workspace, before, change) {
     if (change.scene || !start) {
       const scene = sceneOf(workspace);
       if (change.name != null && actorNameError(plan.items, id, change.name)) return false;
-      return setScene(B, workspace, { ...scene, nodes: [...scene.nodes, { id, x: point.x, y: point.y,
-        costume: asset, ...(change.name && { name: change.name }) }] });
+      return setScene(B, workspace, { ...scene, nodes: [...scene.nodes, {
+        id, x: point.x, y: point.y, costume: asset,
+        ...(change.name && { name: change.name }),
+        ...(change.body && { body: change.body }),
+        ...(change.tags?.length && { tags: change.tags }),
+      }] });
     }
     return grouped(B, () => append(B, workspace, start, 'taas_game_sprite',
       { INDEX: String(id), ASSET: asset }, point));
+  }
+  if (change.kind === 'hud-remove') {
+    const block = change.block && workspace.getBlockById(change.block);
+    const allowed = ['taas_game_hud_text', 'taas_game_hud_bar', 'taas_game_hud_button'];
+    if (!block || !allowed.includes(block.type)) return false;
+    return grouped(B, () => { block.dispose(true); return true; });
+  }
+  if (change.kind === 'hud') {
+    const { block: blockId, next } = change;
+    const block = blockId && workspace.getBlockById(blockId);
+    const allowed = ['taas_game_hud_text', 'taas_game_hud_bar', 'taas_game_hud_button'];
+    if (!block || !allowed.includes(block.type) || !next) return false;
+    const slots = [];
+    if (next.x != null) slots.push(['X', Math.round(next.x)]);
+    if (next.y != null) slots.push(['Y', Math.round(next.y)]);
+    if (block.type === 'taas_game_hud_bar' || block.type === 'taas_game_hud_button') {
+      if (next.w != null) slots.push(['WIDTH', Math.round(next.w)]);
+    }
+    if (block.type === 'taas_game_hud_button' && next.h != null) {
+      slots.push(['HEIGHT', Math.round(next.h)]);
+    }
+    const fields = slots.map(([slot, val]) => [block.getInputTargetBlock(slot), val]);
+    if (fields.some(([target, val]) => target?.type !== 'taas_number' || !Number.isFinite(val))) return false;
+    const textTarget = next.text != null ? block.getInputTargetBlock('TEXT') : null;
+    if (next.text != null && textTarget?.type !== 'taas_text') return false;
+    return grouped(B, () => {
+      for (const [target, val] of fields) target.setFieldValue(val, 'NUM');
+      if (textTarget) textTarget.setFieldValue(String(next.text), 'TEXT');
+      if (next.color != null && block.type === 'taas_game_hud_bar') block.setFieldValue(next.color, 'COLOR');
+      return block;
+    });
   }
   if (change.kind === 'platform') {
     const { block: blockId, rect } = change;

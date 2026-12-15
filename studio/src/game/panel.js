@@ -1,5 +1,6 @@
 import { worldPoint } from '../render/viewport.js';
 import { SCREEN } from './frame.js';
+import { hudClickTarget, screenPoint } from './hud.js';
 import { clickTarget } from './sprites.js';
 import { mountStory } from '../story/view.js';
 import { mountStageSize } from './fullscreen.js';
@@ -16,6 +17,8 @@ export function mountStagePanel(t, picture, mediaAudio) {
   const worldInfo = document.getElementById('world-info');
   const cameraPosition = document.getElementById('camera-position');
   const worldMap = document.getElementById('world-map');
+  const sceneTabs = document.getElementById('stage-scenes');
+  const hudStrip = document.getElementById('stage-hud-strip');
   const stageHint = document.querySelector('.stage-controls .hint');
   const btnRun = document.getElementById('btn-run');
   const btnStop = document.getElementById('btn-stop');
@@ -35,6 +38,13 @@ export function mountStagePanel(t, picture, mediaAudio) {
     }
     const label = t(objects.some(o => o.gravity > 0) ? 'jumpHint' : 'stageHint');
     if (stageHint.textContent !== label) stageHint.textContent = label;
+    if (sceneTabs && stage.state.scene) {
+      if (hudStrip) hudStrip.hidden = false;
+      sceneTabs.hidden = false;
+      for (const btn of sceneTabs.querySelectorAll('[data-scene-name]')) {
+        btn.setAttribute('aria-selected', String(btn.dataset.sceneName === stage.state.scene));
+      }
+    }
   }
 
   return {
@@ -52,7 +62,10 @@ export function mountStagePanel(t, picture, mediaAudio) {
     edit: (item, colours) => stage.edit(item, colours),
     pick(event) {
       const frame = stage.state;
-      const point = worldPoint(event, canvas.getBoundingClientRect(), canvas, SCREEN, frame.camera);
+      const rect = canvas.getBoundingClientRect();
+      const hudHit = hudClickTarget(frame, screenPoint(event, rect, canvas, SCREEN));
+      if (hudHit) return hudHit;
+      const point = worldPoint(event, rect, canvas, SCREEN, frame.camera);
       return clickTarget(frame, point, picture);
     },
     locate(event) {

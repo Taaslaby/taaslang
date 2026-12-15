@@ -3,7 +3,7 @@ import { themeValue } from './theme.js';
 
 const renderer = 'taasInk';
 const size = token => parseFloat(themeValue('component-editor-' + token));
-const isEvent = block => isSpriteHat(block) || block.type === 'taas_on_start' || block.type === 'taas_on_tick';
+const isEvent = block => isSpriteHat(block) || block.type === 'taas_on_start' || block.type === 'taas_on_tick' || block.type === 'taas_game_level';
 
 // Slightly uneven free edges, with exact ends and no randomness or filters.
 // Never alter a notch, socket, value shape, or connection offset.

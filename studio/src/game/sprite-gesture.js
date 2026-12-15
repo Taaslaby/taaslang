@@ -1,5 +1,6 @@
 import { worldPoint } from '../render/viewport.js';
 import { SCREEN } from './frame.js';
+import { hitHud, hudBox, screenPoint } from './hud.js';
 import { dragPoint, hitSprite } from './sprites.js';
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Math.round(n)));
@@ -34,12 +35,66 @@ function dragPlatform(o, mode, from, to, world) {
   return { left, top, w, h, x: left + w / 2, y: top + h / 2 };
 }
 
+function hitSolidHandle(item, p) {
+  if (!item?.scene || !item.solid || !p) return null;
+  const w = item.w ?? 32, h = item.h ?? 32;
+  const left = item.x - w / 2, right = item.x + w / 2;
+  const top = item.y - h / 2, bottom = item.y + h / 2;
+  const pad = 7;
+  if (p.x < left - pad || p.x > right + pad || p.y < top - pad || p.y > bottom + pad) return null;
+  if (Math.abs(p.x - left) <= pad && Math.abs(p.y - item.y) <= Math.max(8, h / 2)) return 'w';
+  if (Math.abs(p.x - right) <= pad && Math.abs(p.y - item.y) <= Math.max(8, h / 2)) return 'e';
+  if (Math.abs(p.y - top) <= pad && Math.abs(p.x - item.x) <= Math.max(8, w / 2)) return 'n';
+  if (Math.abs(p.y - bottom) <= pad && Math.abs(p.x - item.x) <= Math.max(8, w / 2)) return 's';
+  return null;
+}
+
+function dragSolidBox(item, mode, from, to, world) {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  let w = item.w ?? 32, h = item.h ?? 32;
+  let left = item.x - w / 2, top = item.y - h / 2;
+  const right = left + w, bottom = top + h;
+  if (mode === 'e') w = clamp(w + dx, 12, Math.min(1024, world.width - left));
+  else if (mode === 'w') {
+    left = clamp(left + dx, 0, right - 12);
+    w = clamp(right - left, 12, 1024);
+  } else if (mode === 's') h = clamp(h + dy, 8, Math.min(1024, world.height - top));
+  else if (mode === 'n') {
+    top = clamp(top + dy, 0, bottom - 8);
+    h = clamp(bottom - top, 8, 1024);
+  }
+  return { x: clamp(left + w / 2, 12, world.width - 12), y: clamp(top + h / 2, 12, world.height - 12), w, h };
+}
+
+function dragHud(item, mode, from, to) {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const box = hudBox(item);
+  if (mode === 'move') {
+    return {
+      x: clamp(item.x + dx, 0, Math.max(0, SCREEN.width - box.w)),
+      y: clamp(item.y + dy, 0, Math.max(0, SCREEN.height - box.h)),
+      ...(item.w != null && { w: item.w }),
+      ...(item.h != null && { h: item.h }),
+    };
+  }
+  if (mode === 'e') {
+    const minW = item.kind === 'button' ? 32 : 24;
+    return { x: item.x, y: item.y, w: clamp(box.w + dx, minW, Math.min(400, SCREEN.width - item.x)), ...(item.h != null && { h: item.h }) };
+  }
+  if (mode === 's') {
+    return { x: item.x, y: item.y, w: box.w, h: clamp(box.h + dy, 20, Math.min(120, SCREEN.height - item.y)) };
+  }
+  return null;
+}
+
 // Pointer capture owns a preview, not a Blockly edit. Only pointerup on the
 // very same edit plan can publish a move; cancellation restores the selection.
-export function mountSpriteGesture({ canvas, picture, current, select, preview, move, movePlatform }) {
+export function mountSpriteGesture({ canvas, picture, current, selected, select, preview, move, resizeSprite, movePlatform, moveHud }) {
   let drag;
   const point = (event, plan) =>
     worldPoint(event, canvas.getBoundingClientRect(), canvas, SCREEN, plan.level.camera);
+  const hudPoint = event =>
+    screenPoint(event, canvas.getBoundingClientRect(), canvas, SCREEN);
 
   function release() {
     const held = drag;
@@ -51,13 +106,45 @@ export function mountSpriteGesture({ canvas, picture, current, select, preview, 
 
   function cancel() {
     const held = release();
-    if (held && current() === held.plan && held.item) select(held.item);
+    if (held && current() === held.plan) {
+      if (held.item) select(held.item);
+      else preview(null);
+    }
   }
 
   canvas.addEventListener('pointerdown', event => {
     const plan = current();
     if (!plan || drag || !event.isPrimary || event.button !== 0) return;
+    const hpt = hudPoint(event);
+    const hudHit = moveHud && hitHud(plan.hud, hpt, true);
+    if (hudHit) {
+      event.preventDefault();
+      canvas.focus({ preventScroll: true });
+      if (current() !== plan) return;
+      preview({ hud: hudHit.item });
+      canvas.setPointerCapture(event.pointerId);
+      drag = {
+        id: event.pointerId, kind: 'hud', plan, hud: hudHit.item,
+        mode: hudHit.mode, from: hpt, pageX: event.clientX, pageY: event.clientY,
+      };
+      canvas.dataset.dragging = '';
+      return;
+    }
     const from = point(event, plan);
+    const activeItem = selected?.();
+    const handle = resizeSprite && hitSolidHandle(activeItem, from);
+    if (handle) {
+      event.preventDefault();
+      canvas.focus({ preventScroll: true });
+      if (current() !== plan) return;
+      canvas.setPointerCapture(event.pointerId);
+      drag = {
+        id: event.pointerId, kind: 'resize-sprite', plan, item: activeItem,
+        mode: handle, from, pageX: event.clientX, pageY: event.clientY,
+      };
+      canvas.dataset.dragging = '';
+      return;
+    }
     const item = hitSprite(plan.items, from, picture);
     if (item) {
       event.preventDefault();
@@ -85,8 +172,13 @@ export function mountSpriteGesture({ canvas, picture, current, select, preview, 
 
   function proposed(event) {
     if (Math.hypot(event.clientX - drag.pageX, event.clientY - drag.pageY) < 2) return;
+    if (drag.kind === 'hud') {
+      const to = hudPoint(event);
+      return to ? dragHud(drag.hud, drag.mode, drag.from, to) : null;
+    }
     const to = point(event, drag.plan);
     if (!to) return;
+    if (drag.kind === 'resize-sprite') return dragSolidBox(drag.item, drag.mode, drag.from, to, drag.plan.level.world);
     if (drag.kind === 'platform') return dragPlatform(drag.platform, drag.mode, drag.from, to, drag.plan.level.world);
     return dragPoint(drag.item, drag.from, to, drag.plan.level.world);
   }
@@ -95,15 +187,24 @@ export function mountSpriteGesture({ canvas, picture, current, select, preview, 
     const plan = current();
     if (!plan) return;
     if (!drag) {
+      const hudHit = moveHud && hitHud(plan.hud, hudPoint(event), true);
+      if (hudHit) {
+        canvas.style.cursor = hudHit.mode === 'move' ? 'grab' : hudHit.mode === 'e' ? 'ew-resize' : 'ns-resize';
+        return;
+      }
       const p = point(event, plan);
-      if (hitSprite(plan.items, p, picture)) canvas.style.cursor = 'grab';
+      const handle = resizeSprite && hitSolidHandle(selected?.(), p);
+      if (handle) canvas.style.cursor = handle === 'w' || handle === 'e' ? 'ew-resize' : 'ns-resize';
+      else if (hitSprite(plan.items, p, picture)) canvas.style.cursor = 'grab';
       else {
         const plat = movePlatform && hitPlatform(plan.platforms, p);
         canvas.style.cursor = plat ? (plat.mode === 'move' ? 'grab' : 'ew-resize') : '';
       }
     } else if (drag.id === event.pointerId && plan === drag.plan) {
       const next = proposed(event);
-      if (drag.kind === 'platform') preview({ ...drag.platform, ...next });
+      if (!next) return;
+      if (drag.kind === 'hud') preview({ hud: { ...drag.hud, ...next } });
+      else if (drag.kind === 'platform') preview({ ...drag.platform, ...next });
       else preview({ ...drag.item, ...next });
     }
   });
@@ -112,6 +213,15 @@ export function mountSpriteGesture({ canvas, picture, current, select, preview, 
     if (current() !== drag.plan) return release();
     const next = proposed(event);
     const held = release();
+    if (held.kind === 'hud') {
+      if (next) moveHud(held.hud.block, next);
+      return;
+    }
+    if (held.kind === 'resize-sprite') {
+      if (next) resizeSprite(held.item.id, next);
+      else select(held.item);
+      return;
+    }
     if (held.kind === 'platform') {
       if (next) movePlatform(held.platform.block, next);
       return;

@@ -82,11 +82,11 @@ test('Палитра и генератор совпадают с описани�
   t.after(() => ws.dispose());
   const generator = createTaasGenerator();
   const palette = TOOLBOX.contents.flatMap(category => category.contents.map(c => c.type));
-  assert.equal(api.exports.length, 57);
+  assert.equal(api.exports.length, 66);
   const registrations = api.exports.filter(cmd => !cmd.block);
   assert.deepEqual(registrations.map(cmd => [cmd.name, cmd.arity]), [['кадр_анимации', 4]]);
   const visible = api.exports.filter(cmd => cmd.block);
-  assert.equal(visible.length, 56);
+  assert.equal(visible.length, 65);
   assert.ok(visible.some(c => c.block.id === 'taas_sprite_animation' && c.args[0].slot === 'ANIMATION'));
   assert.ok(visible.some(c => c.block.id === 'taas_sprite_animation_stop' && !c.arity));
   assert.ok(visible.some(c => c.block.id === 'taas_game_physics' && c.args[0].slot === 'OWNER'
@@ -113,10 +113,18 @@ test('Палитра и генератор совпадают с описани�
     assert.ok(item.labels.sah && item.labels.ru);
     assert.ok(palette.includes(item.block.id));
     const b = ws.newBlock(item.block.id);
+    generator.taasHoisted = [];
     const code = generator.blockToCode(b);
     if (item.args.some(arg => arg.type === 'callback')) {
-      assert.ok(code.startsWith('үлэ ') && code.includes('\nо.' + item.name + '(1, '));
-      assert.ok(b.getInput('BODY') && !b.previousConnection && !b.nextConnection);
+      assert.ok(b.getInput('BODY'));
+      if (item.block.statement) {
+        assert.ok(code.startsWith('о.' + item.name + '('));
+        assert.ok(generator.taasHoisted.length === 1 && generator.taasHoisted[0].startsWith('үлэ '));
+        assert.ok(b.previousConnection && b.nextConnection);
+      } else {
+        assert.ok(code.startsWith('үлэ ') && code.includes('\nо.' + item.name + '('));
+        assert.ok(!b.previousConnection && !b.nextConnection);
+      }
     } else {
       assert.ok((Array.isArray(code) ? code[0] : code).startsWith('о.' + item.name + '('));
     }
