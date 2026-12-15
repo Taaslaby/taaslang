@@ -1,8 +1,8 @@
 /* A fixed-width rail; selection never moves the Blockly workspace. */
-.editor-pane { --rail: var(--component-palette-rail); }
+.editor-pane { --rail: 74px; }
 #blockly-div {
-  --tab: var(--component-palette-height);
-  --gap: var(--component-palette-gap);
+  --tab: 54px;
+  --gap: var(--space-6);
   --panel: color-mix(in srgb, var(--selected-tab, var(--category-events-tab)) 50%, var(--palette-tint));
 }
 #blockly-div .blocklyToolbox {
@@ -47,16 +47,29 @@
   outline: var(--focus-ring-width) solid var(--component-palette-focus);
   outline-offset: calc(-1 * var(--focus-ring-width));
 }
-#blockly-div .blocklyTreeRowContentContainer { display: flex; padding: 0; align-items: center; }
+#blockly-div .blocklyTreeRowContentContainer {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-2);
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+}
 #blockly-div .blocklyToolboxCategoryLabel {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  white-space: nowrap;
+  display: block;
+  max-width: 100%;
   overflow: hidden;
-  clip-path: inset(50%);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit !important;
+  font: var(--weight-strong) 10px/1.15 var(--font-ui);
+  letter-spacing: -0.01em;
+  text-align: center;
 }
 #blockly-div [class^="taas-icon-"] {
+  flex: none;
   width: var(--component-palette-icon);
   height: var(--component-palette-icon);
   background: var(--category-art, none) center / var(--component-palette-glyph) var(--component-palette-glyph) no-repeat;
@@ -112,9 +125,18 @@
 #blockly-div .blocklyZoom > image:hover { opacity: 1; }
 #blockly-div .blocklyTrash { opacity: var(--opacity-trash); }
 
-@media (max-width: 760px), (max-height: 800px) {
+@media (max-width: 760px), (max-height: 680px) {
   .editor-pane { --rail: var(--component-palette-rail-medium); }
   #blockly-div { --tab: var(--component-palette-height-medium); --gap: var(--component-palette-gap-medium); }
+  #blockly-div .blocklyTreeRowContentContainer { flex-direction: row; padding: 0; gap: 0; }
+  #blockly-div .blocklyToolboxCategoryLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    white-space: nowrap;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 @media (max-width: 620px), (max-height: 600px) {
   .editor-pane { --rail: var(--component-palette-rail-small); }

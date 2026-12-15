@@ -1,7 +1,7 @@
 // One active ticket for a console run, module preparation, story or game.
 // The ticket owns its controller, frame timer and in-flight guard. No DOM,
 // Blockly, worker messages or HTTP paths cross this boundary.
-export function createRunSession({ runtime, input, stage, output, status, t, clock = globalThis }) {
+export function createRunSession({ runtime, input, stage, output, status, t, debugView, mediaAudio, clock = globalThis }) {
   let active;
 
   function finish(mode = 'idle') {
@@ -9,6 +9,8 @@ export function createRunSession({ runtime, input, stage, output, status, t, clo
     active = undefined;
     if (previous?.timer != null) clock.clearInterval(previous.timer);
     previous?.controller.abort();
+    if (previous?.program) debugView?.clear();
+    mediaAudio?.stop();
     input.enable(false);
     status(mode);
     return previous;
@@ -16,6 +18,7 @@ export function createRunSession({ runtime, input, stage, output, status, t, clo
 
   function stop() {
     const previous = finish();
+    stage.silence?.();
     if (!previous) return;
     if (previous.story) stage.story.stop();
     if (runtime.cancel) runtime.cancel();
@@ -25,6 +28,7 @@ export function createRunSession({ runtime, input, stage, output, status, t, clo
 
   function fail(message) {
     const previous = finish('error');
+    stage.silence?.();
     if (previous?.story) stage.story.stop();
     if (previous?.timer != null) runtime.request('stop').catch(() => {});
     output.error(message);
@@ -35,19 +39,30 @@ export function createRunSession({ runtime, input, stage, output, status, t, clo
     if (data.error_output?.length) output.append(data.error_output, true);
   }
 
-  function play(ticket) {
+  // A debug launch uses exactly the same transport and game as normal Run.
+  // Frame 0 is the completed setup. A manual step always consumes 40 ms of
+  // simulated time, independent of the time the learner spent at the panel.
+  function play(ticket, initial) {
     const { signal } = ticket.controller;
+    const debug = !!ticket.program;
     let lastTick = clock.performance.now();
-    let pending = false;
+    let pending = false, paused = debug, index = 0, snapshot = initial;
     input.enable(true);
     status('running', true);
     stage.focus();
 
-    ticket.timer = clock.setInterval(async () => {
-      if (ticket !== active || pending) return;
+    function describe() {
+      if (debug && active === ticket) {
+        debugView?.draw({ frame: snapshot, index, pending, paused, canStep: initial.has_loop });
+      }
+    }
+
+    async function tick(manual = false) {
+      if (ticket !== active || pending || paused !== manual || !initial.has_loop) return;
       pending = true;
+      if (manual) describe();
       const now = clock.performance.now();
-      const dt = Math.min(0.1, Math.max(0.016, (now - lastTick) / 1000));
+      const dt = manual ? 0.04 : Math.min(0.1, Math.max(0.016, (now - lastTick) / 1000));
       lastTick = now;
       try {
         const id = input.takeClick?.();
@@ -57,13 +72,36 @@ export function createRunSession({ runtime, input, stage, output, status, t, clo
         if (ticket !== active) return;
         print(frame);
         if (!frame.ok) return fail(frame.error || t('stepError'));
-        stage.frame(frame);
+        // A Pause may coincide with the final in-flight frame. It is
+        // displayed once, silently, and no new step is sent until requested.
+        stage.frame(frame, paused && !manual);
+        if (debug) {
+          index++;
+          snapshot = frame;
+        }
       } catch (error) {
         if (ticket === active) fail(t('stepError') + ': ' + error);
       } finally {
         pending = false;
+        describe();
       }
-    }, 40);
+    }
+
+    if (debug) {
+      debugView?.begin(ticket.program);
+      ticket.toggle = () => {
+        if (active !== ticket || !initial.has_loop || (paused && pending)) return;
+        paused = !paused;
+        lastTick = clock.performance.now();
+        input.enable(false); // never carry keys/clicks across the pause boundary
+        input.enable(true);
+        if (paused) { mediaAudio?.stop(); stage.silence?.(); }
+        describe();
+      };
+      ticket.single = () => tick(true);
+      describe();
+    }
+    if (initial.has_loop) ticket.timer = clock.setInterval(() => tick(), 40);
   }
 
   // A page is input-driven. No interval, interpreter, or second worker.
@@ -91,14 +129,18 @@ export function createRunSession({ runtime, input, stage, output, status, t, clo
     });
   }
 
-  async function run({ code, usesGame, usesStory }, prepare) {
+  async function run(program, prepare, debug = false) {
+    const { code, usesGame, usesStory } = program;
     stop();
     output.clear();
     if (!code.trim()) return output.error(t('emptyWorkspaceErr'));
 
+    if (debug && (!usesGame || usesStory)) return output.error(t('debugGameOnly'));
+    if (usesGame && code.includes('wav_')) mediaAudio?.unlock();
     if (usesStory && usesGame) return output.error(t('storyMixed'));
     if (!usesStory) stage.leaveStory?.();
-    const ticket = { game: usesGame, story: usesStory, controller: new AbortController() };
+    const ticket = { game: usesGame, story: usesStory, controller: new AbortController(),
+      program: debug ? program : undefined };
     const { signal } = ticket.controller;
     active = ticket;
     // A Worker can be stopped even before module installation or Start
@@ -115,7 +157,7 @@ export function createRunSession({ runtime, input, stage, output, status, t, clo
     }
 
     try {
-      const op = usesStory ? 'storyStart' : usesGame ? 'start' : 'run';
+      const op = debug ? 'debugStart' : usesStory ? 'storyStart' : usesGame ? 'start' : 'run';
       const result = await runtime.request(op, code, signal);
       if (ticket !== active) return;
       print(result);
@@ -123,7 +165,7 @@ export function createRunSession({ runtime, input, stage, output, status, t, clo
       if (usesStory) return showPage(ticket, result);
       if (usesGame) {
         stage.frame(result);
-        if (result.has_loop) return play(ticket);
+        if (result.has_loop || debug) return play(ticket, result);
       } else {
         if (!result.output?.length && !result.error_output?.length) {
           output.append([t('doneNoOutput')]);
@@ -136,5 +178,8 @@ export function createRunSession({ runtime, input, stage, output, status, t, clo
     }
   }
 
-  return { run, stop, busy: () => !!active, playing: () => active?.timer != null };
+  return {
+    run, stop, busy: () => !!active, playing: () => active?.timer != null || !!active?.program,
+    debugSource: () => active?.program, toggle: () => active?.toggle?.(), step: () => active?.single?.(),
+  };
 }

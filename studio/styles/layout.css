@@ -44,7 +44,7 @@
   .workbench[data-layout-stage-sized] .stage-card:not(.is-expanded) #stage-canvas {
     max-width: min(420px, max(140px, calc((var(--layout-stage-px, 400px) - 224px) * 1.4)));
   }
-  .workbench[data-layout-desktop] .stage-card:not(.is-expanded) #layout-reset {
+  .workbench[data-layout-desktop][data-layout-customized] .stage-card:not(.is-expanded) #layout-reset {
     display: grid;
     place-items: center;
     width: var(--size-control);

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { indexDebugCalls, sameDebugProgram } from '../src/runtime/debug-map.js';
 import { createRunSession } from '../src/runtime/session.js';
 import { httpRuntime } from '../src/runtime/client.js';
 
@@ -7,7 +8,7 @@ const game = { code: 'game', usesGame: true };
 const consoleProgram = { code: 'print', usesGame: false };
 const loop = { ok: true, has_loop: true, id: 'start' };
 
-function setup() {
+function setup(extra = {}) {
   const events = [], requests = [], intervals = new Map();
   let time = 0, seq = 0;
   const clock = {
@@ -28,6 +29,7 @@ function setup() {
     },
   };
   const session = createRunSession({
+    ...extra,
     clock, runtime, t: key => key, status: (name, stop = false) => events.push([name, stop]),
     stage: { frame: frame => events.push(frame.id), focus: () => events.push('focus') },
     input: { enable: on => events.push('input:' + on), mask: () => 6 },
@@ -152,4 +154,92 @@ test('HTTP: Start → Stop → Start строго по порядку, без б
   assert.deepEqual([sent[4].url, sent[4].body], ['/api/game/start', 'two']);
   sent[4].resolve();
   await next;
+});
+
+test('Отладчик: пауза нулевого кадра, точное время, guard повторов и устаревшие ответы', async () => {
+  const view = [], media = [];
+  const { session, requests, tick, events, intervals } = setup({
+    debugView: {
+      begin: value => view.push(value.code), draw: value => view.push(value), clear: () => view.push('clear'),
+    },
+    mediaAudio: { stop: () => media.push('stop') },
+  });
+  const launched = session.run(game, null, true);
+  assert.equal(requests[0].op, 'debugStart');
+  requests[0].resolve(loop);
+  await launched;
+  assert.equal(view.at(-1).index, 0);
+  assert.equal(view.at(-1).paused, true);
+  await tick(8_000);
+  assert.equal(requests.length, 1, 'пауза не шагает сама');
+  const step = session.step();
+  session.step();
+  session.toggle();
+  await tick();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].body, '6 0.0400');
+  requests[1].resolve({ ok: true, id: 'one' });
+  await step;
+  assert.equal(view.at(-1).index, 1);
+  assert.equal(view.at(-1).pending, false);
+  await tick(4_000);
+  session.toggle();
+  const automatic = tick(30);
+  assert.equal(requests[2].body, '6 0.0300');
+  session.toggle();
+  assert.equal(view.at(-1).pending, true);
+  assert.equal(media.at(-1), 'stop');
+  await tick(1000);
+  assert.equal(requests.length, 3);
+  requests[2].resolve({ ok: true, id: 'two' });
+  await automatic;
+  assert.equal(view.at(-1).paused, true);
+  assert.equal(view.at(-1).index, 2);
+  const old = session.step();
+  session.stop();
+  assert.equal(intervals.size, 0);
+  assert.equal(view.at(-1), 'clear');
+  const next = session.run(game);
+  assert.equal(requests[4].op, 'start');
+  requests[4].resolve(loop);
+  requests[3].resolve({ ok: true, id: 'expired' });
+  await Promise.all([old, next]);
+  assert.equal(view.at(-1), 'clear');
+  assert.equal(events.includes('expired'), false);
+  session.stop();
+});
+
+test('Отладчик: статичная сцена остаётся доступной без мнимого шага, текст и история не исполняются', async () => {
+  const { session, requests, intervals, events } = setup();
+  await session.run(consoleProgram, null, true);
+  await session.run({ code: 'story', usesStory: true }, null, true);
+  assert.equal(requests.length, 0);
+  assert.equal(events.at(-1), 'error:debugGameOnly');
+  const pending = session.run(game, null, true);
+  requests[0].resolve({ ok: true, has_loop: false });
+  await pending;
+  session.toggle();
+  await session.step();
+  assert.equal(requests.length, 1);
+  assert.equal(intervals.size, 0);
+  assert.equal(session.debugSource(), game);
+  session.stop();
+  assert.equal(session.debugSource(), undefined);
+});
+
+test('Трасса: UTF-8, одинаковые команды в строке, замена блока при том же тексте', () => {
+  const code = 'о.суруй("Күөх")\nо.хамсат(о.x(), о.x())\n';
+  const ranges = ['о.хамсат', 'о.x()', 'о.x())'].map((term, id) => {
+    const startByte = new TextEncoder().encode(code.slice(0, code.indexOf(term))).length;
+    return { blockId: String(id), startByte, endByte: startByte + 5 };
+  });
+  const program = { code, ranges };
+  const lookup = indexDebugCalls(program, id => id === '0' ? 'move' : 'x');
+  assert.equal(lookup({ block: 'move', line: 2 }), '0');
+  assert.equal(lookup({ block: 'move', line: 1 }), null);
+  assert.equal(lookup({ block: 'x', line: 2 }), null);
+  assert.equal(sameDebugProgram(program, structuredClone(program)), true);
+  const replaced = structuredClone(program);
+  replaced.ranges[0].blockId = 'new';
+  assert.equal(sameDebugProgram(program, replaced), false);
 });

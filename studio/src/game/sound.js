@@ -1,6 +1,15 @@
 // Lightweight Web Audio synthesizer for built-in game sound effects.
 // Safe no-op in headless/Node environments or when audio is blocked.
 let audioCtx = null;
+const active = new Set();
+
+export function stopGameSounds() {
+  for (const osc of active) {
+    try { osc.stop(); } catch { /* already stopped */ }
+    osc.disconnect();
+  }
+  active.clear();
+}
 
 function getContext() {
   if (typeof window === 'undefined') return null;
@@ -32,6 +41,8 @@ function tone(ctx, start, dur, freq0, freq1, type = 'triangle', peak = 0.14) {
   gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
   osc.connect(gain);
   gain.connect(ctx.destination);
+  active.add(osc);
+  osc.onended = () => { active.delete(osc); osc.disconnect(); gain.disconnect(); };
   osc.start(start);
   osc.stop(start + dur + 0.01);
 }

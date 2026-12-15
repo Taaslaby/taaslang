@@ -73,6 +73,38 @@ export function ensureScript(B, workspace, owner, event, afterId, emptyClick = f
 
 // The shortcut is a real Blockly connection, not a second scripting path.
 // A late click cannot overwrite a command or edit another actor's script.
+// A shelf action creates one ordinary command, not hidden runtime state.
+// Existing scripts are never replaced. Creating and wiring it is one Undo.
+export function connectMedia(B, workspace, owner, entry) {
+  if (!Number.isInteger(owner) || owner < 1 || owner > MAX_ITEMS) throw new Error('mediaChooseSprite');
+  const spec = entry.id.startsWith('wav_')
+    ? { type: 'taas_game_sound', fields: { SOUND: entry.id } }
+    : { type: 'taas_sprite_animation', fields: { ANIMATION: entry.id } };
+  const hat = findScript(workspace, owner, 'start');
+  let end = hat?.getInputTargetBlock('BODY');
+  while (end?.getNextBlock()) end = end.getNextBlock();
+  const socket = end ? end.nextConnection : hat?.getInput('BODY')?.connection;
+  if (hat && (!hat.isEnabled() || !socket || socket.isConnected())) throw new Error('mediaScriptBlocked');
+  const group = B.Events.getGroup();
+  if (!group) B.Events.setGroup(true);
+  try {
+    if (!hat) {
+      return B.serialization.blocks.append({
+        ...freePlace(workspace), type: types.start, fields: { OWNER: String(owner) },
+        inputs: { BODY: { block: spec } },
+      }, workspace, { recordUndo: true });
+    }
+    const block = B.serialization.blocks.append(spec, workspace, { recordUndo: true });
+    if (!socket.connect(block.previousConnection)) {
+      block.dispose(false);
+      throw new Error('mediaScriptBlocked');
+    }
+    return hat;
+  } finally {
+    if (!group) B.Events.setGroup(false);
+  }
+}
+
 export function connectNextCostume(B, workspace, id, owner) {
   const block = workspace.getBlockById(id);
   if (![types.click, types.contact].includes(block?.type) || block.getFieldValue('OWNER') !== String(owner) ||

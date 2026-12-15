@@ -6,7 +6,7 @@ import { afterSceneRecorded, sceneOf, setScene } from './scene-store.js';
 import { askPopup } from '../ui/popup.js';
 import { scriptContext, scriptOutline } from '../blockly/script-index.js';
 import { actorNameError, refreshActorLabels } from '../blockly/actor-names.js';
-import { connectNextCostume, ensureScript, findScript, revealScript } from '../blockly/sprite-events.js';
+import { connectMedia, connectNextCostume, ensureScript, findScript, revealScript } from '../blockly/sprite-events.js';
 import { mountScope } from '../ui/scope.js';
 import { assetsFor } from '../blockly/asset-fields.js';
 import { editSprite, spriteModel } from '../blockly/sprite-model.js';
@@ -121,7 +121,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
 
   const actions = [
     { button: element('sprite-start'), event: 'start', label: 'spriteStart' },
-    { button: element('sprite-click'), event: 'click', label: 'clickEvent' },
+    { button: element('sprite-click'), event: 'click', label: 'spriteClick' },
     { button: element('sprite-frame'), event: 'frame', label: 'everyFrame' },
     { button: element('sprite-contact'), event: 'contact', label: 'contactEvent' },
     { button: element('sprite-receive'), event: 'receive', label: 'spriteReceive' },
@@ -495,6 +495,12 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   });
   return {
     refresh, choices, canPlaceAsset, placeAsset, revealAssetObject, assetDropPoint,
+    costumeName: key => key === 'coin' ? t('coinName') : key === 'platform' ? t('game.platform') : skinName(key),
+    useMedia(entry) {
+      if (!editable() || !item || item.platform) throw new Error('mediaChooseSprite');
+      const script = connectMedia(B, workspace, item.id, entry);
+      openScript(script);
+    },
     loaded() { lastContact = lastReceiver = null; refresh(false, 1, false, true); },
     running(on) {
       if (playing === on) return;

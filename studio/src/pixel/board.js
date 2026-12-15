@@ -25,7 +25,8 @@ export function mountBoard(v, doc, { ink, sample, changed, error, locked }) {
     if (area) mark(v.selection, area);
     v.deselect.disabled = !area;
     mark(v.cursor, cursor);
-    v.pos.textContent = 'X: ' + cursor.x + '  Y: ' + cursor.y;
+    const activeTool = v.toolsList.get(mode)?.getAttribute('aria-label') ?? '';
+    v.pos.textContent = (activeTool ? activeTool + ' · ' : '') + 'X: ' + cursor.x + '  Y: ' + cursor.y;
     v.area.textContent = area ? '▧ ' + area.w + ' × ' + area.h : '';
   }
   function paint(scratch) {
@@ -98,6 +99,7 @@ export function mountBoard(v, doc, { ink, sample, changed, error, locked }) {
     v.solid.hidden = mode !== 'rect';
     for (const [id, b] of v.toolsList) b.setAttribute('aria-pressed', String(mode === id));
     error(mode === 'move' && !area ? 'pixelSelectFirst' : '');
+    if (cursor) status();
   }
   for (const [name, b] of v.toolsList) b.onclick = () => tool(name);
   function writable() {

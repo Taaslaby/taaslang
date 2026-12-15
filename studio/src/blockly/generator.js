@@ -2,6 +2,7 @@ import { STORY_BLOCKS, installStoryGenerator } from '../story/blocks.js';
 import { GAME_BLOCKS, GAME_NAME, installGameGenerator, isSpriteHat } from '../modules/game.js';
 import { extractBlockStem, sakhaAblativeSuffix } from '../lang/morphology.js';
 import { BlockSourceMap } from './source-map.js';
+import { assetsFor } from './asset-fields.js';
 import { sceneToTaas } from '../game/scene.js';
 import { actorReferences } from './actor-refs.js';
 import { sceneOf } from '../game/scene-store.js';
@@ -327,10 +328,28 @@ function definitionArities(topBlocks, allBlocks) {
 
 // Keep the plain export API; the editor additionally requests a transient
 // map for the same, single pass through the code generator.
+// Emit only referenced animation tables. The Taas program contains stable
+// asset IDs and timings, never filenames, PCM, pixels, or a second clock.
+function animationSetup(workspace, allBlocks) {
+  const used = new Set(allBlocks.filter(block => block.type === 'taas_sprite_animation' &&
+    block.isEnabled() && !block.getInheritedDisabled()).map(block => block.getFieldValue('ANIMATION')));
+  if (!used.size) return '';
+  const lines = [];
+  for (const clip of assetsFor(workspace)?.media ?? []) {
+    if (!clip.frames || !used.has(clip.id)) continue;
+    for (const frame of clip.frames) {
+      const args = [JSON.stringify(clip.id), JSON.stringify(frame.asset), frame.ms, clip.loop ? 1 : 0];
+      lines.push('о.кадр_анимации(' + args.join(', ') + ')');
+    }
+  }
+  return lines.join('\n');
+}
+
 export function generateTaasProgram(workspace, generator, allBlocks = workspace.getAllBlocks(false), mapped = false) {
   const topBlocks = workspace.getTopBlocks(true);
   generator.taasOrphans = actorReferences(workspace, allBlocks).orphans;
-  generator.taasScene = sceneToTaas(sceneOf(workspace)).trimEnd();
+  generator.taasScene = [sceneToTaas(sceneOf(workspace)).trimEnd(), animationSetup(workspace, allBlocks)]
+    .filter(Boolean).join('\n\n');
   if (!mapped) return emit(topBlocks, generator, allBlocks);
   const map = new BlockSourceMap();
   generator.sourceMap = map;

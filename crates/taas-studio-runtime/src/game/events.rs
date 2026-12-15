@@ -338,6 +338,7 @@ pub(crate) fn advance(
         });
         let elapsed = (dt * 1_000_000.0).round() as u32;
         scene.events.tasks.advance(elapsed);
+        scene.advance_clips(elapsed);
         for object in scene.objects.iter_mut() {
             object.blink_us = object.blink_us.saturating_sub(elapsed);
         }

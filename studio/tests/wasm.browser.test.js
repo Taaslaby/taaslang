@@ -22,6 +22,8 @@ import { verifyTouch } from './touch-helpers.js';
 import { verifySpriteEvents } from './sprite-events-helpers.js';
 import { verifySprites } from './sprite-helpers.js';
 import { verifyAssets } from './assets-helpers.js';
+import { verifyMedia } from './media-helpers.js';
+import { verifyDebug } from './debug-helpers.js';
 import { verifyTextTools } from './text-tools-helpers.js';
 import { verifyPixelEditor } from './pixel-editor-helpers.js';
 import { verifyValuePickers } from './picker-helpers.js';
@@ -354,7 +356,7 @@ test('Viewport2D: DPR 1/2, fullscreen и запасной режим, камер
     else await page.locator('#btn-expand').click();
     await page.waitForSelector('.stage-card:not(.is-expanded)');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'btn-expand');
-    assert.ok(await page.locator('.topbar #btn-stop').isEnabled());
+    assert.ok(await page.locator('.stage-card #btn-stop').isEnabled());
     assert.equal(await coinsLeft(page), 2);
     const restored = await measureStage(page);
     assert.ok(Math.abs(restored.player.x - 210) < 2);
@@ -724,6 +726,26 @@ test('Studio WASM: инструменты кода, вывода, поиска �
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyTextTools(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: медиа v3: WAV, монтаж PNG, скрипты, Run и повторное открытие', { timeout: 60_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyMedia(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: отладчик игры: шаг, прямой владелец, пауза, Stop и запуск', { timeout: 60_000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyDebug(browser, studio.url);
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);
 });

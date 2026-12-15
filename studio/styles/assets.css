@@ -1,4 +1,5 @@
 #asset-object-menu { position: relative; margin-inline-start: auto; }
+.right-pane:has(.stage-card.is-story) #asset-object-menu { display: none; }
 #asset-object-menu > summary { cursor: pointer; list-style: none; }
 #asset-object-menu summary::-webkit-details-marker { display: none; }
 #asset-object-menu > summary::after { content: ' ▾'; }

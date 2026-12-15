@@ -3,6 +3,7 @@ const HTTP_PATHS = Object.freeze({
   check: '/api/check',
   run: '/api/run',
   start: '/api/game/start',
+  debugStart: '/api/game/start?trace=1',
   step: '/api/game/step',
   stop: '/api/game/stop',
   storyStart: '/api/story/start',

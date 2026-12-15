@@ -1,4 +1,4 @@
-// Portable file format. No Blockly, DOM, VM, module imports or PNG decoding.
+// Portable file format. No Blockly, DOM, VM, module imports or media decoding.
 // Both saving and opening account for the exact same UTF-8 bytes.
 export const MAX_PROJECT_BYTES = 12 * 1024 * 1024;
 export const MAX_BYTES = 512 * 1024;
@@ -24,26 +24,28 @@ function checked(text, limit) {
   return text;
 }
 
-function manifestFor({ story, modules, game = 'оонньуу@2' }, assets) {
+function manifestFor({ story, modules, game = 'оонньуу@2' }, assets, media) {
   return {
-    format: FORMAT, version: assets.length || modules.length ? 2 : 1, profile: PROFILE,
+    format: FORMAT, version: media.length ? 3 : assets.length || modules.length ? 2 : 1, profile: PROFILE,
     entry: 'workspace', sourceOfTruth: 'blockly',
     builtins: story ? [game, 'кэпсээн@1'] : [game],
-    modules, assets,
+    modules, assets, ...(media.length && { media }),
   };
 }
 
-// Strip only the PNG records: module names, fingerprints and all workspace
-// data still count towards 512 KiB. Check after validating workspace depth.
+// Image bytes and WAV data have their own bounded registry. Animation
+// timelines, audio metadata, module references and blocks still count here.
 function body(manifest, workspace) {
-  const clean = manifest.assets.length ? { ...manifest, assets: [] } : manifest;
+  const clean = { ...manifest, assets: [] };
+  if (manifest.media) clean.media = manifest.media.map(asset => asset.mime === 'audio/wav'
+    ? { id: asset.id, name: asset.name, mime: asset.mime } : asset);
   return checked(JSON.stringify({ manifest: clean, workspace }), MAX_BYTES);
 }
 
-export function encodeProject(workspace, requirements, records = []) {
-  const manifest = manifestFor(requirements, records);
+export function encodeProject(workspace, requirements, records = [], media = []) {
+  const manifest = manifestFor(requirements, records, media);
   const text = body(manifest, workspace);
-  if (!records.length) return text; // PNG-free body already contains the full envelope.
+  if (!records.length && !media.length) return text;
   return checked(JSON.stringify({ manifest, workspace }), MAX_PROJECT_BYTES);
 }
 
@@ -54,17 +56,18 @@ export function parseProject(text, limit = MAX_PROJECT_BYTES) {
   only(file, ['manifest', 'workspace']);
   const { manifest } = file;
   if (!record(manifest) || manifest.format !== FORMAT) invalid();
-  const { version, profile, modules, assets } = manifest;
-  if (![1, 2].includes(version) || profile !== PROFILE) invalid('bundleVersion');
+  const { version, profile, modules, assets, media } = manifest;
+  if (![1, 2, 3].includes(version) || profile !== PROFILE ||
+      (version === 3 ? !Array.isArray(media) : Object.hasOwn(manifest, 'media'))) invalid('bundleVersion');
   if (!Array.isArray(modules) || !Array.isArray(assets)) invalid();
   if (version === 1) {
     if (modules.length || assets.length) invalid('bundleExternal');
     checked(text, MAX_BYTES);
-  } else if (!modules.length && !assets.length) invalid();
+  } else if (version === 2 ? !modules.length && !assets.length : !media.length) invalid();
   return file;
 }
 
-export function checkManifest({ manifest, workspace }, requirements, records = []) {
-  if (!sameData(manifestFor(requirements, records), manifest)) invalid();
-  if (manifest.version === 2) body(manifest, workspace);
+export function checkManifest({ manifest, workspace }, requirements, records = [], media = []) {
+  if (!sameData(manifestFor(requirements, records, media), manifest)) invalid();
+  if (manifest.version >= 2) body(manifest, workspace);
 }

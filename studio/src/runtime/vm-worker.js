@@ -1,5 +1,5 @@
 const OPS = Object.freeze({ highlight: 0, run: 1, start: 2, step: 3, stop: 4, installModule: 5, check: 6,
-  storyStart: 7, storyNext: 8, inspectModule: 9 });
+  storyStart: 7, storyNext: 8, inspectModule: 9, debugStart: 10 });
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 

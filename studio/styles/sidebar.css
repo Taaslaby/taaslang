@@ -19,6 +19,24 @@
   gap: var(--space-3);
   padding-block: var(--space-4);
 }
+.stage-card:not(.is-expanded) #sprite-heading {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.stage-card:not(.is-expanded) #sprite-list {
+  padding-block: 0;
+  gap: var(--space-3);
+}
+.stage-card:not(.is-expanded) #sprite-list .ui-btn--compact,
+.stage-card:not(.is-expanded) #btn-add-sprite {
+  min-height: 26px;
+  padding: var(--space-2) var(--space-5);
+}
+@media (min-width: 961px) and (pointer: fine) {
+  .stage-card:not(.is-expanded):not(:has(#status-dot.is-running)):not(:has(#debug-panel:not([hidden]))) .stage-controls {
+    display: none;
+  }
+}
 .stage-card:not(.is-expanded) .sprite-card {
   background: transparent;
   border: 0;
@@ -28,6 +46,12 @@
 }
 .stage-card:not(.is-expanded) .sprite-row { gap: var(--space-3); }
 .stage-card:not(.is-expanded) #sprite-scripts { padding-block-start: var(--space-4); }
+.stage-card:not(.is-expanded) #sprite-scripts .script-chips { gap: var(--space-2); }
+.stage-card:not(.is-expanded) #sprite-scripts .script-chips .ui-btn {
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--type-detail);
+  min-height: 26px;
+}
 .stage-card:not(.is-expanded) #sprite-scripts > .section-label {
   position: absolute;
   clip-path: inset(50%);

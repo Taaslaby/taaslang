@@ -65,10 +65,30 @@ export function mountEditor({ B, runtime, t, display }) {
     }
     workspace.clearUndo();
     edits.reset();
-    workspace.scroll(8, 8);
+    fitBlocks(workspace);
     // FINISHED_LOADING schedules one read after deserialization. Cancel old
     // diagnostics immediately, even when both projects emit identical text.
     program.reset();
+  }
+
+  function fitBlocks(ws) {
+    const base = 0.86;
+    ws.setScale(base);
+    const metrics = ws.getMetrics?.();
+    const box = ws.getBlocksBoundingBox?.();
+    if (metrics && box && metrics.viewWidth > 80 && metrics.viewHeight > 80) {
+      const contentW = box.right - box.left;
+      const contentH = box.bottom - box.top;
+      if (contentW > 0 && contentH > 0) {
+        const fitW = (metrics.viewWidth - 40) / contentW;
+        const fitH = (metrics.viewHeight - 40) / contentH;
+        const next = Math.max(0.62, Math.min(base, Math.min(fitW, fitH)));
+        ws.setScale(Math.round(next * 100) / 100);
+        ws.scroll(-Math.round(box.left * ws.scale) + 18, -Math.round(box.top * ws.scale) + 16);
+        return;
+      }
+    }
+    ws.scroll(8, 8);
   }
 
   function translate() {

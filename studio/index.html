@@ -19,6 +19,8 @@
   <link rel="stylesheet" href="styles/value-picker.css" />
   <link rel="stylesheet" href="styles/text-panes.css" />
   <link rel="stylesheet" href="styles/palette-finder.css" />
+  <link rel="stylesheet" href="styles/media.css" />
+  <link rel="stylesheet" href="styles/debug.css" />
   <script src="node_modules/blockly/blockly_compressed.js"></script>
   <script src="node_modules/blockly/blocks_compressed.js"></script>
   <script src="node_modules/blockly/msg/ru.js"></script>
@@ -76,8 +78,6 @@
       <button class="ui-btn ui-btn--secondary" type="button" id="btn-continue" data-i18n="draftContinue" hidden>↶ Салҕаа</button>
     </div>
     <div class="actions">
-      <button id="btn-run" class="ui-btn ui-btn--primary btn btn-run" type="button" data-i18n="run">▶ Ыыт</button>
-      <button id="btn-stop" class="ui-btn ui-btn--danger btn btn-stop" type="button" disabled data-i18n="stop">■ Тохтот</button>
       <button id="btn-download" class="ui-btn ui-btn--secondary btn btn-ghost" type="button" data-i18n="download">↓ .taas</button>
       <select id="studio-appearance" class="ui-field" aria-label="Көстүү" data-i18n-aria="appearanceLabel">
         <option value="light" data-i18n="appearanceLight">Сырдык</option>
@@ -150,7 +150,12 @@
             <span data-i18n="stageTitle">Оонньуу · Сцена</span>
           </div>
           <span class="ui-pill ui-pill--success" id="story-end" data-i18n="storyEnd" hidden>Бүттэ</span>
-          <div class="stage-actions"></div>
+          <div class="stage-actions">
+            <button id="btn-run" class="ui-btn ui-btn--primary ui-btn--compact btn btn-run" type="button" data-i18n="run">▶ Ыыт</button>
+            <button id="btn-stop" class="ui-btn ui-btn--danger ui-btn--compact btn btn-stop" type="button" disabled data-i18n="stop">■ Тохтот</button>
+            <button type="button" id="btn-debug" class="ui-btn ui-btn--compact" data-i18n="debugTitle"
+              data-i18n-title="debugLaunch" aria-controls="debug-panel">Тургутуу</button>
+          </div>
           <button class="ui-btn ui-btn--icon" type="button" id="btn-expand" aria-label="Толору экран" aria-pressed="false">
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path class="expand-icon" d="M2 6V2H6 M10 2H14V6 M14 10V14H10 M6 14H2V10"/>
@@ -181,12 +186,62 @@
           <span class="hint" data-i18n="stageHint">Стрелкалар, пробел, WASD эбэтэр тимэхтэр</span>
         </div>
 
+        <section id="debug-panel" aria-label="Тургутуу" data-i18n-aria="debugTitle" hidden>
+          <div class="debug-row">
+            <strong id="debug-count"></strong>
+            <button type="button" class="ui-btn ui-btn--compact" id="debug-toggle"></button>
+            <button type="button" class="ui-btn ui-btn--compact ui-btn--primary" id="debug-step" data-i18n="debugStep">Хардыы · 40 мс</button>
+          </div>
+          <div id="debug-inspect">
+            <div class="debug-row">
+              <select id="debug-calls" class="ui-field" aria-label="Бу кадрга оонньуу ыҥырыылара" data-i18n-aria="debugCalls"></select>
+              <button type="button" class="ui-btn ui-btn--compact" id="debug-show" data-i18n="showBlock">Блогу көрдөр</button>
+            </div>
+            <small id="debug-omitted" hidden></small>
+            <div id="debug-snapshot">
+              <select id="debug-objects" class="ui-field" aria-label="Объект туруга" data-i18n-aria="debugState"></select>
+              <span id="debug-state" role="status" aria-atomic="true"></span>
+            </div>
+          </div>
+        </section>
+
         <fieldset id="sprite-inspector" aria-labelledby="sprite-heading" hidden>
           <div class="sprite-row sprite-picker">
             <strong id="sprite-heading" data-i18n="spriteList">Спрайтар</strong>
             <div id="sprite-list" role="group"></div>
             <select class="ui-field" id="first-sprite-look" hidden></select>
             <button class="ui-btn ui-btn--compact" type="button" id="btn-add-sprite">+ Спрайт</button>
+          </div>
+
+          <div class="sprite-card">
+            <div class="sprite-head">
+              <div class="sprite-title">
+                <strong id="sprite-owner"></strong>
+                <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet sprite-icon-btn" id="sprite-rename">✎</button>
+              </div>
+              <span id="sprite-note"></span>
+            </div>
+
+            <div class="sprite-fields sprite-core-grid">
+              <label class="field-box"><span>X</span><input class="ui-field" id="sprite-x" type="number" min="12" step="1" inputmode="numeric" /></label>
+              <label class="field-box"><span>Y</span><input class="ui-field" id="sprite-y" type="number" min="12" step="1" inputmode="numeric" /></label>
+              <label class="field-box field-box--look"><span data-i18n="spriteLook">Ойуу</span><select class="ui-field" id="sprite-look"></select></label>
+              <button type="button" class="ui-btn ui-btn--compact ui-btn--toggle sprite-phys-btn" id="sprite-physics" aria-pressed="false"><span id="sprite-physics-label">Физика</span></button>
+            </div>
+
+            <div class="sprite-section" id="sprite-scripts">
+              <strong class="section-label" data-i18n="spriteEvents">Түбэлтэлэр</strong>
+              <div class="script-chips">
+                <button class="ui-btn ui-btn--compact" type="button" id="sprite-start"></button>
+                <button class="ui-btn ui-btn--compact" type="button" id="sprite-click"></button>
+                <button class="ui-btn ui-btn--compact" type="button" id="sprite-frame"></button>
+                <button class="ui-btn ui-btn--compact" type="button" id="sprite-contact"></button>
+                <button class="ui-btn ui-btn--compact" type="button" id="sprite-receive"></button>
+                <button class="ui-btn ui-btn--compact" type="button" id="sprite-main" data-i18n="spriteMain">Оонньуу</button>
+              </div>
+            </div>
+
+            <button class="ui-btn ui-btn--primary ui-btn--compact" type="button" id="sprite-next" hidden></button>
           </div>
 
           <details id="sidebar-properties">
@@ -244,37 +299,6 @@
             </div>
           </details>
 
-          <div class="sprite-card">
-            <div class="sprite-head">
-              <div class="sprite-title">
-                <strong id="sprite-owner"></strong>
-                <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet sprite-icon-btn" id="sprite-rename">✎</button>
-              </div>
-              <span id="sprite-note"></span>
-            </div>
-
-            <div class="sprite-fields sprite-core-grid">
-              <label class="field-box"><span>X</span><input class="ui-field" id="sprite-x" type="number" min="12" step="1" inputmode="numeric" /></label>
-              <label class="field-box"><span>Y</span><input class="ui-field" id="sprite-y" type="number" min="12" step="1" inputmode="numeric" /></label>
-              <label class="field-box field-box--look"><span data-i18n="spriteLook">Ойуу</span><select class="ui-field" id="sprite-look"></select></label>
-              <button type="button" class="ui-btn ui-btn--compact ui-btn--toggle sprite-phys-btn" id="sprite-physics" aria-pressed="false"><span id="sprite-physics-label">Физика</span></button>
-            </div>
-
-            <div class="sprite-section" id="sprite-scripts">
-              <strong class="section-label" data-i18n="spriteEvents">Түбэлтэлэр</strong>
-              <div class="script-chips">
-                <button class="ui-btn ui-btn--compact" type="button" id="sprite-start"></button>
-                <button class="ui-btn ui-btn--compact" type="button" id="sprite-click"></button>
-                <button class="ui-btn ui-btn--compact" type="button" id="sprite-frame"></button>
-                <button class="ui-btn ui-btn--compact" type="button" id="sprite-contact"></button>
-                <button class="ui-btn ui-btn--compact" type="button" id="sprite-receive"></button>
-                <button class="ui-btn ui-btn--compact" type="button" id="sprite-main" data-i18n="spriteMain">Оонньуу</button>
-              </div>
-            </div>
-
-            <button class="ui-btn ui-btn--primary ui-btn--compact" type="button" id="sprite-next" hidden></button>
-          </div>
-
         </fieldset>
       </section>
 
@@ -282,7 +306,7 @@
         <div class="inspect-tabs">
           <div id="sidebar-tabs" role="tablist" aria-label="Сцена" data-i18n-aria="tabScene">
             <button id="sidebar-objects" class="ui-btn ui-btn--panel ui-btn--compact tab-btn is-active" data-tab="scene" role="tab" aria-selected="true" aria-controls="panel-scene" type="button" data-i18n="sidebarObjects">Объектар</button>
-            <button id="sidebar-assets" class="ui-btn ui-btn--panel ui-btn--compact tab-btn" data-tab="assets" role="tab" aria-selected="false" aria-controls="panel-assets" tabindex="-1" type="button" data-i18n="assetShelf">Ойуулар</button>
+            <button id="sidebar-assets" class="ui-btn ui-btn--panel ui-btn--compact tab-btn" data-tab="assets" role="tab" aria-selected="false" aria-controls="panel-assets" tabindex="-1" type="button" data-i18n="nav.library">Библиотека</button>
           </div>
           <details id="asset-object-menu">
             <summary class="ui-btn ui-btn--compact ui-btn--primary" data-i18n="assetObjectAdd">+ Объект</summary>
@@ -300,6 +324,7 @@
         <div id="panel-assets" class="inspect-panel" role="tabpanel" aria-labelledby="sidebar-assets" tabindex="0" hidden>
           <p id="asset-shelf-empty" class="hint" data-i18n="assetShelfEmpty">PNG эп эбэтэр ойуулаа.</p>
           <ul id="asset-shelf-list"></ul>
+          <section id="media-shelf"></section>
         </div>
       </section>
     </aside>

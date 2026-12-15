@@ -174,7 +174,7 @@ export function buildView(panel, t, source, uses) {
   const status = add('status', el('span', 'ui-popup-error'));
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
-  const count = source ? uses.objects.length + uses.references + Number(uses.background) : 0;
+  const count = source ? uses.objects.length + uses.references + Number(uses.background) + (uses.animations?.length ?? 0) : 0;
   footer.append(status, action('cancel', 'popupCancel'));
   if (source) {
     const label = t('pixelReplace') + ' · ' + count;

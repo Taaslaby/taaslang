@@ -361,6 +361,13 @@ impl Vm {
             .unwrap_or(0)
     }
 
+    /// A host debugger may map the current call to the original source only.
+    /// A packaged module with the same filename is not the same program.
+    pub fn current_line_in(&self, source: &Arc<SourceFile>) -> Option<usize> {
+        let active = self.frames.last()?.closure.func.source.as_ref()?;
+        Arc::ptr_eq(active, source).then(|| self.current_line()).filter(|n| *n > 0)
+    }
+
     pub fn last_diagnostic(&self) -> Option<&Diagnostic> {
         self.last_diagnostic.as_ref()
     }

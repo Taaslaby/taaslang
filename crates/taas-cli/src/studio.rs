@@ -133,7 +133,10 @@ fn handle_client(mut stream: TcpStream, state: &StudioState) -> std::io::Result<
         }
         ("POST", "/api/game/start") => {
             let src = String::from_utf8_lossy(&body);
-            let json = with_runtime(state, |rt| rt.start(&src));
+            let traced = parts[1].split_once('?').is_some_and(|(_, query)| query == "trace=1");
+            let json = with_runtime(state, |rt| {
+                if traced { rt.debug_start(&src) } else { rt.start(&src) }
+            });
             send_response(
                 &mut stream,
                 200,

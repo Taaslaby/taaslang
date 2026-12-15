@@ -1,6 +1,8 @@
 //! The `оонньуу` game module: a general 2D object world. There is no built-in
 //! player, pickup or level; programs compose those from objects, tags,
 //! properties, physics and events.
+mod animation;
+pub(crate) mod trace;
 pub mod descriptor;
 pub(crate) mod events;
 mod objects;
@@ -45,6 +47,8 @@ pub(crate) struct Scene {
     text: String,
     background: Option<String>,
     sounds: Vec<String>,
+    clips: animation::Clips,
+    pub(crate) trace: Option<trace::Trace>,
     pub(crate) events: events::Events,
 }
 
@@ -62,6 +66,8 @@ impl Scene {
             text: String::new(),
             background: None,
             sounds: Vec::new(),
+            clips: animation::Clips::default(),
+            trace: None,
             events: events::Events::default(),
         }
     }
@@ -109,9 +115,11 @@ impl Scene {
 
     pub(crate) fn has_loop(&self) -> bool {
         self.events.stage.frame.is_some()
+            || self.sounds.iter().any(|name| name.starts_with("wav_"))
             || self.events.tasks.has_pending()
             || self.objects.iter().any(|o| {
                 o.handlers.needs_frames() || o.blink_us > 0 || (!o.platform && o.body.physical())
+                    || (!o.template && o.animation.as_ref().is_some_and(|p| p.playing()))
             })
     }
 
@@ -172,6 +180,9 @@ impl Scene {
             r#"{{"ok":true,"has_loop":{has_loop},"world":{{"width":{},"height":{}}},"camera":{{"x":{},"y":{},"width":{},"height":{}}},"#,
             self.width, self.height, camera.x, camera.y, camera.width, camera.height
         );
+        if let Some(trace) = self.trace.as_mut() {
+            trace.write(&mut out);
+        }
         if let Some(id) = &self.background {
             let _ = write!(out, r#""background":{},"#, crate::json_str(id));
         }
@@ -190,7 +201,7 @@ impl Scene {
                 } else {
                     "sprite"
                 },
-                crate::json_str(&o.costume),
+                crate::json_str(o.look()),
                 b.x,
                 b.y,
                 b.hw * 2.0,
@@ -200,6 +211,10 @@ impl Scene {
                 o.flip,
                 o.handlers.click.is_some()
             );
+            if let Some(player) = &o.animation {
+                let _ = write!(out, r#","animation":{{"id":{},"index":{},"playing":{}}}"#,
+                    crate::json_str(&player.id), player.index, player.playing());
+            }
             if o.origin != o.id {
                 let _ = write!(out, r#","origin":{}"#, o.origin);
             }
@@ -370,7 +385,8 @@ fn play_sound(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
         "кыайыы" | "победа" | "win" => "кыайыы",
         "охтуу" | "удар" | "hit" => "охтуу",
         "баттаа" | "клик" | "click" => "баттаа",
-        _ => return Err("Звуки: монета, ыстан, кыайыы, охтуу, баттаа".into()),
+        id if crate::is_asset_id(id, "wav_") => id,
+        _ => return Err("Выберите встроенный звук или WAV проекта.".into()),
     };
     if scene.sounds.len() < MAX_SOUNDS_PER_FRAME {
         scene.sounds.push(canonical.to_owned());
@@ -593,6 +609,7 @@ fn wear(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     if !object.costumes.contains(&look) {
         return Err("Сначала добавьте этот костюм объекту (ойуу_эп).".into());
     }
+    object.animation = None;
     object.costume = look;
     Ok(Value::Nil)
 }
@@ -604,6 +621,7 @@ fn next_costume(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
         .iter()
         .position(|c| *c == object.costume)
         .unwrap_or(0);
+    object.animation = None;
     object.costume = object.costumes[(index + 1) % object.costumes.len()].clone();
     Ok(Value::Nil)
 }
@@ -739,7 +757,7 @@ fn read_field(scene: &mut Scene, id: u32, name: &str) -> Result<Value, String> {
         "vx" => Value::Float(b.vx),
         "vy" => Value::Float(b.vy),
         "номер" | "id" => Value::Int(id.into()),
-        "ойуу" | "костюм" => Value::Str(Arc::new(object.costume.clone())),
+        "ойуу" | "костюм" => Value::Str(Arc::new(object.look().to_owned())),
         "көстөр" | "видим" => Value::Bool(object.visible),
         "аат" | "имя" => object
             .name
@@ -787,6 +805,7 @@ fn write_field(scene: &mut Scene, id: u32, name: &str, value: Value) -> Result<(
             let look = costume(&value)?;
             let object = scene.objects.require_mut(id)?;
             object.add_costume(look.clone())?;
+            object.animation = None;
             object.costume = look;
             Ok(())
         }
@@ -864,6 +883,10 @@ pub(crate) fn install(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) {
                 }
                 let mut scene = scene.lock().map_err(|_| LOCK)?;
                 let result = (cmd.handler)(&mut scene, args)?;
+                let owner = scene.events.active;
+                if let Some(trace) = scene.trace.as_mut() {
+                    trace.record(vm, cmd, owner);
+                }
                 if let Some(delay) = scene.events.tasks.wait_us.take() {
                     vm.suspend_callback(delay)?;
                 } else if scene.events.stop {

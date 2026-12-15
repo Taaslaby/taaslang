@@ -82,27 +82,33 @@ test('Палитра и генератор совпадают с описани�
   t.after(() => ws.dispose());
   const generator = createTaasGenerator();
   const palette = TOOLBOX.contents.flatMap(category => category.contents.map(c => c.type));
-  assert.equal(api.exports.length, 54);
-  assert.ok(api.exports.some(c => c.block.id === 'taas_game_physics' && c.args[0].slot === 'OWNER'
+  assert.equal(api.exports.length, 57);
+  const registrations = api.exports.filter(cmd => !cmd.block);
+  assert.deepEqual(registrations.map(cmd => [cmd.name, cmd.arity]), [['кадр_анимации', 4]]);
+  const visible = api.exports.filter(cmd => cmd.block);
+  assert.equal(visible.length, 56);
+  assert.ok(visible.some(c => c.block.id === 'taas_sprite_animation' && c.args[0].slot === 'ANIMATION'));
+  assert.ok(visible.some(c => c.block.id === 'taas_sprite_animation_stop' && !c.arity));
+  assert.ok(visible.some(c => c.block.id === 'taas_game_physics' && c.args[0].slot === 'OWNER'
     && c.args[1].slot === 'G' && c.args[1].default === '900'));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_game_name' && c.args[1].slot === 'LABEL'));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_game_pair' && c.result === 'boolean'));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_sprite_contact' && c.args[2].type === 'callback'));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_game_clone' && c.name === 'хос_оҥор'
+  assert.ok(visible.some(c => c.block.id === 'taas_game_name' && c.args[1].slot === 'LABEL'));
+  assert.ok(visible.some(c => c.block.id === 'taas_game_pair' && c.result === 'boolean'));
+  assert.ok(visible.some(c => c.block.id === 'taas_sprite_contact' && c.args[2].type === 'callback'));
+  assert.ok(visible.some(c => c.block.id === 'taas_game_clone' && c.name === 'хос_оҥор'
     && c.result === 'handle' && c.block.statement));
-  assert.ok(!api.exports.some(c => ['taas_game_hero', 'taas_game_coin', 'taas_game_blank', 'taas_game_score'].includes(c.block.id)));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_sprite_frame' && c.name === 'кадр'
+  assert.ok(!visible.some(c => ['taas_game_hero', 'taas_game_coin', 'taas_game_blank', 'taas_game_score'].includes(c.block.id)));
+  assert.ok(visible.some(c => c.block.id === 'taas_sprite_frame' && c.name === 'кадр'
     && c.args[1].type === 'callback' && c.args[1].arity === 1));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_game_costume' && c.name === 'ойуу_эп'));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_sprite_wear' && c.name === 'ойуу_тал'));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_sprite_next_costume' && c.name === 'кэлэр_ойуу'));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_sprite_wait' && c.name === 'күүт'
+  assert.ok(visible.some(c => c.block.id === 'taas_game_costume' && c.name === 'ойуу_эп'));
+  assert.ok(visible.some(c => c.block.id === 'taas_sprite_wear' && c.name === 'ойуу_тал'));
+  assert.ok(visible.some(c => c.block.id === 'taas_sprite_next_costume' && c.name === 'кэлэр_ойуу'));
+  assert.ok(visible.some(c => c.block.id === 'taas_sprite_wait' && c.name === 'күүт'
     && c.block.category === 'control' && c.args[0].default === '0.5'));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_game_send' && c.name === 'ыыт'));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_sprite_receive' && c.name === 'ыл'));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_game_background' && c.name === 'фон'));
-  assert.equal(new Set(api.exports.map(e => e.block.id)).size, api.exports.length);
-  for (const item of api.exports) {
+  assert.ok(visible.some(c => c.block.id === 'taas_game_send' && c.name === 'ыыт'));
+  assert.ok(visible.some(c => c.block.id === 'taas_sprite_receive' && c.name === 'ыл'));
+  assert.ok(visible.some(c => c.block.id === 'taas_game_background' && c.name === 'фон'));
+  assert.equal(new Set(visible.map(e => e.block.id)).size, visible.length);
+  for (const item of visible) {
     assert.equal(item.args.length, item.arity);
     assert.ok(item.labels.sah && item.labels.ru);
     assert.ok(palette.includes(item.block.id));

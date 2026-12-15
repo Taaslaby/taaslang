@@ -22,6 +22,8 @@ import { verifyCostumes } from './costume-helpers.js';
 import { verifyTouch } from './touch-helpers.js';
 import { verifySpriteEvents } from './sprite-events-helpers.js';
 import { verifySprites } from './sprite-helpers.js';
+import { verifyMedia } from './media-helpers.js';
+import { verifyDebug } from './debug-helpers.js';
 import { verifyTextTools } from './text-tools-helpers.js';
 import { verifyPixelEditor } from './pixel-editor-helpers.js';
 import { verifyAssets } from './assets-helpers.js';
@@ -164,6 +166,22 @@ test('Studio HTTP: инструменты кода, вывода, поиска �
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyTextTools(browser, url, true);
+});
+
+test('Studio HTTP: медиа v3: WAV, монтаж PNG, скрипты, Run и повторное открытие', { timeout: 60_000 }, async t => {
+  const url = await startStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyMedia(browser, url);
+});
+
+test('Studio HTTP: отладчик игры: шаг, прямой владелец, пауза, Stop и запуск', { timeout: 60_000 }, async t => {
+  const url = await startStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyDebug(browser, url, true);
 });
 
 test('Studio HTTP: спрайты, drag, Undo, обе стороны Blockly, PNG и камера в fullscreen', { timeout: 50000 }, async t => {

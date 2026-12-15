@@ -21,7 +21,7 @@ export const PREVIEW_DYNAMIC = new Set([
   'taas_game_move', 'taas_game_goto', 'taas_game_jump', 'taas_game_face', 'taas_game_send',
   'taas_sprite_wear', 'taas_sprite_next_costume', 'taas_sprite_show', 'taas_sprite_hide',
   'taas_sprite_blink', 'taas_sprite_wait', 'taas_game_clone', 'taas_game_delete',
-  'taas_game_turn', 'taas_game_size',
+  'taas_game_turn', 'taas_game_size', 'taas_sprite_animation', 'taas_sprite_animation_stop',
 ]);
 
 // Match Objects::frame in Rust. Positions already belong to the world;

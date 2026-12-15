@@ -18,7 +18,11 @@ use game::Scene;
 // Raster bytes belong to the browser. The VM only forwards opaque project
 // IDs: no paths, URLs, filenames, or implied access to the filesystem.
 fn is_picture_id(value: &str) -> bool {
-    value.strip_prefix("png_").is_some_and(|id| {
+    is_asset_id(value, "png_")
+}
+
+fn is_asset_id(value: &str, prefix: &str) -> bool {
+    value.strip_prefix(prefix).is_some_and(|id| {
         id.len() == 16
             && id
                 .bytes()
@@ -75,7 +79,13 @@ impl StudioRuntime {
     pub fn start(&mut self, source: &str) -> String {
         self.game = None;
         self.story = None;
-        api_game_start(self, source)
+        api_game_start(self, source, false)
+    }
+
+    pub fn debug_start(&mut self, source: &str) -> String {
+        self.game = None;
+        self.story = None;
+        api_game_start(self, source, true)
     }
 
     pub fn step(&mut self, payload: &str) -> String {
@@ -183,7 +193,7 @@ fn api_run(src: &str, modules: &std::collections::BTreeMap<String, compiled::Mod
     }
 }
 
-fn api_game_start(state: &mut StudioRuntime, src: &str) -> String {
+fn api_game_start(state: &mut StudioRuntime, src: &str, debug: bool) -> String {
     let program = match taas_bytecode::compile_source_named(src, "оонньуу.taas") {
         Ok(program) => program,
         Err(error) => {
@@ -191,7 +201,11 @@ fn api_game_start(state: &mut StudioRuntime, src: &str) -> String {
             return format!("{{\"ok\":false,\"error\":{}}}", json_str(&rendered));
         }
     };
-    let scene = Arc::new(Mutex::new(Scene::new()));
+    let mut initial = Scene::new();
+    if debug {
+        initial.trace = program.source.clone().map(game::trace::Trace::new);
+    }
+    let scene = Arc::new(Mutex::new(initial));
     let mut vm = Vm::new(true);
     vm.set_step_limit(Some(50_000));
     game::install(&mut vm, &scene);

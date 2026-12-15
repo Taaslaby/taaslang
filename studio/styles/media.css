@@ -1,0 +1,84 @@
+#media-shelf {
+  margin-block-start: var(--space-7);
+  padding-block-start: var(--space-6);
+  border-top: var(--stroke-thin) solid var(--panel-line);
+}
+.media-shelf-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+.media-shelf-toolbar .ui-btn {
+  --face: var(--panel-toolbar);
+  --edge: var(--panel-control);
+  --over: var(--panel-hover);
+  --lift: transparent;
+  color: var(--panel-ink);
+}
+.media-shelf-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: var(--space-5);
+  margin: var(--space-5) 0 0;
+}
+.media-shelf-list > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-4);
+  border: var(--stroke-thin) solid var(--panel-line);
+  border-radius: var(--radius-tab);
+  background: var(--panel-hover);
+  color: var(--panel-ink);
+}
+.media-shelf-list > li > span:not(.media-wave-icon) { min-width: 0; flex: 1; }
+.media-shelf-list strong, .media-shelf-list small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.media-shelf-list small { color: var(--panel-muted); }
+.media-wave-icon, .media-mini-frame {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-tab);
+  background: var(--panel-toolbar);
+}
+.media-wave-icon { display: grid; place-items: center; font-size: var(--type-title); }
+.media-animation-popup .media-name, .media-loop, .media-animation-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+.media-animation-popup .media-name { margin-block: var(--space-6); }
+.media-name input { min-width: 0; flex: 1; }
+.media-preview {
+  display: block;
+  margin: var(--space-7) auto;
+  border: var(--stroke-thin) solid var(--line);
+  border-radius: var(--radius-tab);
+  background: var(--ui-recess);
+}
+.media-animation-toolbar { flex-wrap: wrap; }
+.media-animation-popup .media-frame-list {
+  display: grid;
+  gap: var(--space-5);
+  list-style: none;
+  padding: 0;
+  margin-block: var(--space-7);
+  max-height: 36vh;
+  overflow: auto;
+}
+.media-frame-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.5rem auto auto auto;
+  align-items: center;
+  gap: var(--space-4);
+}
+.media-frame-list .ui-field { min-width: 0; }
+@media (max-width: 420px) {
+  .media-frame-list li { grid-template-columns: minmax(0, 1fr) 3.6rem auto auto auto; }
+}

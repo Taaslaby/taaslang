@@ -42,7 +42,10 @@ export function mountAssetShelf({ workspace, t, canPlace, canEdit, place, onPick
     const scene = sceneOf(workspace);
     const references = assets?.size ? pictureUses(workspace) : new Map();
     const rows = (assets?.records ?? []).map(record => ({
-      record, uses: assetUses(scene, record.id, references.get(record.id) ?? 0),
+      record, uses: {
+        ...assetUses(scene, record.id, references.get(record.id) ?? 0),
+        animations: assets.media.filter(clip => clip.frames?.some(f => f.asset === record.id)).map(c => c.name),
+      },
     }));
     const next = JSON.stringify([document.documentElement.lang, allowed, canEdit(), assets?.revision,
       rows.map(({ record, uses }) => [record.id, record.name,
@@ -71,6 +74,7 @@ export function mountAssetShelf({ workspace, t, canPlace, canEdit, place, onPick
         ...uses.objects.map(o => o.name || '№' + o.id),
         ...(uses.background ? [t('assetSet')] : []),
         ...(uses.references ? [t('assetScriptRefs') + ' ' + uses.references] : []),
+        ...uses.animations.map(name => t('editor.animation') + ': ' + name),
       ];
       where.textContent = entries.length ? t('assetUsed') + ' ' + entries.join(', ') : t('assetUnused');
       where.title = where.textContent;

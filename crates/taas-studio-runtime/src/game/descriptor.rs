@@ -106,7 +106,7 @@ pub struct Command {
     ru: &'static str,
     /// Blockly block id, palette category, and whether a value-returning
     /// command is also offered as a statement (its result is then unused).
-    block: Option<(&'static str, &'static str, bool)>,
+    pub(super) block: Option<(&'static str, &'static str, bool)>,
     pub(super) handler: Handler,
 }
 
@@ -184,9 +184,26 @@ pub const COMMANDS: &[Command] = &[
         block("taas_game_say", "motion"), super::say),
     cmd!("тыас", "звук", [text("SOUND", "монета")], Void,
         "%1 тыаһын таһаар",
-        "Иһигэр баар тыас: монета, ыстан, кыайыы, охтуу, баттаа",
-        "Встроенный звук: монета, ыстан, кыайыы, охтуу, баттаа",
+        "Иһигэр баар тыаһы эбэтэр бырайыак WAV тыаһын оонньот",
+        "Воспроизвести встроенный звук или WAV проекта",
         block("taas_game_sound", "motion"), super::play_sound),
+    // Asset declarations are emitted by the project, not dragged as blocks.
+    cmd!("кадр_анимации", "кадр_анимации", [text("ANIMATION", ""), text("ASSET", ""),
+        param("MS", Kind::Integer, "100"), param("LOOP", Kind::Integer, "1")], Void,
+        "Анимация · PNG",
+        "Анимация PNG кадрын эп: ID, PNG, мс, хатылааһын (0/1)",
+        "Добавить PNG-кадр анимации: ID, PNG, миллисекунды, повтор (0/1)",
+        None, super::animation::frame),
+    cmd!("анимация", "анимация", [text("ANIMATION", "none")], Void,
+        "▶ Анимация %1",
+        "Бу спрайт анимациятын холбоо",
+        "Включить анимацию текущего спрайта",
+        block("taas_sprite_animation", "motion"), super::animation::play),
+    cmd!("стоп_анимации", "стоп_анимации", [], Void,
+        "■ Анимация",
+        "Анимацияны тохтот уонна спрайт сүрүн ойуутун төннөр",
+        "Остановить анимацию и вернуть основной костюм спрайта",
+        block("taas_sprite_animation_stop", "motion"), super::animation::stop),
     // ── Объекты ───────────────────────────────────────────────────────────
     cmd!("спрайт", "спрайт", [INDEX, text("ASSET", "default"), number("X", "210"), number("Y", "150")], Void,
         "Спрайт %1 %2 x %3 y %4",

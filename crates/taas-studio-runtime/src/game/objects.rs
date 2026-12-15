@@ -59,6 +59,7 @@ pub(crate) struct Object {
     pub(crate) origin: u32,
     pub(crate) shape: Shape,
     pub(crate) costume: String,
+    pub(crate) animation: Option<super::animation::Playback>,
     pub(crate) costumes: Vec<String>,
     pub(crate) body: Body,
     pub(crate) visible: bool,
@@ -199,6 +200,7 @@ impl Store {
         if let Some(existing) = self.map.get_mut(&id) {
             existing.body.teleport(terrain, x, y)?;
             existing.add_costume(costume.clone())?;
+            existing.animation = None;
             existing.costume = costume;
             return Ok(());
         }
@@ -403,6 +405,7 @@ fn new_object(id: u32, shape: Shape, costume: String, body: Body) -> Object {
         shape,
         costumes: vec![costume.clone()],
         costume,
+        animation: None,
         body,
         visible: true,
         blink_us: 0,

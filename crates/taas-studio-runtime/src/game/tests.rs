@@ -559,3 +559,114 @@ fn a_template_is_inert_and_its_copies_come_alive_with_children_and_events() {
     assert!(state(&rt, 1000).unwrap().1 > 150.0);
     assert_eq!(state(&rt, 2).unwrap(), (200.0, 50.0, 0.0));
 }
+
+#[test]
+fn media_frames_follow_game_time_and_sound_is_a_one_frame_event() {
+    let mut rt = StudioRuntime::default();
+    let src = format!(
+        r#"{GAME}о.спрайт(1, "fox", 70, 50)
+о.спрайт(2, "coin", 130, 50)
+о.кадр_анимации("anim_1122334455667788", "png_0000111122223333", 80, 0)
+о.кадр_анимации("anim_1122334455667788", "png_aaaabbbbccccdddd", 40, 0)
+үлэ а() {{
+    о.тыас("wav_0123456789abcdef")
+    о.анимация("anim_1122334455667788")
+}}
+о.саҕалаа(1, а)
+үлэ б() {{ о.стоп_анимации() }}
+о.баттаа(1, б)"#
+    );
+    let first = rt.start(&src);
+    ok(&first);
+    assert!(first.contains(r#""costume":"png_0000111122223333""#), "{first}");
+    assert!(first.contains(r#""sounds":["wav_0123456789abcdef"]"#));
+    assert!(first.contains(r#""costume":"coin""#));
+    let frame = rt.step("0 0.04");
+    assert!(frame.contains(r#""index":0,"playing":true"#) && !frame.contains("sounds"));
+    let frame = rt.step("0 0.04");
+    assert!(frame.contains(r#""costume":"png_aaaabbbbccccdddd""#), "{frame}");
+    assert!(frame.contains(r#""index":1,"playing":true"#));
+    assert!(rt.step("0 0.04").contains(r#""index":1,"playing":false"#));
+    assert!(rt.step("0 0.2").contains(r#""index":1,"playing":false"#));
+    assert!(rt.step("0 0.04 1").contains(r#""costume":"fox""#));
+    assert_eq!(state(&rt, 1).unwrap(), (70.0, 50.0, 0.0));
+    ok(&rt.stop());
+    let looped = src.replace(", 80, 0)", ", 80, 1)").replace(", 40, 0)", ", 40, 1)");
+    ok(&rt.start(&looped));
+    assert!(rt.step("0 0.2").contains(r#""index":1,"playing":true"#));
+    assert!(rt.step("0 0.04").contains(r#""index":0,"playing":true"#));
+    // A normal costume change overrides animation on that object only.
+    ok(&rt.start(&src.replace("стоп_анимации()", "ойуу_тал(\"fox\")")));
+    let bare = rt.step("0 0.04 1");
+    assert!(!bare.contains("animation") && bare.contains(r#""costume":"fox""#));
+}
+
+#[test]
+fn media_rejects_bad_ids_limits_duration_and_wrong_scope() {
+    let mut rt = StudioRuntime::default();
+    let valid = r#"о.кадр_анимации("anim_1122334455667788", "png_0000111122223333", 80, 0)"#;
+    for invalid in [
+        valid.replace("png_", "wav_"),
+        valid.replace("anim_", "png_"),
+        valid.replace("80,", "29,"),
+        valid.replace("80,", "5001,"),
+        valid.replace("80,", "30.5,"),
+        valid.replace(", 0)", ", 2)"),
+        format!("{valid}\n{}", valid.replace(", 0)", ", 1)")),
+        format!("{valid}\n").repeat(65),
+        r#"о.тыас("file.wav")"#.to_owned(),
+        r#"о.тыас("wav_0123456789abcdeg")"#.to_owned(),
+        r#"о.анимация("anim_1122334455667788")"#.to_owned(),
+    ] {
+        bad(&rt.start(&format!("{GAME}{invalid}")));
+    }
+    let missing = format!(
+        "{GAME}о.спрайт(1, \"fox\", 50, 50)\nүлэ а() {{ о.анимация(\"anim_1122334455667788\") }}\nо.саҕалаа(1, а)"
+    );
+    let error = rt.start(&missing);
+    bad(&error);
+    assert!(error.contains("анимацию проекта"), "{error}");
+    let sounds = "о.тыас(\"wav_0123456789abcdef\")\n".repeat(12);
+    let frame = rt.start(&format!("{GAME}{sounds}"));
+    ok(&frame);
+    assert_eq!(frame.matches("wav_0123456789abcdef").count(), 8);
+}
+
+#[test]
+fn debug_reports_only_calls_executed_in_this_frame_and_keeps_real_owners() {
+    let mut rt = StudioRuntime::default();
+    let src = format!(
+        r#"{GAME}о.спрайт(1, "fox", 100, 150)
+о.спрайт(2, "coin", 250, 150)
+үлэ а(dt) {{
+    өскөтүн о.баттаммыт("Space") буоллаҕына {{
+        о.кистээ()
+    }}
+    о.хамсат(5, 0)
+    о.күүт(0.08)
+    о.хамсат(2, 0)
+}}
+о.кадр(2, а)"#
+    );
+    let initial = rt.debug_start(&src);
+    ok(&initial);
+    assert!(initial.contains(r#""trace":["#), "{initial}");
+    assert!(!initial.contains("taas_sprite_frame"));
+    let next = rt.step("0 0.04");
+    ok(&next);
+    assert!(next.contains(r#""owner":2,"line":8,"block":"taas_game_move""#), "{next}");
+    assert!(!next.contains("taas_sprite_hide"));
+    assert!(rt.step("0 0.04").contains(r#""trace":[]"#));
+    let resumed = rt.step("0 0.04");
+    assert!(resumed.contains(r#""owner":2,"line":10,"block":"taas_game_move""#), "{resumed}");
+    assert_eq!(state(&rt, 2).unwrap().0, 257.0);
+    ok(&rt.stop());
+    let normal = rt.start(&src);
+    assert!(!normal.contains("trace"));
+    assert!(!rt.step("0 0.04").contains("trace"));
+    let many = "о.тыас(\"монета\")\n".repeat(100);
+    let traced = rt.debug_start(&format!("{GAME}{many}"));
+    ok(&traced);
+    assert!(traced.contains(r#""omitted":36"#));
+    assert_eq!(traced.matches("taas_game_sound").count(), 64);
+}

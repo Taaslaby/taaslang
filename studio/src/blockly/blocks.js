@@ -1,4 +1,5 @@
 import { registerScene } from '../game/scene-store.js';
+import { registerMediaFields } from './asset-fields.js';
 import { registerActorFields } from './actor-names.js';
 import { registerValuePickerFields } from '../ui/value-picker.js';
 import { registerFunctionCalls } from './function-calls.js';
@@ -90,6 +91,7 @@ export function registerTaasBlocks() {
   registerScene(B);
   registerFunctionCalls(B, COLORS.functions);
   registerActorFields(B);
+  registerMediaFields(B);
   registerValuePickerFields(B);
   registerDataBlocks(B, createDynamicVarDropdown);
   B.defineBlocksWithJsonArray([

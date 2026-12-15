@@ -1,0 +1,151 @@
+import { WAV_ID } from '../project/media-registry.js';
+import { animateMedia, paintMediaPicture } from './media-preview.js';
+import { editMediaAnimation } from './media-animation.js';
+
+const make = (type, klass, text) => {
+  const el = document.createElement(type);
+  if (klass) el.className = klass;
+  if (text) el.textContent = text;
+  return el;
+};
+const caption = (button, label) => {
+  button.title = label;
+  button.setAttribute('aria-label', label);
+};
+
+export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, onError, audio }) {
+  const root = document.getElementById('media-shelf');
+  if (!root) return { refresh() {}, cancel() {} };
+  const toolbar = make('div', 'media-shelf-toolbar');
+  const list = make('ul', 'media-shelf-list');
+  list.id = 'asset-media-list';
+  const file = make('input');
+  file.type = 'file';
+  file.accept = 'audio/wav,audio/x-wav,.wav';
+  file.id = 'media-wav-file';
+  file.hidden = true;
+
+  let current, signature, shownProject;
+  const cancel = () => {
+    const before = current;
+    current = null;
+    before?.stop();
+  };
+
+  function button(label, type, run) {
+    const el = make('button', 'ui-btn ui-btn--panel ui-btn--compact ui-btn--' + type, label);
+    el.type = 'button';
+    el.addEventListener('click', run);
+    return el;
+  }
+
+  const wave = button('', 'secondary', () => file.click());
+  const animation = button('', 'secondary', () => edit());
+  wave.id = 'media-import-wav';
+  animation.id = 'media-add-animation';
+  toolbar.append(wave, animation);
+  root.append(toolbar, file, list);
+  file.addEventListener('change', () => {
+    const wav = file.files[0];
+    file.value = '';
+    if (wav) transaction((project, signal) => project.importSound(wav, signal));
+  });
+  const visibility = new MutationObserver(() => { if (root.closest('[hidden]')) cancel(); });
+  const panel = root.closest('#panel-assets');
+  if (panel) visibility.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+
+  function edit(previous, opener = animation) {
+    if (!canEdit()) return;
+    transaction((project, signal, valid) => editMediaAnimation({
+      assets: project, t, previous, opener, signal,
+      save(value) {
+        if (!valid()) throw new Error('assetObjectLocked');
+        return project.putAnimation(value, previous);
+      },
+    }));
+  }
+
+  function preview(record, visual, control) {
+    if (!canEdit()) return;
+    const same = current?.id === record.id;
+    cancel();
+    if (same) return;
+    function done() {
+      if (current?.id === record.id) current = null;
+      control.textContent = '▶';
+      caption(control, t('action.preview') + ': ' + record.name);
+    }
+    const project = assets();
+    if (WAV_ID.test(record.id)) {
+      if (!audio?.play(record.id, done)) return;
+      current = { id: record.id, stop: () => { audio.stop(); done(); } };
+    } else {
+      const picture = id => project.get(id)?.image;
+      const pause = animateMedia(visual, record.frames, record.loop, picture, done);
+      current = { id: record.id, stop: () => { pause(); done(); paintMediaPicture(visual, picture(record.frames[0].asset)); } };
+    }
+    control.textContent = '■';
+    caption(control, t('game.stop') + ': ' + record.name);
+  }
+
+  function refresh() {
+    const project = assets(), allowed = canEdit();
+    wave.textContent = t('mediaImportWav');
+    animation.textContent = t('mediaNewAnimation');
+    wave.disabled = !allowed;
+    animation.disabled = !allowed || !project?.size;
+    caption(animation, t(project?.size ? 'mediaNewAnimation' : 'mediaNeedPictures'));
+    const next = JSON.stringify([document.documentElement.lang, allowed, project?.revision]);
+    if (shownProject === project && signature === next) return;
+    signature = next;
+    shownProject = project;
+    cancel();
+    const focused = list.contains(document.activeElement) ? document.activeElement.dataset.mediaAction : null;
+    list.replaceChildren(...(project?.media ?? []).map(record => {
+      const isWave = WAV_ID.test(record.id);
+      const row = make('li');
+      row.dataset.mediaId = record.id;
+      const visual = isWave ? make('span', 'media-wave-icon', '♫') : make('canvas', 'media-mini-frame');
+      visual.setAttribute('aria-hidden', 'true');
+      if (!isWave) {
+        visual.width = visual.height = 40;
+        paintMediaPicture(visual, project.get(record.frames[0].asset)?.image);
+      }
+      const info = make('span');
+      const detail = isWave
+        ? t('media.sound') + ' · ' + project.findMedia(record.id).wav.seconds.toFixed(2) + ' ' + t('unit.sec')
+        : t('editor.animation') + ' · ' + t('editor.frame') + ': ' + record.frames.length;
+      info.append(make('strong', '', record.name), make('small', '', detail));
+      const play = button('▶', 'quiet', () => preview(record, visual, play));
+      caption(play, t('action.preview') + ': ' + record.name);
+      play.dataset.mediaPreview = record.id;
+      play.dataset.mediaAction = record.id + '-preview';
+      play.disabled = !allowed || (isWave && !audio);
+      row.append(visual, info, play);
+      if (!isWave) {
+        const change = button('✎', 'quiet', () => edit(record, () =>
+          list.querySelector('[data-media-edit="' + record.id + '"]')));
+        change.dataset.mediaEdit = record.id;
+        change.dataset.mediaAction = record.id + '-edit';
+        caption(change, t('mediaEditAnimation') + ': ' + record.name);
+        change.disabled = !allowed;
+        row.append(change);
+      }
+      if (onUse) {
+        const use = button('+', 'primary', () => {
+          if (!canEdit()) return;
+          cancel();
+          try { onUse(record); } catch (error) { onError(error); }
+        });
+        use.dataset.mediaUse = record.id;
+        use.dataset.mediaAction = record.id + '-use';
+        caption(use, t('mediaUse') + ': ' + record.name);
+        use.disabled = !allowed;
+        row.append(use);
+      }
+      return row;
+    }));
+    if (focused) list.querySelector('[data-media-action="' + focused + '"]')?.focus({ preventScroll: true });
+  }
+  return { refresh, cancel };
+}

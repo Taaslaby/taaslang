@@ -52,6 +52,7 @@ pub extern "C" fn taas_dispatch(op: u32) {
                 6 => StudioRuntime::check(text),
                 7 => runtime.story_start(text),
                 8 => runtime.story_next(text),
+                10 => runtime.debug_start(text),
                 _ => r#"{"ok":false,"error":"Неизвестная команда Studio"}"#.into(),
             }
         } else {

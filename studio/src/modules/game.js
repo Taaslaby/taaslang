@@ -1,5 +1,5 @@
 import { MAX_ITEMS } from '../game/sprites.js';
-import { pictureField } from '../blockly/asset-fields.js';
+import { pictureField, mediaField } from '../blockly/asset-fields.js';
 
 // game.json is emitted by `taas module describe оонньуу`, not maintained by hand.
 const catalogue = new URL('./game.json', import.meta.url);
@@ -29,11 +29,6 @@ const keys = [
   ['␣ Пробел', 'Space'], ['W', 'W'], ['A', 'A'], ['S', 'S'], ['D', 'D'],
 ];
 const sides = [['← хаҥас', 'хаҥас'], ['→ уҥа', 'уҥа']];
-const sounds = [
-  ['Монета', 'монета'], ['Ыстан', 'ыстан'], ['Кыайыы', 'кыайыы'],
-  ['Охтуу', 'охтуу'], ['Баттаа', 'баттаа'],
-];
-
 function input(arg) {
   if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL' || arg.slot === 'TAG') {
     return { type: 'field_input', name: arg.slot, text: arg.default };
@@ -49,7 +44,7 @@ function input(arg) {
   if (arg.slot === 'ASSET') return pictureField(arg.slot);
   if (arg.slot === 'KEY') return { type: 'field_taas_choice', picker: 'key', name: arg.slot, options: keys };
   if (arg.slot === 'SIDE') return { type: 'field_taas_choice', picker: 'side', name: arg.slot, options: sides };
-  if (arg.slot === 'SOUND') return { type: 'field_dropdown', name: arg.slot, options: sounds };
+  if (arg.slot === 'SOUND' || arg.slot === 'ANIMATION') return mediaField(arg.slot);
   // Text sockets historically allowed untyped variables. Do not disconnect old projects.
   const value = { type: 'input_value', name: arg.slot };
   if (arg.type === 'number') value.check = 'Number';
@@ -90,7 +85,7 @@ export function gameToolbox(category) {
   return commands.filter(cmd => cmd.block.category === category).map(({ block, args }) => {
     const inputs = {};
     for (const arg of args) {
-      if (['KEY', 'SOUND', 'SIDE', 'ASSET', 'INDEX', 'OWNER', 'PARENT', 'TARGET', 'OBJECT', 'TAG', 'SIGNAL', 'LABEL', 'BODY'].includes(arg.slot)) continue;
+      if (['KEY', 'SOUND', 'ANIMATION', 'SIDE', 'ASSET', 'INDEX', 'OWNER', 'PARENT', 'TARGET', 'OBJECT', 'TAG', 'SIGNAL', 'LABEL', 'BODY'].includes(arg.slot)) continue;
       const shadow = arg.type === 'number'
         ? { type: 'taas_number', fields: { NUM: Number(arg.default) } }
         : { type: 'taas_text', fields: { TEXT: arg.default } };
@@ -132,7 +127,7 @@ export function installGameGenerator(generator, order) {
         }
         if (arg.slot === 'ASSET') return JSON.stringify(block.getFieldValue(arg.slot) || arg.default);
         if (arg.slot === 'KEY') return JSON.stringify(block.getFieldValue(arg.slot) || 'Right');
-        if (arg.slot === 'SOUND' || arg.slot === 'SIDE') return JSON.stringify(block.getFieldValue(arg.slot) || arg.default);
+        if (arg.slot === 'SOUND' || arg.slot === 'ANIMATION' || arg.slot === 'SIDE') return JSON.stringify(block.getFieldValue(arg.slot) || arg.default);
         return g.valueToCode(block, arg.slot, order.NONE) || (arg.type === 'number' ? '0' : '""');
       });
       const code = 'о.' + cmd.name + '(' + args.join(', ') + ')';

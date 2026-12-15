@@ -5,8 +5,11 @@ import { mountStagePanel } from './game/panel.js';
 import { mountSpriteInspector } from './game/sprite-inspector.js';
 import { mountModulePicker } from './modules/compiled.js';
 import { ProjectAssets } from './project/assets.js';
+import { createMediaAudio } from './project/media-audio.js';
 import { mountProject } from './project/files.js';
 import { createRuntime } from './runtime/client.js';
+import { mountDebugger } from './ui/debugger.js';
+import { sameDebugProgram } from './runtime/debug-map.js';
 import { createRunSession } from './runtime/session.js';
 import { mountControls } from './ui/controls.js';
 import { mountInspector } from './ui/inspector.js';
@@ -19,7 +22,8 @@ const runtime = createRuntime(document.documentElement.dataset.runtime === 'wasm
 const controls = mountControls();
 const { t } = controls;
 let assets = new ProjectAssets();
-const stage = mountStagePanel(t, id => assets.get(id));
+const mediaAudio = createMediaAudio({ assets: () => assets, error: key => controls.toast(t(key)) });
+const stage = mountStagePanel(t, id => assets.get(id), mediaAudio);
 // A read-only view of what the stage shows, for tests and debugging.
 window.taasStage = () => structuredClone(stage.state());
 const sidebar = mountSidebar();
@@ -34,10 +38,16 @@ const sprites = mountSpriteInspector({ B, workspace, stage, t, showScene() {
   sidebar.show('scene');
   inspector.showScene();
 } });
+const debugView = mountDebugger({
+  workspace, t, assetName: sprites.costumeName,
+  launch: () => launch(true), toggle: () => session.toggle(), step: () => session.step(),
+});
 const session = createRunSession({
+  debugView, mediaAudio,
   runtime, input: mountStageInput(stage.pick, stage.locate), stage, output, t,
   status(mode, stop) {
     controls.status(mode, stop);
+    debugView.setBusy(mode === 'running');
     sprites.running(mode === 'running');
     project.assetsChanged();
   },
@@ -48,7 +58,8 @@ const modules = mountModulePicker({
 });
 const project = mountProject({
   B, workspace, open, t, toast: controls.toast, sprites, isBusy: session.busy,
-  onAssets: sprites.choices,
+  mediaAudio, onMediaUse: sprites.useMedia,
+  onAssets() { sprites.choices(); editor.read(); },
   onApply(state) {
     session.stop();
     stage.preview(state);
@@ -63,6 +74,8 @@ const project = mountProject({
     const key = ['bundleVersion', 'bundleLarge', 'bundleExternal', 'assetInvalid',
       'bundleLegacy', 'bundleLegacyCostume', 'bundleLegacyLimit', 'bundleLegacyTarget', 'bundleUnknownBlock',
       'assetLarge', 'assetFull', 'assetMissing', 'assetObjectLocked', 'assetDropOutside', 'assetDropOne',
+      'mediaWavInvalid', 'mediaWavLarge', 'mediaNameInvalid', 'mediaNameTaken', 'mediaAudioUnavailable',
+      'mediaAnimationInvalid', 'mediaNeedPictures', 'mediaMissing', 'mediaFull', 'mediaChooseSprite', 'mediaScriptBlocked',
       'pixelSizeError', 'pixelFileError', 'pixelDuplicateImage'].includes(error.message)
       ? error.message : 'bundleInvalid';
     output.error(t(key));
@@ -95,16 +108,37 @@ function apply(name, state, imported, stem, draft) {
   return true;
 }
 
+function launch(trace = false) {
+  project.cancelOpen();
+  modules?.cancelPending();
+  return session.run(editor.read(), modules?.prepare, trace);
+}
+
+// Stop a debug snapshot on real program changes, not on viewport motion,
+// selection or layout-only edits. Equal text alone is insufficient: replacing
+// a block by an identical one changes the source map's stable block ID.
+let checkingDebug = false;
+workspace.addChangeListener(event => {
+  if (event.isUiEvent || !session.debugSource() || checkingDebug) return;
+  checkingDebug = true;
+  queueMicrotask(() => {
+    checkingDebug = false;
+    const source = session.debugSource();
+    if (source && !sameDebugProgram(source, editor.read())) {
+      session.stop();
+      sprites.refresh();
+      controls.toast(t('debugChanged'));
+    }
+  });
+});
+
 controls.bind({
   open, read: editor.read, edits: editor.edits, files: project, copyFeedback: inspector.feedback,
   stop() { session.stop(); sprites.refresh(); },
-  run() {
-    project.cancelOpen();
-    modules?.cancelPending();
-    return session.run(editor.read(), modules?.prepare);
-  },
+  run() { return launch(); },
   onLanguage() {
     layout.translate();
+    debugView.translate();
     project.display();
     editor.translate();
     inspector.translate();

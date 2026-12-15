@@ -1,0 +1,45 @@
+/* Debugging replaces only the disabled authoring inspector, never the canvas. */
+.stage-card:has(#debug-panel:not([hidden])) #sprite-inspector { display: none; }
+#debug-panel {
+  background: var(--ui-paper);
+  border-top: var(--stroke-thin) solid var(--line);
+  padding: var(--space-6) var(--space-10);
+  font-size: var(--type-caption);
+  overflow: auto;
+  min-width: 0;
+}
+#debug-panel[hidden], #debug-inspect[hidden], #debug-snapshot[hidden] { display: none; }
+#debug-panel .debug-row, #debug-snapshot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+#debug-inspect .debug-row, #debug-snapshot { margin-top: var(--space-5); }
+#debug-panel .ui-field, #debug-count { min-width: 0; flex: 1 1 0; }
+#debug-objects { max-width: 39%; }
+#debug-count { font-variant-numeric: tabular-nums; }
+#debug-state {
+  flex: 2 1 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+#debug-panel .ui-btn { flex: 0 0 auto; }
+#debug-panel [aria-disabled=true] { opacity: .62; cursor: default; }
+#debug-panel :focus-visible { outline: var(--focus-ring-width) solid var(--focus); }
+#debug-omitted { color: var(--muted); }
+.stage-card.is-expanded #debug-panel { width: min(100%, 560px); margin-inline: auto; max-height: 40%; }
+.stage-card:is(.is-expanded, .is-story) #btn-debug { display: none; }
+#blockly-div .taas-debug-current > .blocklyPath {
+  stroke: var(--ui-accent) !important;
+  stroke-width: 4px !important;
+  stroke-dasharray: 8 3;
+  filter: drop-shadow(0 0 1px var(--ui-ink));
+  stroke-linejoin: round;
+}
+@media (pointer: coarse), (max-width: 700px) {
+  #debug-panel :is(button, select), #btn-debug { min-height: var(--size-touch); }
+}
+@media (max-width: 360px) {
+  #debug-panel .debug-row { flex-wrap: wrap; }
+  #debug-count { flex-basis: 100%; }
+}

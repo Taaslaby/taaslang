@@ -7,8 +7,8 @@ const clamp = (n, min, max) => Math.round(Math.max(min, Math.min(max, n)));
 const labels = {
   ru: { layoutRight: 'Ширина правой панели', layoutStage: 'Высота сцены', layoutDock: 'Высота нижней панели',
     layoutReset: 'Сбросить размеры панелей' },
-  sah: { layoutRight: 'Уҥа паанньыал кэтитэ', layoutStage: 'Сцена үрдүгэ', layoutDock: 'Аллараа паанньыал үрдүгэ',
-    layoutReset: 'Паанньыал кээмэйдэрин төннөр' },
+  sah: { layoutRight: 'Уҥа панель кэтитэ', layoutStage: 'Сцена үрдүгэ', layoutDock: 'Аллараа панель үрдүгэ',
+    layoutReset: 'Панель кээмэйдэрин төннөр' },
 };
 
 export function mountLayout({ t, resize }) {
@@ -114,6 +114,7 @@ export function mountLayout({ t, resize }) {
     frame = 0;
     root.toggleAttribute('data-layout-desktop', rails.matches);
     root.toggleAttribute('data-layout-stage-sized', rails.matches && valid(saved.stage));
+    root.toggleAttribute('data-layout-customized', rails.matches && Object.values(saved).some(valid));
     // Geometry is preserved when a temporarily narrow window clamps it.
     for (const key of Object.keys(saved)) {
       if (rails.matches && valid(saved[key])) {

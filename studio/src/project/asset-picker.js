@@ -3,6 +3,7 @@ import { syncBookmarks } from '../blockly/bookmarks.js';
 import { STORY_BLOCKS } from '../story/blocks.js';
 import { mountAssetShelf } from './asset-shelf.js';
 import { drawAsset } from './pixel-editor.js';
+import { mountMediaShelf } from '../ui/media-shelf.js';
 
 // Edit the actual portable blocks, never a hidden "current background" flag.
 // A direct insertion preserves the whole previous stack, including its IDs.
@@ -49,7 +50,8 @@ export function applyBackground(B, workspace, id, selected) {
   return target;
 }
 
-export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChange, onApply, onAssets, sprites, isBusy }) {
+export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChange, onApply, onAssets, sprites, isBusy,
+  mediaAudio, onMediaUse }) {
   const button = document.getElementById('btn-asset');
   const input = document.getElementById('asset-file');
   const select = document.getElementById('asset-select');
@@ -75,11 +77,15 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
       } catch (error) { onError(error); }
     },
   });
+  const media = mountMediaShelf({ t, canEdit, onError,
+    assets: () => assetsFor(workspace), audio: mediaAudio, onUse: onMediaUse,
+    transaction: mediaTransaction,
+  });
   let shelfQueued = false;
   function refreshShelf() {
     if (shelfQueued) return;
     shelfQueued = true;
-    queueMicrotask(() => { shelfQueued = false; shelf.refresh(); });
+    queueMicrotask(() => { shelfQueued = false; shelf.refresh(); media.refresh(); });
   }
   workspace.addChangeListener(event => { if (!event.isUiEvent) refreshShelf(); });
 
@@ -88,6 +94,7 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
     task = undefined;
     button.disabled = false;
     delete canvas.dataset.assetDrop;
+    media.cancel();
     refreshShelf();
   }
 
@@ -96,6 +103,7 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
     select.setAttribute('aria-label', t('assetList'));
     apply.title = t('assetApply');
     shelf.refresh();
+    media.refresh();
   }
 
   function refresh(id = select.value) {
@@ -105,6 +113,28 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
     refreshPictureFields(workspace);
     if (records.some(record => record.id === id)) select.value = id;
     translate();
+  }
+
+  async function mediaTransaction(operation) {
+    if (!canEdit()) return;
+    cancelOpen();
+    const project = assetsFor(workspace);
+    const pending = new AbortController();
+    task = pending;
+    button.disabled = true;
+    refreshShelf();
+    const current = () => task === pending && project === assetsFor(workspace) && !isBusy();
+    try {
+      const result = await operation(project, pending.signal, current);
+      if (!current() || !result) return;
+      refresh();
+      onAssets(); // clip data may change generated setup without a Blockly event
+      onChange();
+    } catch (error) {
+      if (current()) onError(error);
+    } finally {
+      if (pending === task) cancel();
+    }
   }
 
   button.addEventListener('click', () => input.click());

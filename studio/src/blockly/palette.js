@@ -13,6 +13,17 @@ export function labelledToolbox(toolbox) {
   };
 }
 
+const CATEGORY_KEYS = {
+  'taas-icon-events': 'catEvents',
+  'taas-icon-motion': 'catMotion',
+  'taas-icon-control': 'catControl',
+  'taas-icon-sensing': 'catSensing',
+  'taas-icon-operators': 'catOperators',
+  'taas-icon-variables': 'catVariables',
+  'taas-icon-functions': 'catFunctions',
+  'taas-icon-output': 'catOutput',
+};
+
 export function mountPalette(root, workspace, t) {
   const rail = root.querySelector('.blocklyToolbox');
   const flyout = root.querySelector('.blocklyToolboxFlyout');
@@ -21,6 +32,35 @@ export function mountPalette(root, workspace, t) {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let selection;
   let reveal;
+
+  function categoryKey(row) {
+    const icon = row.querySelector('[class*="taas-icon-"]');
+    if (!icon) return null;
+    for (const cls of icon.classList) if (cls in CATEGORY_KEYS) return CATEGORY_KEYS[cls];
+    return null;
+  }
+
+  function applyCategoryLabels() {
+    for (const row of rows()) {
+      const label = row.querySelector('.blocklyToolboxCategoryLabel');
+      const key = categoryKey(row);
+      if (label && key) {
+        const text = t(key);
+        if (text && text !== key && label.textContent !== text) label.textContent = text;
+      }
+      row.title = label?.textContent ?? '';
+    }
+    const active = rows().find(row => row.getAttribute('aria-selected') === 'true');
+    const title = flyout.querySelector('.blocklyFlyoutLabel text');
+    if (active && title) {
+      const key = categoryKey(active);
+      const text = key && t(key);
+      if (text && text !== key && title.textContent !== text) {
+        title.textContent = text;
+        requestAnimationFrame(centerTitle);
+      }
+    }
+  }
 
   function cancelReveal() {
     reveal?.cancel();
@@ -33,8 +73,13 @@ export function mountPalette(root, workspace, t) {
 
   function centerTitle() {
     // Adjust only the native label, never a block or the workspace scroll.
-    finder.position();
     const title = flyout.querySelector('.blocklyFlyoutLabel text');
+    if (title && selection) {
+      const key = categoryKey(selection);
+      const text = key && t(key);
+      if (text && text !== key && title.textContent !== text) title.textContent = text;
+    }
+    finder.position();
     if (!title || !flyout.getBoundingClientRect().width) return;
     const matrix = title.parentNode.getScreenCTM();
     if (!matrix?.a) return;
@@ -46,8 +91,8 @@ export function mountPalette(root, workspace, t) {
   function sync() {
     const items = rows();
     const active = items.find(row => row.getAttribute('aria-selected') === 'true');
+    applyCategoryLabels();
     for (const row of items) {
-      row.title = row.querySelector('.blocklyToolboxCategoryLabel')?.textContent ?? '';
       row.tabIndex = row === (active || items[0]) ? 0 : -1;
     }
     const changed = selection !== active;
@@ -80,7 +125,13 @@ export function mountPalette(root, workspace, t) {
     event.preventDefault();
     event.stopPropagation();
   }, true);
-  return finder;
+  return {
+    ...finder,
+    translate() {
+      applyCategoryLabels();
+      finder.translate();
+    },
+  };
 }
 
 // This narrow bridge searches what Blockly actually rendered, including

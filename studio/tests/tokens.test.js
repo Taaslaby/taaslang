@@ -47,7 +47,7 @@ test('Studio: у каждой CSS-ссылки есть токен, локаль
   const styles = (await Promise.all(['styles/tokens.css', 'styles/studio.css', 'styles/blockly.css',
     'styles/ui-kit.css', 'styles/ui-preview.css', 'styles/dark.css', 'styles/workspace.css',
     'styles/assets.css', 'styles/sidebar.css', 'styles/layout.css', 'styles/pixel.css',
-    'styles/text-panes.css', 'styles/value-picker.css', 'styles/palette-finder.css'].map(read))).join('\n');
+    'styles/text-panes.css', 'styles/value-picker.css', 'styles/palette-finder.css', 'styles/media.css', 'styles/debug.css'].map(read))).join('\n');
   const defined = new Set([...styles.matchAll(/(--[\w-]+):/g)].map(m => m[1]));
   for (const [, name, delimiter] of styles.matchAll(/var\((--[\w-]+)\s*([,)])/g)) {
     assert.ok(defined.has(name) || delimiter === ',', name);

@@ -23,6 +23,49 @@ const pictureFields = new Map([
   ['taas_game_sprite', 'ASSET'], ['taas_game_costume', 'ASSET'],
 ]);
 
+const sounds = [
+  ['Монета', 'монета'], ['Ыстан', 'ыстан'], ['Кыайыы', 'кыайыы'],
+  ['Охтуу', 'охтуу'], ['Баттаа', 'баттаа'],
+];
+const mediaFields = new Map([
+  ['taas_game_sound', 'SOUND'], ['taas_sprite_animation', 'ANIMATION'],
+]);
+
+// Dynamic labels follow renames without changing the saved ID or creating
+// a Blockly edit event. Keep FieldDropdown's built-in value validation.
+export function registerMediaFields(B) {
+  class MediaChoice extends B.FieldDropdown {
+    static fromJson({ name }) {
+      return new MediaChoice(mediaOptions(name));
+    }
+    getText_() {
+      const project = assetsFor(this.getSourceBlock()?.workspace);
+      return project?.findMedia(this.getValue())?.record.name ?? super.getText_();
+    }
+  }
+  B.fieldRegistry.register('field_taas_media', MediaChoice);
+}
+
+export const mediaField = name => ({ type: 'field_taas_media', name });
+
+function mediaOptions(name) {
+  return function () {
+    const assets = assetsFor(this.getSourceBlock()?.workspace);
+    const prefix = name === 'SOUND' ? 'wav_' : 'anim_';
+    const options = (assets?.media ?? []).filter(entry => entry.id.startsWith(prefix))
+      .map(entry => [entry.name, entry.id]);
+    // A blank animation is an editable placeholder, never a dangling ID.
+    return name === 'SOUND' ? [...sounds, ...options] : [...options, ['—', 'none']];
+  };
+}
+
+function checkMedia(block, assets, field) {
+  const id = block.fields?.[field];
+  if (field === 'SOUND' ? sounds.some(([, name]) => id === name) : id === 'none') return;
+  if (typeof id !== 'string' || !id.startsWith(field === 'SOUND' ? 'wav_' : 'anim_') ||
+      !assets?.findMedia(id)) throw new Error('mediaMissing');
+}
+
 export function pictureUses(workspace) {
   const count = new Map();
   for (const block of workspace.getAllBlocks(false)) {
@@ -37,6 +80,15 @@ export function refreshPictureFields(workspace) {
   for (const [type, field] of pictureFields) {
     for (const block of workspace.getBlocksByType(type, false)) block.getField(field).getOptions(false);
   }
+  for (const ws of [workspace, workspace.getFlyout?.()?.getWorkspace()]) {
+    for (const [type, slot] of mediaFields) {
+      for (const block of ws?.getBlocksByType(type, false) ?? []) {
+        const field = block.getField(slot);
+        field.getOptions(false);
+        if (ws.rendered) field.forceRerender();
+      }
+    }
+  }
 }
 
 export function pictureField(name) {
@@ -49,6 +101,8 @@ export function pictureField(name) {
 }
 
 export function checkPicture(block, assets) {
+  const media = mediaFields.get(block.type);
+  if (media) return checkMedia(block, assets, media);
   const field = pictureFields.get(block.type);
   if (!field) return;
   // Same range as the editor's object numbers (1…MAX_ITEMS); the stage has no costume.

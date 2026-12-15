@@ -96,7 +96,8 @@ export function mountStageInput(pick, locate) {
     // Space activates the dock handle. Arrow keys there scroll generated
     // text, not the player behind it. Keyup must still release held keys.
     if (!active || field?.matches('input, textarea, select') || field?.isContentEditable ||
-        field?.closest?.('#workspace-dock')) return;
+        field?.closest?.('#workspace-dock') ||
+        (event.code === 'Space' && field?.closest?.('#debug-panel, #btn-debug'))) return;
     const name = KEY_MAP[event.code];
     if (!name || (event.repeat && !held.has(event.code))) return;
     event.preventDefault();

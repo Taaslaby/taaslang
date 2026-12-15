@@ -108,7 +108,7 @@ function snapshot(B, workspace) {
 export function saveBundle(B, workspace) {
   const state = snapshot(B, workspace);
   const assets = assetsFor(workspace);
-  return encodeProject(state, checkWorkspace(state, assets), assets?.records);
+  return encodeProject(state, checkWorkspace(state, assets), assets?.records, assets?.media);
 }
 
 function validate(B, file, assets) {
@@ -116,12 +116,12 @@ function validate(B, file, assets) {
   // Limit both the original and the result, including old markers or
   // shadows which disappear during conversion. Never run imported code.
   const source = checkWorkspace(file.workspace, assets, legacy);
-  checkManifest(file, source, assets?.records);
+  checkManifest(file, source, assets?.records, assets?.media);
   const workspace = legacy ? migrateGame(file.workspace) : file.workspace;
   if (legacy) {
     const requirements = checkWorkspace(workspace, assets);
     if (!sameData(source.modules, requirements.modules) || source.story !== requirements.story) invalid();
-    encodeProject(workspace, requirements, assets?.records);
+    encodeProject(workspace, requirements, assets?.records, assets?.media);
   }
   // Load into a separate Blockly instance before changing the current project.
   const scratch = new B.Workspace();
@@ -152,6 +152,7 @@ export async function readProject(B, text, decode) {
   const records = file.manifest.assets;
   const assets = records.length ? await ProjectAssets.open(records, decode) : new ProjectAssets(decode);
   try {
+    if (file.manifest.media) assets.loadMedia(file.manifest.media);
     const workspace = validate(B, file, assets);
     return { workspace, assets, migrated: workspace !== file.workspace };
   } catch (error) {

@@ -4,11 +4,11 @@ import { clickTarget } from './sprites.js';
 import { mountStory } from '../story/view.js';
 import { mountStageSize } from './fullscreen.js';
 import { previewLevel } from './preview.js';
-import { playGameSounds } from './sound.js';
+import { playGameSounds, stopGameSounds } from './sound.js';
 import { drawOverview, StageView } from './stage.js';
 
 // Game-specific preview, scene and labels. No runner, input or timer here.
-export function mountStagePanel(t, picture) {
+export function mountStagePanel(t, picture, mediaAudio) {
   const blank = { objects: [] };
   const canvas = document.getElementById('stage-canvas');
   const stage = new StageView(canvas, t('stageIdle'), picture);
@@ -69,9 +69,13 @@ export function mountStagePanel(t, picture) {
       stage.reset(level ? t('stageIdle') : '', level ?? blank);
       updateSceneLabels();
     },
-    frame(data) {
+    silence: stopGameSounds,
+    frame(data, silent = false) {
       stage.update(data);
-      playGameSounds(data?.sounds);
+      if (!silent && data?.sounds?.length) {
+        playGameSounds(data.sounds.filter(id => !id.startsWith('wav_')));
+        for (const id of data.sounds) if (id.startsWith('wav_')) mediaAudio?.play(id);
+      }
       updateSceneLabels();
     },
     translate(playing) {

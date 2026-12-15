@@ -1,4 +1,5 @@
 import { MAX_IMAGE_BYTES, asBase64, decodePng, fromBase64, inspectPng } from './png.js';
+import { ProjectMedia } from './media-registry.js';
 
 const MAX_ASSETS = 32;
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -26,13 +27,19 @@ function displayName(file, existing) {
 export class ProjectAssets {
   #entries = new Map();
   #version = 0;
-  get revision() { return this.#version; }
+  get revision() { return this.#version + this.#media.revision; }
   #bytes = 0;
   #pixels = 0;
   #closed = false;
   #decode;
+  #media = new ProjectMedia(id => this.get(id), () => MAX_BYTES - this.#bytes);
 
   constructor(decode = decodePng) { this.#decode = decode; }
+  get media() { return this.#media.records; }
+  findMedia(id) { return this.#media.get(id); }
+  loadMedia(records) { this.#media.load(records); }
+  importSound(file, signal) { return this.#media.importSound(file, signal); }
+  putAnimation(value, previous) { return this.#media.putAnimation(value, previous); }
   get size() { return this.#entries.size; }
   get records() { return [...this.#entries.values()].map(item => item.record); }
   get(id) { return this.#entries.get(id); }
@@ -88,7 +95,7 @@ export class ProjectAssets {
     const check = () => {
       if (this.#closed || signal?.aborted || this.get(record.id) !== before) invalid();
       if (this.records.some(r => r.data === record.data)) throw new Error('pixelDuplicateImage');
-      if ((!before && this.size >= MAX_ASSETS) || this.#bytes + delta > MAX_BYTES ||
+      if ((!before && this.size >= MAX_ASSETS) || this.#bytes + delta + this.#media.bytes > MAX_BYTES ||
           this.#pixels + pixels > MAX_PIXELS) full();
     };
     check();
@@ -116,5 +123,6 @@ export class ProjectAssets {
     this.#closed = true;
     for (const { image } of this.#entries.values()) image.close();
     this.#entries.clear();
+    this.#media.dispose();
   }
 }

@@ -212,6 +212,7 @@ test('Метка в настройке не опустошает дерево с
   const { PREVIEW_STATIC, PREVIEW_DYNAMIC } = await import('../src/game/preview.js');
   const { default: api } = await import('../src/modules/game.json', { with: { type: 'json' } });
   for (const cmd of api.exports) {
+    if (!cmd.block) { assert.equal(cmd.name, 'кадр_анимации'); continue; }
     if ((cmd.result !== 'void' && !cmd.block.statement) || cmd.args.some(a => a.type === 'callback')) continue;
     assert.ok(PREVIEW_STATIC.has(cmd.block.id) !== PREVIEW_DYNAMIC.has(cmd.block.id),
       cmd.block.id + ': добавьте в PREVIEW_STATIC или PREVIEW_DYNAMIC (studio/src/game/preview.js)');
