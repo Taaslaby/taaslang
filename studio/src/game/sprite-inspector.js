@@ -41,7 +41,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     return '№ ' + o.id + (custom ? ' · ' + custom : '');
   };
   const active = () => plan && !playing && !panel.hidden;
-  const scope = mountScope({ t, icon, picture, name, rename: renameActor });
+  const scope = mountScope({ workspace, t, icon, picture, name, rename: renameActor });
   let rows = [], selectedBlock;
 
   const gesture = mountSpriteGesture({

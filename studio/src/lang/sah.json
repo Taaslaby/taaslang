@@ -129,6 +129,8 @@
     "tabScene": "Сцена",
     "coinName": "Монета",
     "scopeMissing": "Спрайт суох",
+    "scopeFocus": "Чопчулаа",
+    "scopeFocusTip": "Талыллыбыт объект эрэ скриптэрин чорбот",
     "scopeScripts": "Скриптэр",
     "dockTitle": "Код, тахсыы",
     "dockHint": "Баттаа · Esc — сап",

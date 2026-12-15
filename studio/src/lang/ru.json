@@ -129,6 +129,8 @@
     "tabScene": "Сцена",
     "coinName": "Монета",
     "scopeMissing": "Нет спрайта",
+    "scopeFocus": "Фокус",
+    "scopeFocusTip": "Выделить скрипты только выбранного объекта",
     "scopeScripts": "Скрипты",
     "dockTitle": "Код и вывод",
     "dockHint": "Нажми, чтобы закрепить. Esc — закрыть.",

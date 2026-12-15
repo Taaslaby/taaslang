@@ -124,6 +124,17 @@
 #blockly-div .blocklyZoom > image { opacity: var(--opacity-zoom); }
 #blockly-div .blocklyZoom > image:hover { opacity: 1; }
 #blockly-div .blocklyTrash { opacity: var(--opacity-trash); }
+#blockly-div .taas-block-dimmed { opacity: 0.24; transition: opacity 0.15s ease; }
+#blockly-div .taas-block-focused { opacity: 1; transition: opacity 0.15s ease; }
+#scope-focus {
+  margin-inline-start: var(--space-2);
+  padding-inline: var(--space-4);
+  font-size: var(--type-detail);
+  min-height: 24px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #blockly-div .taas-block-dimmed, #blockly-div .taas-block-focused { transition: none; }
+}
 
 @media (max-width: 760px), (max-height: 680px) {
   .editor-pane { --rail: var(--component-palette-rail-medium); }
