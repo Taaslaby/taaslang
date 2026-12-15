@@ -13,7 +13,8 @@ const MAX_MESSAGES: usize = 64;
 const MAX_CALLS: usize = 2048;
 const CASCADE: &str = "Слишком много сообщений или копий за шаг. Проверьте, не вызывают ли события друг друга по кругу.";
 
-enum Registration {
+#[derive(Clone)]
+pub(crate) enum Registration {
     Start(Value),
     Frame(Value),
     Click(Value),
@@ -36,7 +37,7 @@ pub(crate) struct Events {
     messages: VecDeque<String>,
     /// New copies whose clone-start handler has not run yet.
     pub(crate) spawned: VecDeque<u32>,
-    registrations: Vec<(u32, Registration)>,
+    pub(crate) registrations: Vec<(u32, Registration)>,
 }
 
 fn owner(value: &Value) -> Result<u32, String> {
@@ -218,6 +219,21 @@ pub(crate) fn begin(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) -> Result<(), String
             })?;
             for object in scene.objects.iter_mut().filter(|o| o.origin == *id) {
                 apply(&mut object.handlers, *id, registration)?;
+            }
+        }
+        // Top-level sprite hats declared before the initial scene jump apply
+        // automatically in every scene that creates that object ID.
+        let shared = scene.levels.shared.clone();
+        for (id, registration) in &shared {
+            if *id == 0 {
+                let _ = apply(&mut scene.events.stage, 0, registration);
+                continue;
+            }
+            if scene.objects.get(*id).is_none() {
+                continue;
+            }
+            for object in scene.objects.iter_mut().filter(|o| o.origin == *id) {
+                let _ = apply(&mut object.handlers, *id, registration);
             }
         }
         scene.events.sealed = true;

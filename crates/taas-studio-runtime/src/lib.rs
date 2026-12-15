@@ -250,9 +250,10 @@ fn api_game_step(state: &mut StudioRuntime, payload: &str) -> String {
         .and_then(|s| s.parse::<f64>().ok())
         .filter(|n| n.is_finite() && *n > 0.0 && *n <= 0.25)
         .unwrap_or(0.05);
-    // Optional edge-triggered click (an object number) and `p=x,y,down`:
-    // the world-space pointer. Both belong to this step only.
+    // Optional edge-triggered click (an object number), `h=<id>` (HUD button)
+    // and `p=x,y,down`: the world-space pointer. All belong to this step only.
     let mut click = None;
+    let mut hud_click: Option<String> = None;
     let mut pointer = None;
     for raw in parts {
         if let Some(fields) = raw.strip_prefix("p=") {
@@ -273,6 +274,14 @@ fn api_game_step(state: &mut StudioRuntime, payload: &str) -> String {
             }
             continue;
         }
+        if let Some(raw_id) = raw.strip_prefix("h=") {
+            let decoded = raw_id.replace("%20", " ");
+            if !decoded.is_empty() && decoded.len() <= 64 && hud_click.is_none() {
+                hud_click = Some(decoded);
+                continue;
+            }
+            return r#"{"ok":false,"error":"Неверное имя кнопки HUD"}"#.into();
+        }
         match raw.parse::<u32>() {
             Ok(id) if id >= 1 && click.is_none() => click = Some(id),
             _ => return r#"{"ok":false,"error":"Неверный номер объекта"}"#.into(),
@@ -284,7 +293,14 @@ fn api_game_step(state: &mut StudioRuntime, payload: &str) -> String {
     if let (Some((x, y, down)), Ok(mut scene)) = (pointer, session.scene.lock()) {
         scene.set_pointer(x, y, down);
     }
-    if let Err(error) = game::tick(&mut session.vm, &session.scene, keys, dt, click) {
+    if let Err(error) = game::tick(
+        &mut session.vm,
+        &session.scene,
+        keys,
+        dt,
+        click,
+        hud_click.as_deref(),
+    ) {
         let rendered = session
             .vm
             .last_diagnostic()

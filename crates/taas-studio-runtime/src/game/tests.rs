@@ -685,3 +685,62 @@ fn debug_reports_only_calls_executed_in_this_frame_and_keeps_real_owners() {
     ok(&rt.stop());
     assert!(!rt.start(&with_vars).contains(r#""vars""#));
 }
+
+#[test]
+fn hud_buttons_bars_text_speech_and_scenes_work_end_to_end() {
+    let mut rt = StudioRuntime::default();
+    let src = format!(
+        r#"{GAME}баар очко = 0
+
+үлэ кн_старт() {{
+    очко = 10
+    о.сцена_көс("Таһым 1")
+}}
+
+үлэ сцена_меню() {{
+    о.худ_суруй("title", "Саһыл оонньуута", 110, 60)
+    о.худ_кнопка("play", "Оонньоо!", 130, 140, 160, 40, кн_старт)
+}}
+
+үлэ герой_саҕалаа() {{
+    о.эт("Айаннаатыбыт!")
+}}
+
+үлэ сцена_1() {{
+    о.спрайт(1, "fox", 80, 180)
+    о.спрайт(2, "default", 80, 230)
+    о.рамка(2, 120, 20)
+    о.кытаанах(2)
+    о.физика(1, 900)
+    о.саҕалаа(1, герой_саҕалаа)
+    о.худ_суруй("score", "Очко: " + очко, 16, 16)
+    о.худ_шкала("hp", 75, 100, 16, 46, 120, "күөх")
+}}
+
+о.сцена("Меню", сцена_меню)
+о.сцена("Таһым 1", сцена_1)
+о.сцена_көс("Меню")
+"#
+    );
+    let menu = rt.start(&src);
+    ok(&menu);
+    assert!(menu.contains(r#""has_loop":true"#), "{menu}");
+    assert!(menu.contains(r#""scene":"Меню""#), "{menu}");
+    assert!(menu.contains(r#""kind":"button""#), "{menu}");
+    assert!(menu.contains(r#""id":"play""#), "{menu}");
+
+    // Clicking the HUD button switches to "Таһым 1" while preserving global score = 10.
+    let level = rt.step("0 0.04 h=play");
+    ok(&level);
+    assert!(level.contains(r#""scene":"Таһым 1""#), "{level}");
+    assert!(level.contains(r#""text":"Очко: 10""#), "{level}");
+    assert!(level.contains(r#""kind":"bar""#), "{level}");
+    assert!(level.contains(r##""color":"#2e9d68""##), "{level}");
+    assert!(level.contains(r#""solid":true"#), "{level}");
+    assert!(level.contains(r#""speech":"Айаннаатыбыт!""#), "{level}");
+
+    // Solid object #2 acts as a real platform for physical hero #1.
+    let after = rt.step("0 0.2");
+    ok(&after);
+    assert!(state(&rt, 1).unwrap().1 <= 205.0, "hero lands on solid object #2");
+}

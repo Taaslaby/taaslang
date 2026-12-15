@@ -80,6 +80,8 @@ pub(crate) struct Object {
     pub(crate) scale: f64,
     /// A prefab: never drawn, moved, touched or run; its copies are live objects.
     pub(crate) template: bool,
+    /// Optional speech bubble displayed above the object in world coordinates.
+    pub(crate) speech: String,
 }
 
 impl Object {
@@ -421,5 +423,6 @@ fn new_object(id: u32, shape: Shape, costume: String, body: Body) -> Object {
         angle: 0.0,
         scale: 1.0,
         template: false,
+        speech: String::new(),
     }
 }

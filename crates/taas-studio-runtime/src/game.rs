@@ -5,6 +5,8 @@ mod animation;
 pub(crate) mod trace;
 pub mod descriptor;
 pub(crate) mod events;
+mod hud;
+mod levels;
 mod objects;
 mod tasks;
 #[cfg(test)]
@@ -48,6 +50,8 @@ pub(crate) struct Scene {
     background: Option<String>,
     sounds: Vec<String>,
     clips: animation::Clips,
+    pub(crate) hud: hud::HudStore,
+    pub(crate) levels: levels::Levels,
     pub(crate) trace: Option<trace::Trace>,
     pub(crate) events: events::Events,
 }
@@ -67,9 +71,25 @@ impl Scene {
             background: None,
             sounds: Vec::new(),
             clips: animation::Clips::default(),
+            hud: hud::HudStore::default(),
+            levels: levels::Levels::default(),
             trace: None,
             events: events::Events::default(),
         }
+    }
+
+    pub(crate) fn reset_for_scene(&mut self, name: String) {
+        self.objects = Store::default();
+        self.width = world::DEFAULT_WIDTH;
+        self.height = world::DEFAULT_HEIGHT;
+        self.view = (world::DEFAULT_WIDTH, world::DEFAULT_HEIGHT);
+        self.follow = None;
+        self.camera = (0.0, 0.0);
+        self.text.clear();
+        self.background = None;
+        self.hud.clear();
+        self.events = events::Events::default();
+        self.levels.current = name;
     }
 
     fn terrain(&self) -> Terrain {
@@ -115,6 +135,7 @@ impl Scene {
 
     pub(crate) fn has_loop(&self) -> bool {
         self.events.stage.frame.is_some()
+            || self.hud.has_buttons()
             || self.sounds.iter().any(|name| name.starts_with("wav_"))
             || self.events.tasks.has_pending()
             || self.objects.iter().any(|o| {
@@ -237,6 +258,12 @@ impl Scene {
                 let tags: Vec<String> = o.tags.iter().cloned().collect();
                 let _ = write!(out, r#","tags":{}"#, crate::json_str_array(&tags));
             }
+            if !o.platform && b.solid {
+                out.push_str(r#","solid":true"#);
+            }
+            if !o.speech.is_empty() {
+                let _ = write!(out, r#","speech":{}"#, crate::json_str(&o.speech));
+            }
             if !o.platform && b.physical() {
                 let _ = write!(
                     out,
@@ -250,6 +277,10 @@ impl Scene {
             out.push('}');
         }
         out.push_str("],");
+        self.hud.write_json(&mut out);
+        if !self.levels.current.is_empty() {
+            let _ = write!(out, r#""scene":{},"#, crate::json_str(&self.levels.current));
+        }
         if !sounds.is_empty() {
             let _ = write!(out, r#""sounds":{},"#, crate::json_str_array(&sounds));
         }
@@ -565,6 +596,12 @@ fn resize(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     let id = scene.me()?;
     scene.objects.require_mut(id)?.scale = percent / 100.0;
     scene.objects.sync(id);
+    Ok(Value::Nil)
+}
+
+fn sprite_say(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let text = hud::display_text(&args[0]);
+    scene.me_mut()?.speech = text;
     Ok(Value::Nil)
 }
 
@@ -944,11 +981,28 @@ pub(crate) fn tick(
     keys: u16,
     dt: f64,
     click: Option<u32>,
+    hud_click: Option<&str>,
 ) -> Result<(), String> {
-    scene.lock().map_err(|_| LOCK)?.keys = keys;
+    let hud_handler = {
+        let mut guard = scene.lock().map_err(|_| LOCK)?;
+        guard.keys = keys;
+        hud_click.and_then(|id| guard.hud.button_handler(id))
+    };
+    if let Some(handler) = hud_handler {
+        events::invoke(vm, scene, 0, None, handler)?;
+        if levels::flush(vm, scene)? {
+            return Ok(());
+        }
+    }
     events::advance(vm, scene, dt, click)?;
+    if levels::flush(vm, scene)? {
+        return Ok(());
+    }
     let mut budget = events::Budget::default();
     events::drain(vm, scene, &mut budget)?;
+    if levels::flush(vm, scene)? {
+        return Ok(());
+    }
     let entered = {
         let mut scene = scene.lock().map_err(|_| LOCK)?;
         scene.advance_bodies(dt);
@@ -956,7 +1010,11 @@ pub(crate) fn tick(
     };
     if !entered.is_empty() {
         events::react(vm, scene, entered)?;
+        if levels::flush(vm, scene)? {
+            return Ok(());
+        }
         events::drain(vm, scene, &mut budget)?;
+        levels::flush(vm, scene)?;
     }
     Ok(())
 }
@@ -968,7 +1026,18 @@ pub(crate) fn start(
     program: taas_bytecode::value::FunctionObj,
 ) -> Result<(), String> {
     vm.run(program)?;
-    events::begin(vm, scene)
+    {
+        let mut guard = scene.lock().map_err(|_| LOCK)?;
+        if guard.levels.pending.is_some() {
+            let shared = std::mem::take(&mut guard.events.registrations);
+            guard.levels.shared = shared;
+        }
+    }
+    if !levels::flush(vm, scene)? {
+        events::begin(vm, scene)?;
+        levels::flush(vm, scene)?;
+    }
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1011,7 +1080,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .ok()
             .filter(|n| *n <= MAX_KEY_MASK)
             .ok_or("Ожидалась маска клавиш от 0 до 511")?;
-        tick(&mut vm, &scene, keys, 0.08, None).map_err(|error| diagnostic(&vm, error))?;
+        tick(&mut vm, &scene, keys, 0.08, None, None).map_err(|error| diagnostic(&vm, error))?;
         frame(&mut vm)?;
     }
     Ok(())
