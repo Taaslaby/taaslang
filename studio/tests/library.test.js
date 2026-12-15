@@ -13,7 +13,8 @@ const { LIBRARY, LIBRARY_TYPES, libraryCategory, libraryIcon, libraryModuleOf, l
   await import('../src/modules/library.js');
 const { addModule, compiledModuleStyles } = await import('../src/modules/registry.js');
 const { composeToolbox, enableLibrary } = await import('../src/modules/toolbox.js');
-const { detectPitch, findTriggerIndex, freqToNote } = await import('../src/game/oscilloscope.js');
+const { detectPitch, displayGain, findTriggerIndex, freqToNote, spectrumBands, waveWindow } = await import('../src/game/oscilloscope.js');
+const { pianoNeighbour } = await import('../src/modules/piano-field.js');
 const { TOOLBOX } = await import('../src/blockly/blocks.js');
 registerTaasBlocks();
 
@@ -174,8 +175,36 @@ test('Осциллограф: триггер по переходу через н
   const trig = findTriggerIndex(buf, 512);
   assert.ok(trig > 0 && buf[trig - 1] < 0 && buf[trig] >= 0, 'trigger=' + trig);
   const hz = detectPitch(buf, sr);
-  assert.ok(Math.abs(hz - 440) < 5, 'detected=' + hz);
+  assert.ok(Math.abs(hz - 440) < 0.5, 'detected=' + hz);
   assert.equal(freqToNote(hz), 'ля');
   assert.equal(freqToNote(523.25), 'до5');
   assert.equal(detectPitch(new Float32Array(2048), sr), 0);
+});
+
+test('Осциллограф: окно волны по периоду, логарифмический спектр и ступени усиления', () => {
+  // Three periods of the note, bounded by the buffer so the trigger keeps room to search.
+  assert.equal(waveWindow(441, 44100, 2048), 300);
+  assert.equal(waveWindow(0, 44100, 2048), 512);
+  assert.equal(waveWindow(50, 44100, 2048), 1536);
+  assert.equal(waveWindow(8000, 44100, 2048), 96);
+
+  const bands = spectrumBands(1024, 44100, 56);
+  assert.equal(bands.length, 56);
+  assert.ok(bands.every(([start, end], i) => end > start && (i === 0 || start === bands[i - 1][1])));
+  assert.ok(bands.at(-1)[1] <= 1024);
+  // 1 kHz sits past the middle of a 40 Hz..12 kHz logarithmic axis, not in the first tenth.
+  const bin = Math.round(1000 / (22050 / 1024));
+  const at = bands.findIndex(([start, end]) => bin >= start && bin < end);
+  assert.ok(at > 26 && at < 36, 'band=' + at);
+
+  assert.deepEqual([0, 0.05, 0.2, 0.4, 0.9].map(displayGain), [1, 8, 4, 2, 1]);
+});
+
+test('Мини-пианино: стрелки идут по полутонам и октавам и не выходят за клавиатуру', () => {
+  assert.equal(pianoNeighbour('ля', 1).value, 'ля#');
+  assert.equal(pianoNeighbour('си', 1).value, 'до5');
+  assert.equal(pianoNeighbour('до', -1).value, 'си3');
+  assert.equal(pianoNeighbour('ля', 12).value, 'ля5');
+  assert.equal(pianoNeighbour('до3', -12).value, 'до3');
+  assert.equal(pianoNeighbour('си5', 1).value, 'си5');
 });

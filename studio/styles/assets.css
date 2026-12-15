@@ -96,6 +96,18 @@ html:not([data-runtime="wasm"]) #btn-module { display: none; }
   justify-content: space-between;
   gap: var(--space-4);
 }
+/* Like the value picker: while the keyboard is open it may extend across the dock. */
+#blockly-div:has(.taas-piano-popup) { isolation: auto; }
+.taas-piano-popup:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.taas-piano-hint {
+  font: var(--type-detail) var(--font-mono);
+  opacity: 0.6;
+  text-align: center;
+}
+@media (pointer: coarse) { .taas-piano-hint { display: none; } }
 .taas-piano-readout {
   font: var(--weight-strong) var(--type-detail) var(--font-mono);
   color: var(--ui-ink);

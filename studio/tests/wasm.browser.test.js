@@ -998,6 +998,22 @@ test('Studio WASM: библиотека модулей — «Синтез» с �
   const beforePreview = await page.evaluate(() => window.testTones.length);
   await page.locator('.taas-piano-key[data-note="соль"]').click();
   await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('синт.частота("соль")'));
+  assert.ok(await page.evaluate(() => window.testTones.length) > beforePreview);
+  // Keyboard: arrows walk semitones/octaves, physical keys play notes, Enter closes.
+  await page.waitForFunction(() => document.activeElement?.classList.contains('taas-piano-popup'));
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('синт.частота("соль#")'));
+  await page.keyboard.press('ArrowUp');
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('синт.частота("соль#5")'));
+  await page.keyboard.press('KeyA');
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('синт.частота("до5")'));
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => !document.querySelector('.taas-piano-popup'));
+  // The scope canvas is sharp: its backing store matches the CSS box times DPR.
+  assert.deepEqual(await page.evaluate(() => {
+    const c = document.getElementById('scope-canvas'), d = devicePixelRatio;
+    return [c.width === Math.round(c.clientWidth * d), c.height === Math.round(c.clientHeight * d)];
+  }), [true, true]);
   const afterPreview = await page.evaluate(() => window.testTones.length);
   assert.ok(afterPreview > beforePreview, 'mini-piano click plays live preview tone');
   await page.keyboard.press('Escape');

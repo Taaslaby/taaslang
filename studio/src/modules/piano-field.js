@@ -21,6 +21,17 @@ export const PIANO_OPTIONS = PIANO_NOTES.map(note => [note.label, note.value]);
 export const isPianoNote = value => BY_VALUE.has(value);
 export const pianoNoteFreq = value => BY_VALUE.get(value)?.freq ?? 440;
 
+// Physical keys (layout-independent): the home row is white keys, the row above is black.
+const KEY_STEPS = {
+  KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11,
+};
+
+// Arrow keys: the neighbouring note (±1) or octave (±12), clamped to the keyboard.
+export function pianoNeighbour(value, shift) {
+  const index = PIANO_NOTES.indexOf(BY_VALUE.get(value) ?? BY_VALUE.get('ля'));
+  return PIANO_NOTES[Math.max(0, Math.min(PIANO_NOTES.length - 1, index + shift))];
+}
+
 const registered = new WeakSet();
 
 function buildKeyboard(B, field) {
@@ -29,6 +40,8 @@ function buildKeyboard(B, field) {
   let octave = BY_VALUE.get(current)?.oct ?? 4;
   const root = document.createElement('div');
   root.className = 'taas-piano-popup';
+  root.tabIndex = 0;
+  root.setAttribute('role', 'group');
 
   const head = document.createElement('div');
   head.className = 'taas-piano-head';
@@ -38,8 +51,12 @@ function buildKeyboard(B, field) {
   octaves.className = 'taas-piano-octaves';
   const keys = document.createElement('div');
   keys.className = 'taas-piano-keys';
+  readout.setAttribute('role', 'status');
+  const hint = document.createElement('div');
+  hint.className = 'taas-piano-hint';
+  hint.textContent = 'A W S E D F T G Y H U J · ← → ↑ ↓';
   head.append(readout, octaves);
-  root.append(head, keys);
+  root.append(head, keys, hint);
 
   function showInfo(note) {
     readout.textContent = note ? `${note.label} · ${Math.round(note.freq)} Гц` : '';
@@ -49,8 +66,26 @@ function buildKeyboard(B, field) {
     previewTone({ freq: note.freq, dur: 0.28, wave: 'triangle', volume: 0.48, attack: 0.005, release: 0.16 });
     showInfo(note);
     if (field.getValue() !== note.value) field.setValue(note.value);
+    octave = note.oct;
     render();
   }
+
+  root.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const shift = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -12, ArrowUp: 12 }[e.key];
+    let note;
+    if (shift) note = pianoNeighbour(field.getValue(), shift);
+    else if (Object.hasOwn(KEY_STEPS, e.code)) note = PIANO_NOTES.find(n => n.oct === octave && n.step === KEY_STEPS[e.code]);
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      drop.hideIfOwner(field);
+      return;
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat || shift) pick(note);
+  });
 
   function render() {
     const selected = field.getValue();
@@ -61,6 +96,8 @@ function buildKeyboard(B, field) {
       btn.className = 'taas-piano-oct' + (oct === octave ? ' is-active' : '');
       btn.textContent = oct === 3 ? '↓ 3' : oct === 4 ? '4' : '↑ 5';
       btn.dataset.octave = String(oct);
+      btn.tabIndex = -1;
+      btn.setAttribute('aria-pressed', String(oct === octave));
       btn.addEventListener('click', () => { octave = oct; render(); });
       return btn;
     }));
@@ -74,6 +111,8 @@ function buildKeyboard(B, field) {
       btn.type = 'button';
       btn.className = 'taas-piano-key is-white' + (note.value === selected ? ' is-selected' : '');
       btn.dataset.note = note.value;
+      btn.tabIndex = -1;
+      btn.setAttribute('aria-pressed', String(note.value === selected));
       btn.innerHTML = `<span>${note.name}</span>`;
       btn.addEventListener('pointerdown', e => { e.preventDefault(); pick(note); });
       whiteRow.append(btn);
@@ -96,7 +135,10 @@ function buildKeyboard(B, field) {
       btn.className = 'taas-piano-key is-black' + (note.value === selected ? ' is-selected' : '');
       btn.dataset.note = note.value;
       btn.style.left = left + '%';
+      btn.tabIndex = -1;
       btn.title = `${note.label} · ${Math.round(note.freq)} Гц`;
+      btn.setAttribute('aria-label', note.label);
+      btn.setAttribute('aria-pressed', String(note.value === selected));
       btn.textContent = '#';
       btn.addEventListener('pointerdown', e => { e.preventDefault(); pick(note); });
       blackRow.append(btn);
@@ -111,6 +153,7 @@ function buildKeyboard(B, field) {
   drop.getContentDiv().append(root);
   drop.setColour('var(--ui-surface)', 'var(--ui-ink)');
   drop.showPositionedByField(field, () => {});
+  root.focus({ preventScroll: true });
 }
 
 export function registerPianoField(B) {

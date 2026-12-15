@@ -24,7 +24,8 @@ export function findTriggerIndex(samples, windowSize) {
   return 0;
 }
 
-// First-peak autocorrelation pitch estimator (50..2000 Hz) to avoid subharmonic locks.
+// First-peak autocorrelation pitch estimator (50..2000 Hz) to avoid subharmonic
+// locks; the peak is refined by parabolic interpolation between lags.
 export function detectPitch(samples, sampleRate) {
   let rms = 0;
   for (let i = 0; i < samples.length; i++) rms += samples[i] * samples[i];
@@ -37,13 +38,24 @@ export function detectPitch(samples, sampleRate) {
   for (let i = 0; i < maxLag; i++) norm0 += samples[i] * samples[i];
   if (norm0 < 1e-6) return 0;
 
+  const corrAt = lag => {
+    let sum = 0;
+    for (let i = 0; i < maxLag; i++) sum += samples[i] * samples[i + lag];
+    return sum / norm0;
+  };
+  const refine = lag => {
+    if (lag <= minLag || lag >= maxLag) return sampleRate / lag;
+    const a = corrAt(lag - 1), b = corrAt(lag), c = corrAt(lag + 1);
+    const curve = a - 2 * b + c;
+    const shift = curve < 0 ? Math.max(-0.5, Math.min(0.5, (a - c) / (2 * curve))) : 0;
+    return sampleRate / (lag + shift);
+  };
+
   let dipped = false;
   let peakLag = -1;
   let peakCorr = 0;
   for (let lag = minLag; lag <= maxLag; lag++) {
-    let sum = 0;
-    for (let i = 0; i < maxLag; i++) sum += samples[i] * samples[i + lag];
-    const corr = sum / norm0;
+    const corr = corrAt(lag);
     if (!dipped) {
       if (corr < 0.2) dipped = true;
       continue;
@@ -52,11 +64,42 @@ export function detectPitch(samples, sampleRate) {
       peakCorr = corr;
       peakLag = lag;
     } else if (peakCorr > 0.72 && corr < peakCorr - 0.05) {
-      return sampleRate / peakLag;
+      return refine(peakLag);
     }
   }
   if (peakLag <= 0 || peakCorr < 0.55) return 0;
-  return sampleRate / peakLag;
+  return refine(peakLag);
+}
+
+// About three periods of the detected note, so low and high notes are equally readable.
+export function waveWindow(hz, sampleRate, available) {
+  const most = Math.max(64, Math.floor(available * 0.75));
+  if (!(hz > 0)) return Math.min(512, most);
+  return Math.max(96, Math.min(most, Math.round((sampleRate / hz) * 3)));
+}
+
+// Logarithmic FFT bands [start, end) between two frequencies: one octave is
+// equally wide everywhere, as the ear hears it.
+export function spectrumBands(binCount, sampleRate, bars, low = 40, high = 12000) {
+  const hzPerBin = sampleRate / 2 / binCount;
+  const top = Math.min(high, sampleRate / 2);
+  const bands = [];
+  let previous = Math.max(1, Math.floor(low / hzPerBin));
+  for (let i = 0; i < bars; i++) {
+    const edge = low * Math.pow(top / low, (i + 1) / bars);
+    const end = Math.min(binCount, Math.max(previous + 1, Math.round(edge / hzPerBin)));
+    bands.push([previous, end]);
+    previous = end;
+  }
+  return bands;
+}
+
+// Display gain in steps of two so a quiet signal fills the screen without flicker.
+export function displayGain(peak) {
+  if (!(peak > 0.01)) return 1;
+  let gain = 1;
+  while (gain < 8 && peak * gain * 2 <= 0.95) gain *= 2;
+  return gain;
 }
 
 export function mountOscilloscope({ t }) {
@@ -109,7 +152,31 @@ export function mountOscilloscope({ t }) {
     frozen = Boolean(next);
     freezeBtn.setAttribute('aria-pressed', String(frozen));
     freezeBtn.classList.toggle('is-active', frozen);
+    freezeBtn.textContent = frozen ? '\u25b6' : '\u23f8';
     if (!frozen && open) wake();
+  }
+
+  const BARS = 56;
+  const caps = new Float32Array(BARS);
+  let bands = [];
+  let bandsKey = '';
+  let width = canvas.width;
+  let height = canvas.height;
+  let gain = 1;
+
+  // Backing store follows the CSS box and device pixel ratio: sharp on any screen.
+  function fit() {
+    const cssW = canvas.clientWidth, cssH = canvas.clientHeight;
+    if (!cssW || !cssH) return;
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const pxW = Math.round(cssW * dpr), pxH = Math.round(cssH * dpr);
+    if (canvas.width !== pxW || canvas.height !== pxH) {
+      canvas.width = pxW;
+      canvas.height = pxH;
+    }
+    ctx.setTransform(pxW / cssW, 0, 0, pxH / cssH, 0, 0);
+    width = cssW;
+    height = cssH;
   }
 
   function drawGrid(w, h) {
@@ -136,10 +203,78 @@ export function mountOscilloscope({ t }) {
     ctx.stroke();
   }
 
+  function drawSpectrum(w, h, sampleRate) {
+    const key = freqBuf.length + ':' + sampleRate;
+    if (key !== bandsKey) {
+      bands = spectrumBands(freqBuf.length, sampleRate, BARS);
+      bandsKey = key;
+    }
+    const barW = w / BARS;
+    const solo = mode === 'spectrum';
+    for (let i = 0; i < BARS; i++) {
+      const [start, end] = bands[i];
+      let top = 0;
+      for (let bin = start; bin < end; bin++) if (freqBuf[bin] > top) top = freqBuf[bin];
+      const mag = top / 255;
+      if (!frozen) caps[i] = Math.max(mag, caps[i] - 0.012);
+      const bh = mag * (h - 12);
+      ctx.fillStyle = solo ? 'rgba(167, 114, 245, 0.85)' : 'rgba(138, 79, 211, 0.42)';
+      ctx.fillRect(i * barW + 1, h - bh, Math.max(1, barW - 2), bh);
+      if (caps[i] > 0.02) {
+        ctx.fillStyle = solo ? '#e9d5ff' : 'rgba(233, 213, 255, 0.55)';
+        ctx.fillRect(i * barW + 1, h - caps[i] * (h - 12) - 2, Math.max(1, barW - 2), 2);
+      }
+    }
+    // Frequency marks on the logarithmic axis.
+    const top = Math.min(12000, sampleRate / 2);
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.7)';
+    ctx.font = '9px ui-monospace, monospace';
+    ctx.textBaseline = 'top';
+    for (const [hz, label] of [[100, '100'], [1000, '1k'], [10000, '10k']]) {
+      if (hz >= top) continue;
+      const x = (Math.log(hz / 40) / Math.log(top / 40)) * w;
+      ctx.fillRect(Math.round(x), 0, 1, 4);
+      const fits = x + 3 + ctx.measureText(label).width < w;
+      ctx.textAlign = fits ? 'left' : 'right';
+      ctx.fillText(label, Math.round(x) + (fits ? 3 : -3), 1);
+      ctx.textAlign = 'left';
+    }
+  }
+
+  function drawWave(w, h, sampleRate) {
+    const windowSize = Math.min(waveWindow(lastHz, sampleRate, timeBuf.length), timeBuf.length);
+    const offset = findTriggerIndex(timeBuf, windowSize);
+    ctx.save();
+    ctx.strokeStyle = '#5eead4';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = 'rgba(94, 234, 212, 0.55)';
+    ctx.shadowBlur = 5;
+    ctx.beginPath();
+    for (let i = 0; i < windowSize; i++) {
+      const x = (i / (windowSize - 1)) * w;
+      const y = h / 2 - Math.max(-1, Math.min(1, timeBuf[offset + i] * gain)) * (h * 0.44);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+    if (gain > 1) {
+      ctx.fillStyle = 'rgba(94, 234, 212, 0.8)';
+      ctx.font = '9px ui-monospace, monospace';
+      ctx.textBaseline = 'bottom';
+      ctx.textAlign = 'right';
+      ctx.fillText('\u00d7' + gain, w - 4, h - 2);
+      ctx.textAlign = 'left';
+    }
+  }
+
   function drawFrame() {
-    const w = canvas.width;
-    const h = canvas.height;
+    fit();
+    const w = width;
+    const h = height;
     const analyser = getAudioAnalyser();
+    const sampleRate = getAudioSampleRate();
     if (analyser && !frozen) {
       if (timeBuf.length !== analyser.fftSize) timeBuf = new Float32Array(analyser.fftSize);
       if (freqBuf.length !== analyser.frequencyBinCount) freqBuf = new Uint8Array(analyser.frequencyBinCount);
@@ -147,64 +282,30 @@ export function mountOscilloscope({ t }) {
       analyser.getByteFrequencyData(freqBuf);
     }
 
-    drawGrid(w, h);
-
-    // Compute peak amplitude for VU meter and silence detection.
+    // Peak amplitude for the VU meter, display gain and silence detection.
     let currentPeak = 0;
     for (let i = 0; i < timeBuf.length; i++) {
       const a = Math.abs(timeBuf[i]);
       if (a > currentPeak) currentPeak = a;
     }
-    if (!frozen) peak = Math.max(currentPeak, peak * 0.86);
+    if (!frozen) {
+      peak = Math.max(currentPeak, peak * 0.86);
+      gain = displayGain(peak);
+      const hz = currentPeak > 0.015 ? detectPitch(timeBuf, sampleRate) : 0;
+      if (hz > 0) lastHz = hz;
+      else if (currentPeak < 0.008) lastHz = 0;
+    }
     const pct = Math.min(100, Math.round(peak * 140));
     vuFill.style.width = pct + '%';
     vuFill.dataset.hot = pct > 82 ? '1' : '0';
 
-    // Spectrum layer
-    if (mode === 'spectrum' || mode === 'both') {
-      const bars = 48;
-      const maxBin = Math.min(freqBuf.length, 256);
-      const barW = w / bars;
-      ctx.fillStyle = mode === 'both' ? 'rgba(138, 79, 211, 0.42)' : 'rgba(167, 114, 245, 0.85)';
-      for (let i = 0; i < bars; i++) {
-        const start = Math.floor((i * maxBin) / bars);
-        const end = Math.max(start + 1, Math.floor(((i + 1) * maxBin) / bars));
-        let sum = 0;
-        for (let b = start; b < end; b++) sum += freqBuf[b];
-        const mag = sum / (end - start) / 255;
-        const bh = Math.max(0, mag * (h - 6));
-        ctx.fillRect(i * barW + 1, h - bh, Math.max(1, barW - 2), bh);
-      }
-    }
+    drawGrid(w, h);
+    if (mode === 'spectrum' || mode === 'both') drawSpectrum(w, h, sampleRate);
+    if (mode === 'wave' || mode === 'both') drawWave(w, h, sampleRate);
 
-    // Trigger-locked waveform layer
-    if (mode === 'wave' || mode === 'both') {
-      const windowSize = Math.min(512, timeBuf.length);
-      const offset = findTriggerIndex(timeBuf, windowSize);
-      ctx.save();
-      ctx.strokeStyle = '#5eead4';
-      ctx.lineWidth = 2;
-      ctx.shadowColor = 'rgba(94, 234, 212, 0.55)';
-      ctx.shadowBlur = 5;
-      ctx.beginPath();
-      for (let i = 0; i < windowSize; i++) {
-        const x = (i / (windowSize - 1)) * w;
-        const y = h / 2 - Math.max(-1, Math.min(1, timeBuf[offset + i])) * (h * 0.42);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    if (!frozen) {
-      const hz = currentPeak > 0.015 ? detectPitch(timeBuf, getAudioSampleRate()) : 0;
-      if (hz > 0) lastHz = hz;
-      else if (currentPeak < 0.008) lastHz = 0;
-    }
     if (lastHz > 0) {
       const note = freqToNote(lastHz);
-      readout.textContent = `${note ? note + ' · ' : ''}${Math.round(lastHz)} Гц`;
+      readout.textContent = `${note ? note + ' \u00b7 ' : ''}${Math.round(lastHz)} \u0413\u0446`;
     } else {
       readout.textContent = t('scopeSilent');
     }
@@ -239,6 +340,10 @@ export function mountOscilloscope({ t }) {
   const unsub = onAudioActivity(() => {
     if (open) wake();
   });
+  const resize = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(() => { if (open) drawFrame(); })
+    : null;
+  resize?.observe(canvas);
 
   setMode('both');
   drawFrame();
@@ -253,10 +358,13 @@ export function mountOscilloscope({ t }) {
       if (lastHz <= 0) readout.textContent = t('scopeSilent');
     },
     state() {
-      return { open, mode, frozen, peak: Math.round(peak * 1000) / 1000, hz: Math.round(lastHz), framesDrawn };
+      return {
+        open, mode, frozen, gain, peak: Math.round(peak * 1000) / 1000, hz: Math.round(lastHz), framesDrawn,
+      };
     },
     dispose() {
       unsub();
+      resize?.disconnect();
       if (rafId) cancelAnimationFrame(rafId);
     },
   };
