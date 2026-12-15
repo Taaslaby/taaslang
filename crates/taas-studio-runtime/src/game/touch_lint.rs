@@ -16,7 +16,7 @@ pub struct Warning {
 
 #[derive(Clone, Copy)]
 enum Owner<'a> {
-    Hero,
+    Setup,
     Literal(i64),
     Function(&'a str),
     Unknown,
@@ -38,8 +38,7 @@ struct Survey<'a> {
     placed: BTreeSet<i64>,
     dynamic_scene: bool,
     queries: Vec<Query<'a>>,
-    actor_calls: Vec<(&'a str, Owner<'a>, Span, bool)>,
-    places_level: bool,
+    actor_calls: Vec<(&'a str, Owner<'a>, Span)>,
 }
 
 fn literal(expr: &Expr) -> Option<i64> {
@@ -75,29 +74,29 @@ pub fn warnings(statements: &[Stmt]) -> Vec<Warning> {
     if scene.modules.is_empty() {
         return vec![];
     }
-    scene.walk(statements, Owner::Hero, true);
+    scene.walk(statements, Owner::Setup, true);
     // An escaped module reference, a dynamic placement, or another import
     // can create sprites our literal scan did not see.
     scene.dynamic_scene |= scene
         .modules
         .keys()
         .any(|name| scene.uses.contains_key(name) || scene.bindings.get(name) != Some(&1));
-    let (neutral, frames) = scene.declarations(statements);
-    let diagnostics = scene.actor_calls.iter().filter_map(|&(module, owner, at, always)| {
+    // Setup code and stage (№0) handlers have no current object.
+    let diagnostics = scene.actor_calls.iter().filter_map(|&(module, owner, at)| {
         if scene.bindings.get(module) != Some(&1) {
             return None;
         }
         let missing = match owner {
-            Owner::Hero => always || neutral,
-            Owner::Function(name) if matches!(name, "саҕырат" | "саҥарт" | "обновить")
-                && scene.owner(owner) == Some(0) =>
-                always || neutral || (frames && !scene.places_level),
+            Owner::Setup => true,
+            Owner::Function(_) => scene.owner(owner) == Some(0),
             _ => false,
         };
         missing.then(|| Warning {
             at,
             hint: "actorScope",
-            message: "У команды нет владельца. Перенесите её в событие нужного спрайта, например «Каждый кадр».".into(),
+            message:
+                "У команды нет владельца. Перенесите её в событие объекта, например «Каждый кадр»."
+                    .into(),
         })
     });
     diagnostics
@@ -107,54 +106,15 @@ pub fn warnings(statements: &[Stmt]) -> Vec<Warning> {
 }
 
 impl<'a> Survey<'a> {
-    // Only unconditional declarations with a unique import count. A helper
-    // called from several handlers is never assigned an owner by guessing.
-    fn declarations(&self, statements: &[Stmt]) -> (bool, bool) {
-        let (mut neutral, mut frames) = (false, false);
-        for stmt in statements {
-            let Stmt::Expr(expr) = bare(stmt) else {
-                continue;
-            };
-            let Expr::Call { callee, args } = expr.unlocated() else {
-                continue;
-            };
-            let Expr::GetProp { target, name } = callee.unlocated() else {
-                continue;
-            };
-            let Expr::Var(alias) = target.unlocated() else {
-                continue;
-            };
-            if self.bindings.get(alias.as_str()) != Some(&1) {
-                continue;
-            }
-            let Some(cmd) = self
-                .modules
-                .get(alias.as_str())
-                .and_then(|module| descriptor::bindings(module))
-                .and_then(|mut items| items.find(|(method, _)| *method == name))
-                .map(|(_, cmd)| cmd)
-            else {
-                continue;
-            };
-            if cmd.args.len() == args.len() {
-                neutral |= cmd.name == "босхо";
-                frames |= cmd.name == "кадр";
-            }
-        }
-        (neutral, frames)
-    }
-
     fn owner(&self, owner: Owner<'a>) -> Option<i64> {
         match owner {
-            Owner::Hero => Some(0),
+            Owner::Setup => None,
             Owner::Literal(id) => Some(id),
             Owner::Function(name) if self.bindings.get(name) == Some(&1) => {
-                let is_tick = matches!(name, "саҕырат" | "саҥарт" | "обновить");
+                // A unique direct registration. A helper called elsewhere,
+                // two registrations or a possible rebind are not proof.
                 match self.uses.get(name).copied().unwrap_or(0) {
-                    0 if is_tick => Some(0),
-                    // A unique direct registration. A helper called elsewhere,
-                    // two registrations or a possible rebind are not proof.
-                    1 if !is_tick => self.handlers.get(name).and_then(|(module, id)| {
+                    1 => self.handlers.get(name).and_then(|(module, id)| {
                         (self.bindings.get(module) == Some(&1)).then_some(*id)
                     }),
                     _ => None,
@@ -169,22 +129,20 @@ impl<'a> Survey<'a> {
             return None;
         }
         let id = q.target;
-        let (hint, message) = if !(0..=16).contains(&id) {
+        let (hint, message) = if id < 1 {
             (
                 "touchRange",
-                format!(
-                    "Цель {id} вне диапазона. Укажите 0 для героя или номер спрайта от 1 до 16."
-                ),
+                format!("Цель {id} не объект: №0 — сцена, у неё нет тела. Укажите номер объекта или метку."),
             )
-        } else if self.owner(q.owner)? == id {
+        } else if self.owner(q.owner) == Some(id) {
             (
                 "touchSelf",
                 format!("Объект № {id} не касается самого себя. Выберите другую цель."),
             )
-        } else if id != 0 && !self.dynamic_scene && !self.placed.contains(&id) {
+        } else if !self.dynamic_scene && !self.placed.contains(&id) {
             (
                 "touchMissing",
-                format!("Спрайт № {id} не добавлен. Добавьте его или выберите другую цель."),
+                format!("Объект № {id} не добавлен. Добавьте его или выберите другую цель."),
             )
         } else {
             return None;
@@ -214,14 +172,29 @@ impl<'a> Survey<'a> {
         if args.len() != cmd.args.len() {
             return Some(());
         }
-        self.places_level |= matches!(cmd.name, "сцена" | "эйгэ");
-        let actor_only = matches!(
+        let needs_owner = matches!(
             cmd.name,
-            "көрдөр" | "кистээ" | "кистээ_мс" | "күүт" | "ойуу_тал" | "кэлэр_ойуу"
+            "көрдөр"
+                | "кистээ"
+                | "кистээ_мс"
+                | "күүт"
+                | "ойуу_тал"
+                | "кэлэр_ойуу"
+                | "хамсат"
+                | "тур"
+                | "хайыс"
+                | "ыстан"
+                | "x"
+                | "y"
+                | "vy"
+                | "сиргэ_дуо"
+                | "таарыйар"
+                | "бу"
+                | "чугас"
         );
-        if actor_only || matches!(cmd.name, "хамсат" | "x" | "y" | "таарыйар") {
+        if needs_owner {
             if let Expr::Located { span, .. } = callee {
-                self.actor_calls.push((alias, owner, *span, actor_only));
+                self.actor_calls.push((alias, owner, *span));
             }
         }
         if args.is_empty() {
@@ -236,7 +209,7 @@ impl<'a> Survey<'a> {
             },
             "OWNER" => {
                 if let Some(id) = literal(&args[0]) {
-                    if cmd.args.last()?.kind.callback_arity().is_some() && (0..=16).contains(&id) {
+                    if cmd.args.last()?.kind.callback_arity().is_some() && id >= 0 {
                         if let Some(Expr::Var(f)) = args.last().map(Expr::unlocated) {
                             self.handlers.insert(f, (alias, id));
                         }
@@ -481,14 +454,16 @@ impl<'a> Survey<'a> {
 #[cfg(test)]
 mod tests {
     use crate::StudioRuntime;
-    const GAME: &str = "киллэр \"оонньуу\" о курдук\n";
+    const GAME: &str =
+        "киллэр \"оонньуу\" о курдук\nо.спрайт(1, \"fox\", 50, 50)\nо.спрайт(2, \"fox\", 90, 50)\n";
     const CLEAR: &str = r#"{"ok":true,"diagnostics":[]}"#;
 
     #[test]
-    fn touch_warnings_are_advisory_precise_and_follow_real_handlers() {
-        let source = format!("{GAME}суруй(\"Саха 🙂\", о.таарыйар(0))\n");
+    fn warnings_are_advisory_precise_and_follow_real_handlers() {
+        let source =
+            format!("{GAME}үлэ а() {{ суруй(\"Саха 🙂\", о.таарыйар(1)) }}\nо.саҕалаа(1, а)\n");
         let text = StudioRuntime::check(&source);
-        let at = source.find("(0)").unwrap() + 1;
+        let at = source.find("(1))").unwrap() + 1;
         assert!(
             text.contains(r#""ok":true"#)
                 && text.contains(r#""severity":"warning","hint":"touchSelf""#),
@@ -498,36 +473,35 @@ mod tests {
             text.contains(&format!(r#""startByte":{at},"endByte":{}"#, at + 1)),
             "{text}"
         );
-        for (src,hint) in [
-            ("үлэ саҕырат(dt) { өскөтүн о.таарыйар(0) буоллаҕына { суруй(1) } }","touchSelf"),
-            ("о.спрайт(2, \"default\", 40, 40)\nүлэ а() { суруй(о.таарыйар(2)) }\nо.баттаа(2, а)", "touchSelf"),
-            ("үлэ а() { суруй(о.таарыйар(2)) }\nо.ыл(2, \"A\", а)", "touchSelf"),
-            ("суруй(о.таарыйар(7))", "touchMissing"),
-            ("суруй(о.таарыйар(-1))", "touchRange"),
-            ("суруй(о.таарыйар(17))", "touchRange"),
+        for (src, hint) in [
+            ("о.хамсат(1, 0)", "actorScope"),
+            ("үлэ а(dt) { о.хамсат(1, 0) }\nо.кадр(0, а)", "actorScope"),
+            (
+                "үлэ а() { суруй(о.таарыйар(2)) }\nо.баттаа(2, а)",
+                "touchSelf",
+            ),
+            ("о.таарыйсаллар(2, 2)", "touchSelf"),
+            ("үлэ а() {}\nо.таарыйдаҕына(1, 9, а)", "touchMissing"),
+            ("суруй(о.таарыйсаллар(1, 7))", "touchMissing"),
+            ("суруй(о.таарыйсаллар(1, 0))", "touchRange"),
+            ("суруй(о.таарыйсаллар(1, -1))", "touchRange"),
         ] {
             let text = StudioRuntime::check(&format!("{GAME}{src}"));
-            assert!(text.contains(hint),"{src}: {text}");
+            assert!(text.contains(hint), "{src}: {text}");
         }
-        let ru = "киллэр \"игра\" г курдук\nсуруй(г.касается(0))";
+        let ru = "киллэр \"игра\" г курдук\nг.спрайт(1, \"fox\", 50, 50)\nсуруй(г.касаются(1, 1))";
         assert!(StudioRuntime::check(ru).contains("touchSelf"));
-        let alias = "киллэр \"ооньуу\" э курдук\nсуруй(э.таарыйар(0))";
-        assert!(StudioRuntime::check(alias).contains("touchSelf"));
     }
 
     #[test]
-    fn touching_skips_unknown_owners_dynamic_targets_and_shadowed_imports() {
+    fn unknown_owners_tags_dynamic_targets_and_shadowed_imports_are_not_guessed() {
         for src in [
-            "баар n = 0\nсуруй(о.таарыйар(n))",
-            "баар n = 4\nо.спрайт(n, \"default\", 40, 40)\nсуруй(о.таарыйар(4))",
+            "баар n = 0\nсуруй(о.таарыйсаллар(1, n))",
+            "баар n = 4\nо.спрайт(n, \"default\", 40, 40)\nсуруй(о.таарыйсаллар(1, 4))",
             "үлэ а() { суруй(о.таарыйар(1)) }\nо.баттаа(1, а)\nо.баттаа(2, а)",
-            "үлэ а() { суруй(о.таарыйар(0)) }\nо.баттаа(0, а)\nа()",
-            "үлэ а() { суруй(о.таарыйар(0)) }\nо.саҕалаа(1, а)",
+            "үлэ а() { суруй(о.таарыйар(\"монета\")) }\nо.саҕалаа(1, а)",
             "үлэ а(о) { суруй(о.таарыйар(22)) }",
-            "үлэ а() { суруй(о.таарыйар(0)) }\nүлэ саҕырат(dt) { а() }",
-            "үлэ саҕырат(dt) { суруй(о.таарыйар(0)) }\nүлэ а() { саҕырат(1) }",
-            "баар м = о\nм.спрайт(2, \"default\", 10, 10)\nсуруй(о.таарыйар(2))",
-            "үлэ саҕырат(dt) { суруй(о.таарыйар(2)) }\nо.баттаа(2, саҕырат)",
+            "баар м = о\nм.спрайт(3, \"default\", 10, 10)\nсуруй(о.таарыйсаллар(1, 3))",
             "суруй(\"о.таарыйар(0)\")",
         ] {
             let text = StudioRuntime::check(&format!("{GAME}{src}"));
@@ -537,40 +511,5 @@ mod tests {
             StudioRuntime::check("киллэр \"другой\" о курдук\nсуруй(о.таарыйар(0))"),
             CLEAR
         );
-    }
-
-    #[test]
-    fn touching_edge_is_inclusive_and_blink_resets_without_changing_physics() {
-        let source = format!(
-            r#"{GAME}
-о.сцена(100, 100)
-о.спрайт(1, "default", 128, 128)
-о.спрайт(2, "default", 129, 128)
-үлэ а() {{ о.кистээ_мс(120) }}
-о.баттаа(1, а)
-үлэ саҕырат(dt) {{
-    о.суруй("MISS")
-    өскөтүн о.таарыйар(1) буоллаҕына {{ о.суруй("EDGE") }}
-    өскөтүн о.таарыйар(2) буоллаҕына {{ о.суруй("WRONG") }}
-    өскөтүн о.таарыйар(3) буоллаҕына {{ о.суруй("ABSENT") }}
-    өскөтүн о.таарыйар(0) буоллаҕына {{ о.суруй("SELF") }}
-}}"#
-        );
-        let mut rt = StudioRuntime::default();
-        let initial = rt.start(&source);
-        assert!(initial.contains(r#""ok":true"#), "{initial}");
-        for (step, expected) in [
-            ("0 0.04", "EDGE"),
-            ("0 0.04 1", "MISS"),
-            ("0 0.08", "MISS"),
-            ("0 0.04", "EDGE"),
-        ] {
-            let frame = rt.step(step);
-            assert!(
-                frame.contains(&format!(r#""text":"{expected}""#)),
-                "{frame}"
-            );
-            assert!(frame.contains(r#""x":100,"y":100"#));
-        }
     }
 }

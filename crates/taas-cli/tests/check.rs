@@ -418,11 +418,11 @@ fn game_check_warns_about_self_without_executing_or_rejecting_dynamic_calls() {
         assert!(!String::from_utf8_lossy(&output.stdout).contains("DO NOT RUN"));
         String::from_utf8(output.stderr).unwrap()
     };
-    let src = "киллэр \"оонньуу\" о курдук\nсуруй(\"DO NOT RUN\", о.таарыйар(0))\n";
+    let src = "киллэр \"оонньуу\" о курдук\nо.спрайт(1, \"fox\", 50, 50)\nсуруй(\"DO NOT RUN\", о.таарыйсаллар(1, 1))\n";
     let warning = run(src);
     assert!(
-        warning.contains("collision.taas:2:") && warning.contains("самого себя"),
+        warning.contains("collision.taas:3:") && warning.contains("самого себя"),
         "{warning}"
     );
-    assert!(run("киллэр \"оонньуу\" о курдук\nбаар n = 0\nсуруй(о.таарыйар(n))").is_empty());
+    assert!(run("киллэр \"оонньуу\" о курдук\nбаар n = 0\nсуруй(о.таарыйсаллар(1, n))").is_empty());
 }

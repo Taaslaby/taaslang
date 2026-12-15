@@ -1,6 +1,6 @@
 // Portable file format. No Blockly, DOM, VM, module imports or PNG decoding.
 // Both saving and opening account for the exact same UTF-8 bytes.
-export const MAX_PROJECT_BYTES = 3 * 1024 * 1024;
+export const MAX_PROJECT_BYTES = 12 * 1024 * 1024;
 export const MAX_BYTES = 512 * 1024;
 const FORMAT = 'taasbundle', PROFILE = 'studio-2d';
 const encoder = new TextEncoder();
@@ -24,11 +24,11 @@ function checked(text, limit) {
   return text;
 }
 
-function manifestFor({ story, modules }, assets) {
+function manifestFor({ story, modules, game = 'оонньуу@2' }, assets) {
   return {
     format: FORMAT, version: assets.length || modules.length ? 2 : 1, profile: PROFILE,
     entry: 'workspace', sourceOfTruth: 'blockly',
-    builtins: story ? ['оонньуу@1', 'кэпсээн@1'] : ['оонньуу@1'],
+    builtins: story ? [game, 'кэпсээн@1'] : [game],
     modules, assets,
   };
 }
@@ -43,7 +43,7 @@ function body(manifest, workspace) {
 export function encodeProject(workspace, requirements, records = []) {
   const manifest = manifestFor(requirements, records);
   const text = body(manifest, workspace);
-  if (!records.length) return text; // Includes legacy v1, byte for byte.
+  if (!records.length) return text; // PNG-free body already contains the full envelope.
   return checked(JSON.stringify({ manifest, workspace }), MAX_PROJECT_BYTES);
 }
 

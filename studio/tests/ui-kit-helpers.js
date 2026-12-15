@@ -104,7 +104,7 @@ async function protectedDraft(page, url) {
   await chooseExample(page, 'world');
   await ready('о.эйгэ(1280');
   await edit(345);
-  await ready('о.эйгэ(1280, 480, 345, 240)');
+  await ready('о.спрайт(1, "fox", 345, 240)');
   const original = await snapshot();
   assert.equal(original.stored, saved);
 
@@ -128,13 +128,13 @@ async function protectedDraft(page, url) {
   await page.locator('#btn-run').click();
   await focus(page, '#stage-canvas');
   await page.keyboard.down('ArrowRight');
-  await page.waitForFunction(() => parseInt(document.querySelector('#hero-position').textContent) > 350);
+  await page.waitForFunction(() => taasStage().objects[0].x > 350);
   await chooseExample(page, 'jump');
   await opened(page);
   await page.keyboard.up('ArrowRight');
   await page.keyboard.down('ArrowLeft');
   await page.waitForTimeout(120);
-  const position = () => page.locator('#hero-position').textContent();
+  const position = () => page.evaluate(() => taasStage().objects[0].x);
   const x = await position();
   await page.waitForTimeout(200);
   assert.equal(await position(), x);
@@ -201,7 +201,7 @@ async function protectedDraft(page, url) {
   assert.equal(await page.evaluate(() => window.loads), 1);
   assert.equal((await snapshot()).stored, newer);
   await edit(135);
-  await ready('о.сцена(135,');
+  await ready('о.спрайт(1, "fox", 135,');
   await page.locator(replace).click();
   await opened(page);
   await twice();
@@ -212,7 +212,7 @@ async function protectedDraft(page, url) {
   await chooseExample(page, 'world');
   await ready('о.эйгэ(1280');
   await edit(321);
-  await ready('о.эйгэ(1280, 480, 321, 240)');
+  await ready('о.спрайт(1, "fox", 321, 240)');
   await page.locator('#project-file').setInputFiles(path);
   await opened(page);
   await page.locator(accept).click();

@@ -1,8 +1,8 @@
 import { MAX_IMAGE_BYTES, asBase64, decodePng, fromBase64, inspectPng } from './png.js';
 
-const MAX_ASSETS = 4;
-const MAX_BYTES = 1536 * 1024;
-const MAX_PIXELS = 4 * 1024 * 1024;
+const MAX_ASSETS = 32;
+const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_PIXELS = 16 * 1024 * 1024;
 const invalid = () => { throw new Error('assetInvalid'); };
 const full = () => { throw new Error('assetFull'); };
 

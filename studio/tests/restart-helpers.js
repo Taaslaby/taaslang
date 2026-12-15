@@ -84,21 +84,24 @@ export async function verifyRestart(page, url) {
   await click('run');
   await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas');
   await deliver();
-  assert.equal(await page.locator('#score-badge').textContent(), '0 / 4');
-  assert.equal(await page.locator('#hero-position').textContent(), '60, 240');
+  assert.equal(await page.evaluate(() => taasStage().objects.filter(o => o.tags?.includes('монета')).length), 4);
+  assert.deepEqual(await page.evaluate(() => { const o = taasStage().objects[0]; return [o.x, o.y]; }), [60, 240]);
   assert.ok(await page.locator('#btn-stop').isEnabled());
 
   // Different controls can hold one direction without cancelling each other;
   // Stop clears held input even before the physical key is released.
   const right = page.locator('.pad-btn[data-key="Right"]');
-  await page.keyboard.down('KeyD');
+  // WASD are separate keys now: the on-screen pad is the second control.
+  const box = await right.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
   await page.keyboard.down('ArrowRight');
-  await page.keyboard.up('ArrowRight');
+  await page.mouse.up();
   assert.ok(await right.evaluate(button => button.classList.contains('is-pressed')));
-  await page.waitForFunction(() => parseInt(document.querySelector('#hero-position').textContent, 10) > 90);
+  await page.waitForFunction(() => taasStage().objects[0].x > 90);
   await click('stop');
   assert.ok(!await right.evaluate(button => button.classList.contains('is-pressed')));
-  await page.keyboard.up('KeyD');
+  await page.keyboard.up('ArrowRight');
 
   const sample = fileURLToPath(new URL('./fixtures/икки.taasm', import.meta.url));
   const module = page.locator('#module-file');
@@ -146,7 +149,7 @@ export async function verifyRestart(page, url) {
   await chooseExample(page, 'coins');
   await deliver();
   await ready('түргэн = 170');
-  assert.equal(await page.locator('#score-badge').textContent(), '0 / 5');
+  assert.equal(await page.evaluate(() => taasStage().objects.filter(o => o.tags?.includes('монета')).length), 5);
 
   await input.setInputFiles(xor);
   await ready('После обучения');

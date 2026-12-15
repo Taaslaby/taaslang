@@ -1,8 +1,10 @@
+import { MAX_ITEMS } from '../game/sprites.js';
 // Sprite scripts are ordinary top-level hats on the existing workspace.
 // Opening an existing script only navigates; it never replaces blocks.
 const types = {
   start: 'taas_sprite_start', frame: 'taas_sprite_frame',
   click: 'taas_sprite_click', contact: 'taas_sprite_contact', receive: 'taas_sprite_receive',
+  clone: 'taas_sprite_clone',
 };
 
 export function findScript(workspace, owner, event, afterId) {
@@ -30,7 +32,7 @@ function freePlace(workspace) {
 }
 
 export function ensureScript(B, workspace, owner, event, afterId, emptyClick = false, target) {
-  if (!Object.hasOwn(types, event) || !Number.isInteger(owner) || owner < 0 || owner > 16) return;
+  if (!Object.hasOwn(types, event) || !Number.isInteger(owner) || owner < 1 || owner > MAX_ITEMS) return;
   const previous = findScript(workspace, owner, event, afterId);
   if (previous) return previous;
   const fields = { OWNER: String(owner) };
@@ -38,7 +40,7 @@ export function ensureScript(B, workspace, owner, event, afterId, emptyClick = f
   if (event === 'contact') {
     // Take an actual different actor from the current edit plan. A blank
     // scene cannot acquire a hidden player just by opening this shortcut.
-    if (!Number.isInteger(target) || target === owner || target < 0 || target > 16) return;
+    if (!Number.isInteger(target) || target === owner || target < 1 || target > MAX_ITEMS) return;
     fields.TARGET = String(target);
   } else if (event === 'receive') {
     // Copy an existing name once. From then on both fields are ordinary
@@ -87,33 +89,4 @@ export function connectNextCostume(B, workspace, id, owner) {
   }
 }
 
-export function revealScript(B, workspace, block) {
-  if (!block) return;
-  workspace.getToolbox()?.clearSelection();
-  B.renderManagement.triggerQueuedRenders(workspace);
-  const { viewLeft, viewTop, viewWidth, viewHeight } = workspace.getMetrics();
-  const box = block.getBoundingRectangle();
-  if (box.left * workspace.scale < viewLeft + 60 || box.right * workspace.scale > viewLeft + viewWidth - 8 ||
-      box.top * workspace.scale < viewTop || box.bottom * workspace.scale > viewTop + viewHeight) {
-    workspace.centerOnBlock(block.id, true);
-  }
-  const focus = () => {
-    B.getFocusManager().focusNode(block);
-    block.select();
-  };
-  focus();
-  // In Blockly 13 a previous selection can still reorder sibling SVG groups
-  // on the next frame and blur this newly focused path. Recover once, only
-  // when that frame orphaned focus and the user hasn't moved on.
-  const ticket = new AbortController();
-  const cancel = () => ticket.abort();
-  for (const type of ['pointerdown', 'keydown', 'focusin']) {
-    document.addEventListener(type, cancel, { capture: true, signal: ticket.signal });
-  }
-  requestAnimationFrame(() => {
-    const recover = !ticket.signal.aborted && document.activeElement === document.body &&
-      !B.common.getSelected() && workspace.getBlockById(block.id) === block;
-    cancel();
-    if (recover) focus();
-  });
-}
+export { revealBlock as revealScript } from './reveal.js';

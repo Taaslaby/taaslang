@@ -1,115 +1,94 @@
-import { DEFAULT_COINS, SCREEN } from './frame.js';
+import { SCREEN } from './frame.js';
 
-// A literal-only view of the initial stack. Never evaluate Taas to find a
+// A literal-only view of the setup stack. Never evaluate Taas to find a
 // position. Keep the Blockly IDs beside the preview, not in runtime frames.
 const valid = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
+const HALF = 16;
 export const inWorld = ({ x, y }, world) =>
-  valid(x, 12, world.width - 12) && valid(y, 12, world.height - 12);
+  valid(x, HALF, world.width - HALF) && valid(y, HALF, world.height - HALF);
 
-// Mirror game/setup.rs. Only player controls in the common frame can
-// request the old Coins level. Movement inside a numbered sprite's own hat
-// moves that sprite, never an implicit player. Never execute a user script.
-const classicActions = new Set(['taas_game_move', 'taas_game_target_dx', 'taas_game_target_dy']);
-const playerActions = new Set(['taas_game_hero', 'taas_game_look', 'taas_game_gravity', 'taas_game_jump',
-  'taas_game_x', 'taas_game_y', 'taas_game_vy', 'taas_game_grounded']);
-function frameSetup(tops) {
-  let player = false;
-  const pending = tops.filter(b => b.type === 'taas_on_tick');
-  while (pending.length) {
-    const b = pending.pop();
-    if (b.next?.block) pending.push(b.next.block);
-    if (b.disabledReasons?.length) continue;
-    if (classicActions.has(b.type)) return { player: true, classic: true };
-    if (playerActions.has(b.type)) player = true;
-    for (const input of Object.values(b.inputs ?? {})) {
-      const child = input.block ?? input.shadow;
-      if (child) pending.push(child);
-    }
+// Every setup command must be classified here. A command that changes where
+// or whether something is drawn has its own case in layout(); a command that
+// only acts while running (or has no owner at setup) makes the stack dynamic.
+// The catalogue test fails when a new game command is not in either list.
+export const PREVIEW_STATIC = new Set([
+  'taas_game_world', 'taas_game_camera', 'taas_game_follow', 'taas_game_background',
+  'taas_game_say', 'taas_game_sound', 'taas_game_sprite', 'taas_game_platform', 'taas_game_name',
+  'taas_game_tag', 'taas_game_costume', 'taas_game_physics', 'taas_game_solid', 'taas_game_hitbox',
+  'taas_game_parent',
+]);
+export const PREVIEW_DYNAMIC = new Set([
+  'taas_game_move', 'taas_game_goto', 'taas_game_jump', 'taas_game_face', 'taas_game_send',
+  'taas_sprite_wear', 'taas_sprite_next_costume', 'taas_sprite_show', 'taas_sprite_hide',
+  'taas_sprite_blink', 'taas_sprite_wait', 'taas_game_clone', 'taas_game_delete',
+  'taas_game_turn', 'taas_game_size',
+]);
+
+// Match Objects::frame in Rust. Positions already belong to the world;
+// rotate/scale the picture, NOT the coordinates or the physical hit box.
+function worldPictures(objects) {
+  const resolved = new Set(), visiting = new Set();
+  function resolve(item) {
+    if (resolved.has(item)) return true;
+    if (visiting.has(item)) return false;
+    visiting.add(item);
+    const parent = objects.get(item.parent);
+    if (parent && !resolve(parent)) return false;
+    const angle = ((item.angle ?? 0) + (parent?.angle ?? 0)) % 360;
+    const scale = (item.scale ?? 1) * (parent?.scale ?? 1);
+    if (angle || item.angle) item.angle = angle < 0 ? angle + 360 : angle;
+    if (scale !== 1 || item.scale) item.scale = scale;
+    resolved.add(item);
+    return true;
   }
-  return { player, classic: false };
+  return [...objects.values()].every(resolve);
 }
 
 export function layout(state) {
   const tops = state.blocks?.blocks?.filter(b => !b.disabledReasons?.length) ?? [];
   const starts = tops.filter(b => b.type === 'taas_on_start');
-  if (starts.length !== 1) return null;
+  const scene = state.scene;
+  if (starts.length > 1 || (!starts.length && !scene)) return null;
   const start = starts[0];
-  let neutral = false;
-  let hero, look, background;
-  let explicitLevel = false, gravitySet = false;
-  let world = SCREEN, view = SCREEN, x = 50, y = 150;
-  let coins = [], platforms = [], gravity = 0;
-  const objects = new Map(), wardrobes = new Map(), labels = new Map(), physics = new Map();
+  let background, follow, world = SCREEN, view = SCREEN, autoId = 1000;
+  const objects = new Map(), extras = [];
+  // Scene data comes first, exactly as its generated setup code does.
+  if (scene) {
+    world = scene.world;
+    view = { width: scene.camera.width, height: scene.camera.height };
+    if (scene.background !== 'default') background = scene.background;
+    if (scene.camera.follow) follow = scene.camera.follow;
+    for (const n of scene.nodes) {
+      const costumes = n.costumes ?? [n.costume];
+      objects.set(n.id, {
+        id: n.id, shape: 'sprite', x: n.x, y: n.y, asset: n.costume, costume: n.costume, costumes,
+        registered: costumes.length, scene: true, linked: false,
+        ...(n.name && { name: n.name }), ...(n.tags?.length && { tags: n.tags }),
+        ...(n.body?.gravity != null && { gravity: n.body.gravity }), ...(n.parent && { parent: n.parent }),
+        ...(n.angle && { angle: n.angle }), ...(n.scale && n.scale !== 100 && { scale: n.scale / 100 }),
+        ...(n.body?.w && { w: n.body.w }), ...(n.body?.h && { h: n.body.h }),
+      });
+    }
+  }
 
-  for (let b = start.inputs?.BODY?.block; b; b = b.next?.block) {
+  for (let b = start?.inputs?.BODY?.block; b; b = b.next?.block) {
     if (b.disabledReasons?.length) continue;
     const value = slot => {
       const input = b.inputs?.[slot];
       const child = input?.block ?? input?.shadow;
       return child?.type === 'taas_number' && !child.disabledReasons?.length ? child.fields?.NUM : undefined;
     };
-    const position = { x: value('X'), y: value('Y') };
+    const owner = () => {
+      const id = Number(b.fields?.OWNER);
+      return Number.isInteger(id) ? objects.get(id) : undefined;
+    };
     const size = { width: value('WIDTH'), height: value('HEIGHT') };
     switch (b.type) {
-      case 'taas_game_blank':
-        if (neutral || explicitLevel || hero || look || gravitySet || objects.size || coins.length) return null;
-        neutral = true;
-        break;
-      case 'taas_game_scene':
       case 'taas_game_world':
-        world = b.type === 'taas_game_scene' ? SCREEN : size;
-        if (!Number.isInteger(world.width) || !Number.isInteger(world.height) ||
-            !valid(world.width, 420, 16384) || !valid(world.height, 300, 16384)) return null;
-        explicitLevel = true;
-        view = SCREEN;
-        gravity = 0;
-        coins = [];
-        platforms = [];
-        objects.clear();
-        wardrobes.clear();
-        labels.clear();
-        physics.clear();
-        gravitySet = false;
-        // Both explicit level blocks also place the hero.
-        // fall through
-      case 'taas_game_hero':
-        if (!inWorld(position, world)) return null;
-        ({ x, y } = position);
-        hero = b;
-        break;
-      case 'taas_game_look':
-        look = b;
-        break;
-      case 'taas_game_sprite': {
-        const id = Number(b.fields?.INDEX);
-        if (!Number.isInteger(id) || !valid(id, 1, 16) || !inWorld(position, world)) return null;
-        objects.set(id, { id, ...position, asset: b.fields.ASSET, block: b.id });
-        break;
-      }
-      case 'taas_game_name': {
-        const id = Number(b.fields?.OWNER);
-        if (!Number.isInteger(id) || !valid(id, 0, 16) || labels.has(id)) return null;
-        labels.set(id, { name: b.fields.LABEL.trim(), labelBlock: b.id });
-        break;
-      }
-      case 'taas_game_costume': {
-        const id = Number(b.fields?.OWNER);
-        if (!Number.isInteger(id) || !valid(id, 0, 16)) return null;
-        const list = wardrobes.get(id) ?? [];
-        if (!list.includes(b.fields.ASSET)) list.push(b.fields.ASSET);
-        wardrobes.set(id, list);
-        break;
-      }
-      case 'taas_game_coin':
-        if (!inWorld(position, world) || coins.length >= 64) return null;
-        coins.push(position);
-        break;
-      case 'taas_game_platform':
-        if (!valid(position.x, 0, world.width) || !valid(position.y, 0, world.height) ||
-            !valid(size.width, 8, world.width - position.x) ||
-            !valid(size.height, 4, world.height - position.y) ||
-            platforms.length >= 32) return null;
-        platforms.push({ ...position, ...size });
+        if (objects.size || !Number.isInteger(size.width) || !Number.isInteger(size.height) ||
+            !valid(size.width, 420, 16384) || !valid(size.height, 300, 16384)) return null;
+        world = size;
+        view = { width: Math.min(view.width, world.width), height: Math.min(view.height, world.height) };
         break;
       case 'taas_game_camera':
         if (!Number.isInteger(size.width) || !Number.isInteger(size.height) ||
@@ -117,55 +96,98 @@ export function layout(state) {
             !valid(size.height, 96, Math.min(world.height, 1024))) return null;
         view = size;
         break;
-      case 'taas_game_gravity':
-      case 'taas_game_physics': {
-        const legacy = b.type === 'taas_game_gravity';
-        const id = legacy ? 0 : Number(b.fields?.OWNER);
-        if (!Number.isInteger(id) || !valid(id, 0, 16)) return null;
-        const g = value('G');
-        if (legacy) gravitySet = true;
-        if (id === 0) gravity = g ?? 0;
-        physics.set(id, { physicsBlock: b.id, gravity: g, linked: g !== 0 && g !== 900 });
+      case 'taas_game_follow':
+        follow = Number(b.fields?.OWNER);
+        if (follow !== 0 && !objects.has(follow)) return null;
+        break;
+      case 'taas_game_background': background = b.fields?.ASSET; break;
+      case 'taas_game_sprite': {
+        const id = Number(b.fields?.INDEX);
+        const point = { x: value('X'), y: value('Y') };
+        if (!Number.isInteger(id) || !valid(id, 1, 999) || !inWorld(point, world)) return null;
+        const old = objects.get(id);
+        const asset = b.fields.ASSET;
+        const costumes = old ? old.costumes : [];
+        objects.set(id, {
+          ...old, id, shape: 'sprite', x: point.x, y: point.y, asset, costume: asset, block: b.id,
+          costumes: costumes.includes(asset) ? costumes : [...costumes, asset],
+          registered: old?.registered ?? 0,
+        });
         break;
       }
-      case 'taas_game_background': background = b.fields?.ASSET; break;
+      case 'taas_game_platform': {
+        const [x, y] = [value('X'), value('Y')];
+        if (!valid(x, 0, world.width) || !valid(y, 0, world.height) ||
+            !valid(size.width, 8, world.width - x) || !valid(size.height, 4, world.height - y)) return null;
+        extras.push({ id: autoId++, shape: 'rect', costume: 'platform', x: x + size.width / 2,
+          y: y + size.height / 2, w: size.width, h: size.height, block: b.id });
+        break;
+      }
+      case 'taas_game_name': {
+        const item = owner();
+        if (!item || item.labelBlock) return null;
+        item.name = b.fields.LABEL.trim();
+        item.labelBlock = b.id;
+        break;
+      }
+      case 'taas_game_tag': {
+        const item = owner();
+        if (!item) return null;
+        item.tags = [...new Set([...(item.tags ?? []), b.fields.TAG.trim()])];
+        break;
+      }
+      case 'taas_game_costume': {
+        const item = owner();
+        if (!item) return null;
+        // Declared costumes keep their order; the initial one stays selected.
+        const declared = item.costumes.slice(0, item.registered);
+        if (!declared.includes(b.fields.ASSET)) declared.push(b.fields.ASSET);
+        const rest = item.costumes.filter(c => !declared.includes(c));
+        item.costumes = [...declared, ...rest];
+        item.registered = declared.length;
+        break;
+      }
+      case 'taas_game_physics': {
+        const item = owner();
+        if (!item || item.physicsBlock) return null;
+        const g = value('G');
+        Object.assign(item, { physicsBlock: b.id, gravity: g, linked: g !== 0 && g !== 900 });
+        break;
+      }
+      case 'taas_game_parent': {
+        // Attaching keeps the world place; the tree is shown, not the layout.
+        const item = owner();
+        const parent = Number(b.fields?.PARENT);
+        if (!item || !(parent === 0 || objects.has(parent)) || parent === item.id) return null;
+        item.parent = parent || undefined;
+        break;
+      }
+      case 'taas_game_solid':
+      case 'taas_game_hitbox':
+        if (!owner()) return null;
+        break;
       case 'taas_game_say': case 'taas_game_sound':
       case 'taas_var_decl': case 'taas_const_decl': case 'taas_var_set': break;
       default: return null;
     }
   }
 
-  const scoped = neutral || (!explicitLevel && tops.some(b => b.type === 'taas_sprite_frame'));
-  const frame = scoped ? { player: false, classic: false } : frameSetup(tops);
-  const owned = tops.some(b => ['taas_sprite_start', 'taas_sprite_frame', 'taas_sprite_click', 'taas_sprite_receive']
-    .includes(b.type) && Number(b.fields?.OWNER) === 0);
-  const hasPlayer = !!(hero || look || (!scoped && gravitySet) || owned || wardrobes.has(0) || frame.player);
-  if (!explicitLevel && !coins.length && frame.classic) coins = [...DEFAULT_COINS];
-  const actors = hasPlayer ? {} : { 0: { hidden: true } };
+  if (!worldPictures(objects)) return null;
+  const target = Number.isInteger(follow) ? objects.get(follow) : undefined;
   const camera = {
     ...view,
-    x: hasPlayer ? Math.max(0, Math.min(world.width - view.width, x - view.width / 2)) : 0,
-    y: hasPlayer ? Math.max(0, Math.min(world.height - view.height, y - view.height / 2)) : 0,
+    x: target ? Math.max(0, Math.min(world.width - view.width, target.x - view.width / 2)) : 0,
+    y: target ? Math.max(0, Math.min(world.height - view.height, target.y - view.height / 2)) : 0,
   };
-  const sprites = [...objects.values()].map(item => {
-    const g = physics.get(item.id)?.gravity;
-    return g > 0 ? { ...item, gravity: g } : item;
-  });
-  const costume = look?.fields?.ASSET ?? 'default';
-  const player = { id: 0, asset: costume, x, y, block: hero?.id, look: look?.id };
-  // Match game/costumes.rs: explicit slots keep their numbers, even when
-  // a different initial costume is selected. Keep lists out of frames.
-  const items = (hasPlayer ? [player, ...sprites] : sprites).map(item => {
-    const declared = wardrobes.get(item.id) ?? [];
-    const costumes = declared.includes(item.asset) ? declared : [...declared, item.asset];
-    const body = physics.get(item.id);
-    // A reference alone must not create an implicit player. Old Coins
-    // remains editable; add an explicit player before addressing it by ID.
-    const implicit = !item.id && !hero && !look && !declared.length && !gravitySet;
-    return { ...item, ...labels.get(item.id), ...body, costumes, registered: declared.length,
-      canTogglePhysics: !implicit && !body?.linked };
-  });
-  return { start: start.id, items, level: { x, y, world, camera, coins, platforms, gravity, background, costume, sprites, actors } };
+  const items = [...objects.values()].sort((a, b) => a.id - b.id).map(item => ({
+    ...item, canTogglePhysics: !item.linked,
+  }));
+  const drawn = [...items, ...extras].map(o => ({
+    id: o.id, shape: o.shape, costume: o.costume, x: o.x, y: o.y, w: o.w ?? 32, h: o.h ?? 32,
+    visible: true, ...(o.name && { name: o.name }), ...(o.tags && { tags: o.tags }), ...(o.gravity > 0 && { gravity: o.gravity }),
+    ...(o.parent && { parent: o.parent }), ...(o.angle && { angle: o.angle }), ...(o.scale && { scale: o.scale }),
+  }));
+  return { start: start?.id, items, level: { world, camera, objects: drawn, background } };
 }
 
 export function previewLevel(state) {

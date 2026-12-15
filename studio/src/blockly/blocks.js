@@ -1,8 +1,10 @@
+import { registerScene } from '../game/scene-store.js';
 import { registerActorFields } from './actor-names.js';
 import { registerFunctionCalls } from './function-calls.js';
 import { STORY_BLOCKS, storyBlocks } from '../story/blocks.js';
 import { gameBlocks, gameToolbox } from '../modules/game.js';
 import { extractBlockStem, sakhaAblativeSuffix } from '../lang/morphology.js';
+import { blockTip } from '../lang/messages.js';
 import { COLORS, themeValue } from './theme.js';
 
 export { COLORS };
@@ -83,6 +85,7 @@ export function syncSakhaMorphology(workspace, blocks = workspace?.getAllBlocks(
 }
 
 export function registerTaasBlocks() {
+  registerScene(B);
   registerFunctionCalls(B, COLORS.functions);
   registerActorFields(B);
   B.defineBlocksWithJsonArray([
@@ -93,7 +96,7 @@ export function registerTaasBlocks() {
       message1: '%1',
       args1: [{ type: 'input_statement', name: 'BODY' }],
       colour: COLORS.events,
-      tooltip: 'Программа саҕаланнаҕына биирдэ толоруллар',
+      tooltip: blockTip('onStart'),
       hat: 'cap',
     },
     {
@@ -102,7 +105,7 @@ export function registerTaasBlocks() {
       message1: '%1',
       args1: [{ type: 'input_statement', name: 'BODY' }],
       colour: COLORS.events,
-      tooltip: 'Оонньуу хас кадрыгар ыҥырыллар үлэ: үлэ саҕырат(dt)',
+      tooltip: blockTip('onTick'),
       hat: 'cap',
     },
 
@@ -119,7 +122,7 @@ export function registerTaasBlocks() {
       previousStatement: null,
       nextStatement: null,
       colour: COLORS.control,
-      tooltip: 'Усулуобуйа кырдьык буоллаҕына толор',
+      tooltip: blockTip('if'),
     },
     {
       type: 'taas_if_not',
@@ -130,7 +133,7 @@ export function registerTaasBlocks() {
       previousStatement: null,
       nextStatement: null,
       colour: COLORS.control,
-      tooltip: 'Усулуобуйа сымыйа буоллаҕына толор (буолбатаҕына)',
+      tooltip: blockTip('ifNot'),
     },
     {
       type: 'taas_if_else',
@@ -144,7 +147,7 @@ export function registerTaasBlocks() {
       previousStatement: null,
       nextStatement: null,
       colour: COLORS.control,
-      tooltip: 'Икки суол: өскөтүн ... буоллаҕына ... атыннык ...',
+      tooltip: blockTip('ifElse'),
     },
     {
       type: 'taas_for_range',
@@ -161,7 +164,7 @@ export function registerTaasBlocks() {
       previousStatement: null,
       nextStatement: null,
       colour: COLORS.control,
-      tooltip: 'Диапазон устун эргиир (сингармонизм бэйэтэ талыллар)',
+      tooltip: blockTip('forRange'),
     },
     {
       type: 'taas_while',
@@ -172,7 +175,7 @@ export function registerTaasBlocks() {
       previousStatement: null,
       nextStatement: null,
       colour: COLORS.control,
-      tooltip: 'Усулуобуйа сөп буоларын тухары хатылаа',
+      tooltip: blockTip('while'),
     },
     {
       type: 'taas_break',
@@ -180,7 +183,7 @@ export function registerTaasBlocks() {
       previousStatement: null,
       nextStatement: null,
       colour: COLORS.control,
-      tooltip: 'Эргииртэн таҕыс',
+      tooltip: blockTip('break'),
     },
     {
       type: 'taas_continue',
@@ -188,16 +191,16 @@ export function registerTaasBlocks() {
       previousStatement: null,
       nextStatement: null,
       colour: COLORS.control,
-      tooltip: 'Эргиир кэлэр хардыытыгар көс',
+      tooltip: blockTip('continue'),
     },
 
-    // ── Билээччи (Сенсоры) ──────────────────────────────────────────────
+    // ── Кэтээһин (Сенсоры) ──────────────────────────────────────────────
     {
       type: 'taas_dt',
       message0: 'кэм (dt)',
       output: 'Number',
       colour: COLORS.sensing,
-      tooltip: 'Кадр кэмэ сөкүүндэнэн (dt)',
+      tooltip: blockTip('dt'),
     },
 
     // ── Ахсаан / Логика (Операторы) ─────────────────────────────────────
@@ -254,7 +257,7 @@ export function registerTaasBlocks() {
       inputsInline: true,
       output: 'Boolean',
       colour: COLORS.operators,
-      tooltip: 'Сахалыы тэҥнээһин (SOV): a b-тан кыра / улахан / тэҥ',
+      tooltip: blockTip('sovCompare'),
     },
     {
       type: 'taas_compare',
@@ -278,7 +281,7 @@ export function registerTaasBlocks() {
       inputsInline: true,
       output: 'Boolean',
       colour: COLORS.operators,
-      tooltip: 'Математика бэлиэлэринэн тэҥнээһин',
+      tooltip: blockTip('compare'),
     },
     {
       type: 'taas_arith',
@@ -311,6 +314,18 @@ export function registerTaasBlocks() {
       colour: COLORS.operators,
     },
     {
+      type: 'taas_random',
+      message0: '%1 уонна %2 икки ардыттан түбэспиччэ ахсаан',
+      args0: [
+        { type: 'input_value', name: 'A', check: 'Number' },
+        { type: 'input_value', name: 'B', check: 'Number' },
+      ],
+      inputsInline: true,
+      output: 'Number',
+      colour: COLORS.operators,
+      tooltip: blockTip('random'),
+    },
+    {
       type: 'taas_logic',
       message0: '%1 %2 %3',
       args0: [
@@ -336,7 +351,7 @@ export function registerTaasBlocks() {
       inputsInline: true,
       output: 'Boolean',
       colour: COLORS.operators,
-      tooltip: 'Мэлдьэһии: x буолбатах',
+      tooltip: blockTip('not'),
     },
     {
       type: 'taas_join',
@@ -348,7 +363,7 @@ export function registerTaasBlocks() {
       inputsInline: true,
       output: 'String',
       colour: COLORS.operators,
-      tooltip: 'Тиэкиһи холбоо: т"..."',
+      tooltip: blockTip('join'),
     },
 
     // ── Баардар (объявления) ────────────────────────────────────────────
@@ -363,11 +378,11 @@ export function registerTaasBlocks() {
       previousStatement: null,
       nextStatement: null,
       colour: COLORS.variables,
-      tooltip: 'Уларыйар баары оҥор',
+      tooltip: blockTip('varDecl'),
     },
     {
       type: 'taas_const_decl',
-      message0: 'тыытыллабат %1 = %2',
+      message0: 'тыытыллыбат %1 = %2',
       args0: [
         { type: 'field_input', name: 'NAME', text: 'муҥутуур' },
         { type: 'input_value', name: 'VAL' },
@@ -376,7 +391,7 @@ export function registerTaasBlocks() {
       previousStatement: null,
       nextStatement: null,
       colour: COLORS.variables,
-      tooltip: 'Уларыйбат суолтаны оҥор (тыытыллабат)',
+      tooltip: blockTip('constDecl'),
     },
 
     // ── Үлэ (Функции) ───────────────────────────────────────────────────
@@ -390,7 +405,7 @@ export function registerTaasBlocks() {
       message1: '%1',
       args1: [{ type: 'input_statement', name: 'BODY' }],
       colour: COLORS.functions,
-      tooltip: 'Саҥа үлэ (функция) оҥор',
+      tooltip: blockTip('funcDef'),
       hat: 'cap',
     },
     {
@@ -400,7 +415,7 @@ export function registerTaasBlocks() {
       inputsInline: true,
       previousStatement: null,
       colour: COLORS.functions,
-      tooltip: 'Үлэттэн түмүгү төннөр (биэр)',
+      tooltip: blockTip('return'),
     },
     // ── Суруйуу (Вывод, SOV) ────────────────────────────────────────────
     {
@@ -411,7 +426,7 @@ export function registerTaasBlocks() {
       previousStatement: null,
       nextStatement: null,
       colour: COLORS.output,
-      tooltip: 'Тахсыыга суруй: суруй(...)',
+      tooltip: blockTip('print'),
     },
     {
       type: 'taas_err_print',
@@ -421,7 +436,7 @@ export function registerTaasBlocks() {
       previousStatement: null,
       nextStatement: null,
       colour: COLORS.output,
-      tooltip: 'Алҕас сүүрүгэр суруй: алҕас_суруй(...)',
+      tooltip: blockTip('errPrint'),
     },
   ]);
 
@@ -431,7 +446,7 @@ export function registerTaasBlocks() {
       this.appendDummyInput().appendField(createDynamicVarDropdown('түргэн'), 'NAME');
       this.setOutput(true, null);
       this.setColour(COLORS.variables);
-      this.setTooltip('Баар суолтатын аах (тиһиктэн тал)');
+      this.setTooltip(blockTip('varGet'));
     },
   };
 
@@ -452,7 +467,7 @@ export function registerTaasBlocks() {
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setColour(COLORS.variables);
-      this.setTooltip('Баар суолтатын уларыт');
+      this.setTooltip(blockTip('varSet'));
     },
   };
 }
@@ -505,7 +520,7 @@ export const TOOLBOX = {
     },
     {
       kind: 'category',
-      name: 'Билээччи',
+      name: 'Кэтээһин',
       colour: COLORS.sensing,
       cssconfig: { icon: 'taas-icon-sensing' },
       contents: [
@@ -529,6 +544,7 @@ export const TOOLBOX = {
         },
         { kind: 'block', type: 'taas_arith', inputs: { A: numShadow(1), B: numShadow(2) } },
         { kind: 'block', type: 'taas_neg', inputs: { X: numShadow(10) } },
+        { kind: 'block', type: 'taas_random', inputs: { A: numShadow(1), B: numShadow(6) } },
         { kind: 'block', type: 'taas_compare', inputs: { A: numShadow(1), B: numShadow(5) } },
         { kind: 'block', type: 'taas_logic' },
         { kind: 'block', type: 'taas_not' },
@@ -575,7 +591,8 @@ export const TOOLBOX = {
 };
 
 export function createTaasTheme() {
-  return B.Theme.defineTheme('taasDaylight', {
+  const mode = document.documentElement.dataset.appearance === 'dark' ? 'Dark' : 'Light';
+  return B.Theme.defineTheme('taas' + mode, {
     base: B.Themes.Zelos,
     componentStyles: {
       workspaceBackgroundColour: themeValue('workspace-paper'),

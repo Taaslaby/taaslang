@@ -9,13 +9,11 @@ import { drawOverview, StageView } from './stage.js';
 
 // Game-specific preview, scene and labels. No runner, input or timer here.
 export function mountStagePanel(t, picture) {
-  const blank = { coins: [], actors: { 0: { hidden: true } } };
+  const blank = { objects: [] };
   const canvas = document.getElementById('stage-canvas');
   const stage = new StageView(canvas, t('stageIdle'), picture);
   const story = mountStory({ t, viewport: stage.viewport, canvas, picture });
-  const scoreBadge = document.getElementById('score-badge');
   const worldInfo = document.getElementById('world-info');
-  const heroPosition = document.getElementById('hero-position');
   const cameraPosition = document.getElementById('camera-position');
   const worldMap = document.getElementById('world-map');
   const stageHint = document.querySelector('.stage-controls .hint');
@@ -27,23 +25,15 @@ export function mountStagePanel(t, picture) {
   });
 
   function updateSceneLabels() {
-    const { coins, score, gravity, world, camera } = stage.state;
+    const { world, camera, objects } = stage.state;
     const showMap = world.width !== camera.width || world.height !== camera.height;
     if (worldInfo.hidden === showMap) worldInfo.hidden = !showMap;
     if (showMap) {
-      heroPosition.parentElement.hidden = !!stage.state.actors[0]?.hidden;
-      const position = ({ x, y }) => Math.round(x) + ', ' + Math.round(y);
-      const hero = position(stage.state), origin = position(camera);
-      if (heroPosition.textContent !== hero || cameraPosition.textContent !== origin) {
-        heroPosition.textContent = hero;
-        cameraPosition.textContent = origin;
-      }
+      const origin = Math.round(camera.x) + ', ' + Math.round(camera.y);
+      if (cameraPosition.textContent !== origin) cameraPosition.textContent = origin;
       drawOverview(worldMap, stage.state);
     }
-    const badge = score + ' / ' + coins.length;
-    if (scoreBadge.textContent !== badge) scoreBadge.textContent = badge;
-    if (scoreBadge.hidden !== (coins.length === 0)) scoreBadge.hidden = coins.length === 0;
-    const label = t(gravity > 0 ? 'jumpHint' : 'stageHint');
+    const label = t(objects.some(o => o.gravity > 0) ? 'jumpHint' : 'stageHint');
     if (stageHint.textContent !== label) stageHint.textContent = label;
   }
 
@@ -56,12 +46,21 @@ export function mountStagePanel(t, picture) {
       }
     },
     close: stageSize.close,
+    // The presented render model (world, camera, objects). Read-only.
+    state: () => stage.state,
     focus() { canvas.focus(); },
     edit: (item, colours) => stage.edit(item, colours),
     pick(event) {
       const frame = stage.state;
       const point = worldPoint(event, canvas.getBoundingClientRect(), canvas, SCREEN, frame.camera);
       return clickTarget(frame, point, picture);
+    },
+    locate(event) {
+      const { camera } = stage.state;
+      const point = worldPoint(event, canvas.getBoundingClientRect(), canvas, SCREEN, camera);
+      if (!point) return null;
+      const clamp = (n, low, size) => Math.max(low, Math.min(low + size, n));
+      return { x: clamp(point.x, camera.x, camera.width), y: clamp(point.y, camera.y, camera.height) };
     },
     preview(state, initial) {
       if (story.preview(state)) return;
@@ -78,7 +77,7 @@ export function mountStagePanel(t, picture) {
     translate(playing) {
       stageSize.label();
       if (story.translate()) return;
-      if (!playing && stage.state.score === 0) stage.reset(stage.preview === blank ? '' : t('stageIdle'));
+      if (!playing) stage.reset(stage.preview === blank ? '' : t('stageIdle'));
       updateSceneLabels();
     },
   };

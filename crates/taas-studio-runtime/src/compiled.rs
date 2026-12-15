@@ -258,7 +258,6 @@ mod tests {
         for _ in 0..95 {
             frame = rt.step("0 0.08");
         }
-        assert!(frame.contains(r#""score":3,"goal":3"#), "{frame}");
         assert!(frame.contains("Нейро-Таас барытын хомуйда!"), "{frame}");
 
         let world_ai = include_str!("../../../examples/game/ai_world.taas")
@@ -268,23 +267,27 @@ mod tests {
         for _ in 0..90 {
             frame = rt.step("0 0.08");
         }
-        assert!(frame.contains(r#""score":4,"goal":4"#), "{frame}");
         assert!(frame.contains("Улахан эйгэҕэ барыта хомулунна!"), "{frame}");
 
-        let coins_ai = r#"
-киллэр "оонньуу" о курдук
-киллэр "нейро" н курдук
-үлэ саҕырат(dt) {
-    баар dx = о.сыал_dx()
-    баар dy = о.сыал_dy()
+        // The same autopilot on the coin field: only the sensor code is written
+        // in Taas, from generic queries; the core knows nothing about coins.
+        let coins_ai = include_str!("../../../examples/game/coins.taas").replace(
+            "о.кадр(1, спрайт_1_кадр)",
+            r#"киллэр "нейро" н курдук
+үлэ автопилот(dt) {
+    баар цель = о.чугас("монета")
+    өскөтүн цель == суох буоллаҕына { биэр }
+    баар dx = цель.x - о.x()
+    баар dy = цель.y - о.y()
     о.хамсат(170 * н.оонньуу_туора(dx, dy) * dt, 170 * н.оонньуу_туруору(dx, dy) * dt)
 }
-"#;
-        frame = rt.start(coins_ai);
+о.кадр(1, автопилот)"#,
+        );
+        frame = rt.start(&coins_ai);
         assert!(frame.contains(r#""ok":true"#), "{frame}");
         for _ in 0..90 {
             frame = rt.step("0 0.08");
         }
-        assert!(frame.contains(r#""score":5,"goal":5"#), "{frame}");
+        assert!(frame.contains("Бары монеталар хомулуннулар!"), "{frame}");
     }
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { currentGameFixture } from './scene-fixture.js';
 import { readFile } from 'node:fs/promises';
 
 // Sample actual Canvas output. The lamp disappears, then returns before
@@ -64,7 +65,7 @@ export async function verifyWait(browser, url, native) {
       assert.equal((await download('#btn-download')).toString(), source);
       await page.locator('#btn-file').click();
       saved = await download('#btn-save-project');
-      assert.deepEqual(JSON.parse(saved), JSON.parse(original));
+      assert.deepEqual(JSON.parse(saved), currentGameFixture(original));
 
       // Stop mid-wait. A fresh run, even after 500ms with no input, must
       // retain the key, lit lamp and closed door.

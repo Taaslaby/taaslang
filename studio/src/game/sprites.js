@@ -1,38 +1,37 @@
 import { foxImage } from './fox.js';
 
-// Game art lives in world coordinates. Costumes fit a fixed box and have
-// no influence on collision bounds. Thumbnails use this same painter.
-export const spriteSize = id => id === 0 ? 24 : 40;
+// Game art lives in world coordinates. A costume fits a fixed 40 px box and
+// has no influence on the touch box (set with о.рамка). Thumbnails share it.
+export const SPRITE_ART = 40;
+export const spriteSize = () => SPRITE_ART;
 
-function drawHero(ctx, x, y, dx, dy) {
-  const lookX = Math.max(-2.5, Math.min(2.5, dx * 0.6));
-  const lookY = Math.max(-2.5, Math.min(2.5, dy * 0.6));
-
-  // Камешек в тех же цветах и с тем же силуэтом, что на значке Studio.
+function drawCoin(ctx, x, y) {
   ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
-  ctx.fillStyle = '#243b5433';
-  ctx.fillRect(-10, 10, 21, 4);
-  ctx.fillStyle = '#21334a';
-  ctx.fillRect(-12, -5, 24, 14);
-  ctx.fillRect(-9, -9, 18, 20);
-  ctx.fillRect(-6, -12, 12, 4);
-  ctx.fillStyle = '#3b75d5';
-  ctx.fillRect(-10, -3, 20, 10);
-  ctx.fillRect(-7, -7, 14, 16);
-  ctx.fillRect(-4, -10, 8, 4);
-  ctx.fillStyle = '#7accff';
-  ctx.fillRect(-4, -10, 8, 2);
-  ctx.fillRect(-7, -7, 3, 3);
-  ctx.fillStyle = '#23468b';
-  ctx.fillRect(-7, 6, 14, 3);
-  for (const ox of [-5, 3]) {
-    ctx.fillStyle = 'white';
-    ctx.fillRect(ox - 1, -3, 5, 6);
-    ctx.fillStyle = '#20324c';
-    ctx.fillRect(ox + Math.round(lookX * 0.4), -2 + Math.round(lookY * 0.4), 3, 3);
-  }
+  ctx.beginPath();
+  ctx.arc(x, y, 11, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffc943';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#875128';
+  ctx.stroke();
+  ctx.fillStyle = '#ab691b';
+  ctx.fillRect(x - 1, y - 5, 3, 10);
+  ctx.fillStyle = '#fffaaf';
+  ctx.fillRect(x - 6, y - 5, 3, 6);
+  ctx.fillRect(x - 3, y - 7, 5, 2);
   ctx.restore();
+}
+
+// Platforms and other rectangle objects: grass on top, shade below.
+export function paintRect(ctx, o) {
+  const x = o.x - o.w / 2, y = o.y - o.h / 2;
+  ctx.fillStyle = '#3f6e68';
+  ctx.fillRect(x, y, o.w, o.h);
+  ctx.fillStyle = '#295853';
+  ctx.fillRect(x, y + o.h - Math.min(4, o.h), o.w, Math.min(4, o.h));
+  ctx.fillStyle = '#a4ce69';
+  ctx.fillRect(x, y, o.w, Math.min(3, o.h));
+  for (let gx = x + 6; gx < x + o.w - 4; gx += 16) ctx.fillRect(gx, y - 2, 3, 2);
 }
 
 function drawTree(ctx, x, y) {
@@ -58,20 +57,36 @@ function drawTree(ctx, x, y) {
 }
 
 function box(item, image) {
-  const size = spriteSize(item.id);
+  const size = SPRITE_ART;
   const scale = size / Math.max(image.width, image.height);
   const width = image.width * scale, height = image.height * scale;
   return { left: item.x - width / 2, top: item.y - height / 2, width, height, scale };
 }
 
-export function paintSprite(ctx, item, image, dx = 0, dy = 0) {
-  image ??= foxImage(item.asset);
-  if (!image) return item.id === 0
-    ? drawHero(ctx, item.x, item.y, dx, dy) : drawTree(ctx, item.x, item.y);
-  const { left, top, width, height, scale } = box(item, image);
+export function paintSprite(ctx, item, image) {
+  const costume = item.costume ?? item.asset;
+  image ??= foxImage(costume);
   ctx.save();
-  ctx.imageSmoothingEnabled = scale < 1;
-  ctx.drawImage(image, left, top, width, height);
+  // Rotate, scale and mirror around the object's own centre; world
+  // coordinates and the axis-aligned touch box are unchanged.
+  if (item.angle || (item.scale && item.scale !== 1)) {
+    ctx.translate(item.x, item.y);
+    ctx.rotate((item.angle ?? 0) * Math.PI / 180);
+    ctx.scale(item.scale ?? 1, item.scale ?? 1);
+    ctx.translate(-item.x, -item.y);
+  }
+  if (item.flip) {
+    ctx.translate(2 * item.x, 0);
+    ctx.scale(-1, 1);
+  }
+  if (!image) {
+    if (costume === 'coin') drawCoin(ctx, item.x, item.y);
+    else drawTree(ctx, item.x, item.y);
+  } else {
+    const { left, top, width, height, scale } = box(item, image);
+    ctx.imageSmoothingEnabled = scale < 1;
+    ctx.drawImage(image, left, top, width, height);
+  }
   ctx.restore();
 }
 
@@ -92,41 +107,42 @@ function opaque(image, u, v) {
 }
 
 function hit(item, point, picture) {
-  const half = spriteSize(item.id) / 2;
-  if (Math.abs(point.x - item.x) > half || Math.abs(point.y - item.y) > half) return false;
-  const image = picture(item.asset)?.image ?? foxImage(item.asset);
+  if (item.shape === 'rect') {
+    return Math.abs(point.x - item.x) <= item.w / 2 && Math.abs(point.y - item.y) <= item.h / 2;
+  }
+  // Inverse of paintSprite. Picking follows the picture (including parent
+  // transforms); physics and contacts still use the unrotated body in Rust.
+  const radians = (item.angle ?? 0) * Math.PI / 180;
+  const cos = Math.cos(radians), sin = Math.sin(radians), scale = item.scale ?? 1;
+  const dx = point.x - item.x, dy = point.y - item.y;
+  const x = (dx * cos + dy * sin) / scale, y = (-dx * sin + dy * cos) / scale;
+  const half = SPRITE_ART / 2;
+  if (Math.abs(x) > half || Math.abs(y) > half) return false;
+  const costume = item.costume ?? item.asset;
+  const image = picture(costume)?.image ?? foxImage(costume);
   if (!image) return true;
   const { left, top, width, height } = box(item, image);
-  const u = (point.x - left) / width, v = (point.y - top) / height;
+  const across = (item.x + x - left) / width, v = (item.y + y - top) / height;
+  const u = item.flip ? 1 - across : across;
   return u >= 0 && u < 1 && v >= 0 && v < 1 && opaque(image, u, v);
 }
 
+// Editor picking: the topmost (highest-numbered) declared item under the point.
 export function hitSprite(items, point, picture) {
   if (!point?.inside) return;
-  // Only actor 0 paints above every decoration. With no hero, item 0 of
-  // the array is the *bottom* decoration, or there may be no items at all.
-  const hero = items[0]?.id === 0;
-  if (hero && hit(items[0], point, picture)) return items[0];
-  for (let i = items.length - 1; i >= (hero ? 1 : 0); i--) {
+  for (let i = items.length - 1; i >= 0; i--) {
     if (hit(items[i], point, picture)) return items[i];
   }
 }
 
-// Match the actual draw order, not the set of listeners. A visible
-// non-interactive object blocks clicks through it. A blink keeps ownership
-// for its short duration, so a double click cannot trigger the object below.
+// Match the actual draw order. A visible non-interactive object blocks clicks
+// through it; a blinking object keeps ownership for its short duration.
 export function clickTarget(frame, point, picture) {
   if (!point?.inside) return;
-  const { actors, sprites, coins } = frame;
-  const clicked = id => actors[id]?.click && !actors[id]?.blink ? id : undefined;
-  const hero = { id: 0, x: frame.x, y: frame.y, asset: frame.costume };
-  if (!actors[0]?.hidden && hit(hero, point, picture)) return clicked(0);
-  for (const coin of coins) {
-    if (!coin.collected && Math.hypot(point.x - coin.x, point.y - coin.y) <= 12) return;
-  }
-  for (let i = sprites.length - 1; i >= 0; i--) {
-    const item = sprites[i];
-    if (!actors[item.id]?.hidden && hit(item, point, picture)) return clicked(item.id);
+  for (let i = frame.objects.length - 1; i >= 0; i--) {
+    const o = frame.objects[i];
+    if (!o.visible || !hit(o, point, picture)) continue;
+    return o.click && !o.blink ? o.id : undefined;
   }
 }
 
@@ -138,11 +154,13 @@ export function dragPoint(source, from, to, world) {
   };
 }
 
+export const MAX_ITEMS = 32;
+
 export function nextSprite(plan) {
   const { camera } = plan.level;
   let id = 1;
-  while (plan.items.some(o => o.id === id)) id++;
-  if (id > 16) return null;
+  while (plan.reserved?.includes(id) || plan.items.some(o => o.id === id)) id++;
+  if (id > MAX_ITEMS) return null;
   const center = { x: camera.x + camera.width / 2, y: camera.y + camera.height / 2 };
   const cell = Math.min(54, Math.floor(Math.min(camera.width, camera.height) / 4));
   for (const row of [0, -1, 1, -2, 2]) {

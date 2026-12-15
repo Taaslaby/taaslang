@@ -2,7 +2,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import * as Blockly from 'blockly';
-import { PRESETS } from '../src/blockly/presets.js';
+import { BLOCK_PRESETS, PRESETS } from '../src/blockly/presets.js';
 
 globalThis.window = { Blockly };
 const { registerTaasBlocks, syncSakhaMorphology } = await import('../src/blockly/blocks.js');
@@ -59,14 +59,20 @@ test('Суффикс диапазона совпадает на блоке и в
   }
 });
 
-test('Прыжок: блоки экспортируют тот же исходник, что в примере CLI', (t) => {
-  const expected = readFileSync(new URL('../../examples/game/jump.taas', import.meta.url), 'utf8');
-  assert.equal(read(load(t, PRESETS.jump)).code, expected.replaceAll('\r\n', '\n'));
-});
-
-test('Большой мир: учебный пример CLI совпадает с исходником из блоков', t => {
-  const expected = readFileSync(new URL('../../examples/game/world.taas', import.meta.url), 'utf8');
-  assert.equal(read(load(t, PRESETS.world)).code, expected.replaceAll('\r\n', '\n'));
+// Coin levels are composed from objects: a tag, a contact hat on that tag and
+// a deletion of the touched object. No player or pickup type in the core.
+test('Прыжок и большой мир: монеты — объекты с меткой, касание удаляет другой объект', (t) => {
+  const jump = read(load(t, PRESETS.jump)).code;
+  for (const line of ['о.спрайт(1, "fox", 50, 150)', 'о.физика(1, 900)', 'о.спрайт(4, "coin", 365, 95)',
+    'о.бэлиэ(4, "монета")', 'о.ыстан(640)', 'о.сот(о.атына())', 'о.таарыйдаҕына(1, "монета", спрайт_1_таарыйдаҕына_монета)',
+    'о.ахсаана("монета") == 0']) {
+    assert.ok(jump.includes(line), line + '\n' + jump);
+  }
+  const world = read(load(t, PRESETS.world)).code;
+  for (const line of ['о.эйгэ(1280, 480)', 'о.камера_батыс(1)', 'о.спрайт(5, "coin", 1170, 240)']) {
+    assert.ok(world.includes(line), line + '\n' + world);
+  }
+  assert.ok(!/о\.(таас|монета|сцена|кураанах|ахсаан)\(/.test(jump + world));
 });
 
 test('Палитра и генератор совпадают с описанием модуля оонньуу', async (t) => {
@@ -76,13 +82,15 @@ test('Палитра и генератор совпадают с описани�
   t.after(() => ws.dispose());
   const generator = createTaasGenerator();
   const palette = TOOLBOX.contents.flatMap(category => category.contents.map(c => c.type));
-  assert.equal(api.exports.length, 40);
+  assert.equal(api.exports.length, 53);
   assert.ok(api.exports.some(c => c.block.id === 'taas_game_physics' && c.args[0].slot === 'OWNER'
     && c.args[1].slot === 'G' && c.args[1].default === '900'));
   assert.ok(api.exports.some(c => c.block.id === 'taas_game_name' && c.args[1].slot === 'LABEL'));
   assert.ok(api.exports.some(c => c.block.id === 'taas_game_pair' && c.result === 'boolean'));
   assert.ok(api.exports.some(c => c.block.id === 'taas_sprite_contact' && c.args[2].type === 'callback'));
-  assert.ok(api.exports.some(c => c.block.id === 'taas_game_blank' && c.name === 'босхо'));
+  assert.ok(api.exports.some(c => c.block.id === 'taas_game_clone' && c.name === 'хос_оҥор'
+    && c.result === 'handle' && c.block.statement));
+  assert.ok(!api.exports.some(c => ['taas_game_hero', 'taas_game_coin', 'taas_game_blank', 'taas_game_score'].includes(c.block.id)));
   assert.ok(api.exports.some(c => c.block.id === 'taas_sprite_frame' && c.name === 'кадр'
     && c.args[1].type === 'callback' && c.args[1].arity === 1));
   assert.ok(api.exports.some(c => c.block.id === 'taas_game_costume' && c.name === 'ойуу_эп'));
@@ -101,7 +109,7 @@ test('Палитра и генератор совпадают с описани�
     const b = ws.newBlock(item.block.id);
     const code = generator.blockToCode(b);
     if (item.args.some(arg => arg.type === 'callback')) {
-      assert.ok(code.startsWith('үлэ ') && code.includes('\nо.' + item.name + '(0, '));
+      assert.ok(code.startsWith('үлэ ') && code.includes('\nо.' + item.name + '(1, '));
       assert.ok(b.getInput('BODY') && !b.previousConnection && !b.nextConnection);
     } else {
       assert.ok((Array.isArray(code) ? code[0] : code).startsWith('о.' + item.name + '('));
@@ -130,20 +138,20 @@ test('Bundle v1 хранит блоки и раскладку, не копию �
 });
 
 test('Bundle v1 восстанавливает пустой проект и изменённый уровень без запуска', t => {
-  const ws = load(t, PRESETS.world);
+  const ws = load(t, BLOCK_PRESETS.world);
   ws.getBlocksByType('taas_game_world')[0].getInputTargetBlock('WIDTH').setFieldValue(1440, 'NUM');
   const state = readBundle(Blockly, saveBundle(Blockly, ws));
   const preview = previewLevel(state);
   assert.deepEqual(preview.world, { width: 1440, height: 480 });
   assert.deepEqual(preview.camera, { x: 0, y: 90, width: 420, height: 300 });
-  assert.equal(preview.coins.length, 4);
+  assert.equal(preview.objects.filter(o => o.costume === 'coin').length, 4);
   ws.clear();
   const empty = readBundle(Blockly, saveBundle(Blockly, ws));
   assert.equal(empty.blocks.blocks.length, 0);
 });
 
 test('Bundle v1 отказывает до замены проекта: лимиты, версия, данные и неподдержанные блоки', t => {
-  const ws = load(t, PRESETS.world);
+  const ws = load(t, BLOCK_PRESETS.world);
   const before = saveBundle(Blockly, ws);
   for (const change of [
     f => { f.manifest.version++; },
@@ -178,4 +186,11 @@ test('Bundle v1 отказывает до замены проекта: лими�
   assert.throws(() => readBundle(Blockly, '{'), /bundleInvalid/);
   assert.throws(() => readBundle(Blockly, 'й'.repeat(MAX_BYTES / 2 + 1)), /bundleLarge/);
   assert.ok(Blockly.Events.isEnabled());
+});
+
+test('Встроенные костюмы: один список в Rust (game.json) и в выпадающих списках Studio', async () => {
+  const { default: api } = await import('../src/modules/game.json', { with: { type: 'json' } });
+  const { BUILTIN_COSTUMES } = await import('../src/blockly/asset-fields.js');
+  assert.deepEqual(BUILTIN_COSTUMES.map(([, id]) => id), api.costumes.map(c => c.id));
+  assert.deepEqual(BUILTIN_COSTUMES.map(([label]) => label), api.costumes.map(c => c.sah));
 });

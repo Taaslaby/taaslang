@@ -1,15 +1,16 @@
-mod actors;
-mod costumes;
+//! The `оонньуу` game module: a general 2D object world. There is no built-in
+//! player, pickup or level; programs compose those from objects, tags,
+//! properties, physics and events.
 pub mod descriptor;
-pub(crate) mod handlers;
-mod setup;
-mod signals;
+pub(crate) mod events;
+mod objects;
 mod tasks;
+#[cfg(test)]
+mod tests;
 pub mod touch_lint;
-pub use descriptor::exports;
 mod world;
+pub use descriptor::exports;
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::fmt::Write as _;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{self, BufRead, Write};
@@ -17,138 +18,233 @@ use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use objects::{Object, Store, Target};
 use taas_bytecode::value::{ModuleObj, Value};
 use taas_vm::Vm;
+use world::{Rect, Terrain};
 
-use world::{Body, World};
-#[cfg(test)]
-#[path = "game/body_tests.rs"]
-mod body_tests;
-
-const KEYS: [&str; 4] = ["Left", "Right", "Up", "Down"];
+// Bit order is the input protocol: arrows, then Space, then W A S D.
+// Letters are physical keys: two players can share one keyboard.
+const KEYS: [&str; 9] = ["Left", "Right", "Up", "Down", "Space", "W", "A", "S", "D"];
+pub(crate) const MAX_KEY_MASK: u16 = (1 << KEYS.len()) - 1;
 const MAX_SOUNDS_PER_FRAME: usize = 8;
-const SPRITE_HIT_HALF_SIZE: f64 = 16.0;
+const MIN_VIEW: f64 = 96.0;
+const MAX_VIEW: f64 = 1024.0;
+const LOCK: &str = "Сцена недоступна";
 type Handler = fn(&mut Scene, &[Value]) -> Result<Value, String>;
 
-// Visual objects have stable project-local numbers, not VM handles.
-// Placement alone is not a request for physics or coin collection.
-pub(crate) struct Sprite {
-    pub(crate) id: u8,
-    pub(crate) asset: String,
-    pub(crate) body: Body,
-}
-
 pub(crate) struct Scene {
-    pub(crate) world: World,
-    // Explicit levels own their pickup list even if that list is empty.
-    explicit_level: bool,
-    neutral: bool,
-    unowned_setup_move: bool,
-    keys: u8,
-    pub(crate) text: String,
-    pub(crate) background: Option<String>,
-    pub(crate) costume: Option<String>,
-    actors: actors::Actors,
-    wardrobes: costumes::Wardrobes,
-    pub(crate) sprites: Vec<Sprite>,
-    pub(crate) events: handlers::Handlers,
-    pub(crate) sounds: Vec<String>,
+    pub(crate) objects: Store,
+    width: f64,
+    height: f64,
+    view: (f64, f64),
+    follow: Option<u32>,
+    camera: (f64, f64),
+    keys: u16,
+    pointer: (f64, f64, bool),
+    text: String,
+    background: Option<String>,
+    sounds: Vec<String>,
+    pub(crate) events: events::Events,
 }
 
 impl Scene {
     pub(crate) fn new() -> Self {
         Self {
-            world: World::empty(50.0, 150.0).unwrap(),
-            explicit_level: false,
-            neutral: false,
-            unowned_setup_move: false,
+            objects: Store::default(),
+            width: world::DEFAULT_WIDTH,
+            height: world::DEFAULT_HEIGHT,
+            view: (world::DEFAULT_WIDTH, world::DEFAULT_HEIGHT),
+            follow: None,
+            camera: (0.0, 0.0),
             keys: 0,
+            pointer: (0.0, 0.0, false),
             text: String::new(),
             background: None,
-            costume: None,
-            actors: actors::Actors::default(),
-            wardrobes: costumes::Wardrobes::default(),
-            sprites: Vec::new(),
-            events: handlers::Handlers::default(),
             sounds: Vec::new(),
+            events: events::Events::default(),
         }
     }
 
-    // Keep the legacy player shorthand only for old programs and levels
-    // whose scene/world constructor explicitly places that player.
-    fn scoped(&self) -> bool {
-        self.neutral || (!self.explicit_level && self.events.has_frames())
+    fn terrain(&self) -> Terrain {
+        self.objects.terrain(self.width, self.height, None)
     }
 
-    fn actor(&self) -> Result<u8, String> {
+    fn terrain_for(&self, id: u32) -> Terrain {
+        self.objects.terrain(self.width, self.height, Some(id))
+    }
+
+    /// The object whose event is running. The stage (№0) has no body.
+    fn me(&self) -> Result<u32, String> {
         match self.events.active {
-            Some(id) => Ok(id),
-            None if !self.scoped() => Ok(0),
-            None => Err("У команды нет владельца. Перенесите её в событие нужного спрайта, например «Каждый кадр».".into()),
+            Some(0) => Err("У сцены (№0) нет тела. Перенесите команду в событие объекта.".into()),
+            Some(id) => {
+                self.objects.require(id)?;
+                Ok(id)
+            }
+            None => Err(
+                "У команды нет владельца. Перенесите её в событие объекта, например «Каждый кадр»."
+                    .into(),
+            ),
         }
     }
 
-    fn body(&self, id: u8) -> Option<&Body> {
-        if id == 0 {
-            Some(&self.world.hero)
-        } else {
-            self.sprites.iter().find(|s| s.id == id).map(|s| &s.body)
-        }
+    fn me_mut(&mut self) -> Result<&mut Object, String> {
+        let id = self.me()?;
+        self.objects.require_mut(id)
     }
 
-    fn position(&self) -> Result<(f64, f64), String> {
-        let body = self.body(self.actor()?).ok_or("Спрайт не найден")?;
-        Ok((body.x, body.y))
+    /// Run `f` on one object's body with the platforms of every other object.
+    fn with_body<R>(
+        &mut self,
+        id: u32,
+        f: impl FnOnce(&mut world::Body, &Terrain) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let terrain = self.terrain_for(id);
+        let object = self.objects.require_mut(id)?;
+        let result = f(&mut object.body, &terrain);
+        self.objects.relocalize(id);
+        result
     }
 
-    // Only the compatibility-level global commands target the player.
-    // Inside a numbered stack, motion sensors always query its own body.
-    fn own_body(&self) -> Result<(u8, &Body), String> {
-        let id = self.events.active.unwrap_or(0);
-        if id == 0 {
-            self.require_player()?;
-        }
-        Ok((id, self.body(id).ok_or("Спрайт не найден")?))
+    pub(crate) fn has_loop(&self) -> bool {
+        self.events.stage.frame.is_some()
+            || self.events.tasks.has_pending()
+            || self.objects.iter().any(|o| {
+                o.handlers.needs_frames() || o.blink_us > 0 || (!o.platform && o.body.physical())
+            })
     }
 
+    // Out-of-range values from a stale host are clamped, not rejected.
+    pub(crate) fn set_pointer(&mut self, x: f64, y: f64, down: bool) {
+        self.pointer = (x.clamp(0.0, self.width), y.clamp(0.0, self.height), down);
+    }
+
+    // Physics for every non-platform body in number order, then contacts.
+    // Bodies move one after another, each against the others' new places.
     fn advance_bodies(&mut self, dt: f64) {
-        self.world.advance(dt);
-        for sprite in &mut self.sprites {
-            sprite.body.advance(&self.world.terrain, dt, &mut []);
+        let movers: Vec<u32> = self
+            .objects
+            .iter()
+            .filter(|o| !o.platform && o.body.physical())
+            .map(|o| o.id)
+            .collect();
+        for id in movers {
+            let terrain = self.terrain_for(id);
+            if let Some(object) = self.objects.get_mut(id) {
+                object.body.advance(&terrain, dt);
+            }
+            self.objects.relocalize(id);
         }
     }
 
-    fn require_player(&self) -> Result<(), String> {
-        if (self.neutral || self.events.has_frames())
-            && (self.events.active.is_some_and(|id| id != 0) || !self.events.hero)
+    fn camera(&mut self) -> Rect {
+        let (w, h) = self.view;
+        if let Some(body) = self
+            .follow
+            .and_then(|id| self.objects.get(id))
+            .map(|o| &o.body)
         {
-            return Err("Эта команда доступна только для явно добавленного героя №0.".into());
+            self.camera = (
+                (body.x - w * 0.5).clamp(0.0, self.width - w),
+                (body.y - h * 0.5).clamp(0.0, self.height - h),
+            );
         }
-        Ok(())
+        Rect {
+            x: self.camera.0,
+            y: self.camera.1,
+            width: w,
+            height: h,
+        }
     }
 
-    pub(crate) fn append_actor_metadata(&self, out: &mut String) {
-        self.events.append_frame(out);
-        self.actors.append_frame(out);
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn write_frame(&self, out: &mut impl Write) -> io::Result<()> {
-        // Encode text so one script-controlled label always occupies one protocol line.
-        let mut label = String::new();
-        for byte in self.text.bytes() {
-            let _ = write!(label, "{byte:02x}");
+    /// One JSON frame: the world, the camera and every live object.
+    pub(crate) fn render(
+        &mut self,
+        has_loop: bool,
+        output: &[String],
+        errors: &[String],
+    ) -> String {
+        let camera = self.camera();
+        let sounds = std::mem::take(&mut self.sounds);
+        let terrain = self.terrain();
+        let mut out = format!(
+            r#"{{"ok":true,"has_loop":{has_loop},"world":{{"width":{},"height":{}}},"camera":{{"x":{},"y":{},"width":{},"height":{}}},"#,
+            self.width, self.height, camera.x, camera.y, camera.width, camera.height
+        );
+        if let Some(id) = &self.background {
+            let _ = write!(out, r#""background":{},"#, crate::json_str(id));
         }
-        let world = &self.world;
-        writeln!(
+        out.push_str(r#""objects":["#);
+        for (i, o) in self.objects.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            let b = &o.body;
+            let _ = write!(
+                out,
+                r#"{{"id":{},"shape":"{}","costume":{},"x":{},"y":{},"w":{},"h":{},"visible":{},"blink":{},"flip":{},"click":{}"#,
+                o.id,
+                if o.shape == objects::Shape::Rect {
+                    "rect"
+                } else {
+                    "sprite"
+                },
+                crate::json_str(&o.costume),
+                b.x,
+                b.y,
+                b.hw * 2.0,
+                b.hh * 2.0,
+                o.visible,
+                o.blink_us > 0,
+                o.flip,
+                o.handlers.click.is_some()
+            );
+            if o.origin != o.id {
+                let _ = write!(out, r#","origin":{}"#, o.origin);
+            }
+            if let Some(parent) = o.parent {
+                let _ = write!(out, r#","parent":{parent}"#);
+            }
+            // Drawn with the accumulated rotation and scale of all ancestors.
+            let (_, _, angle, scale) = self.objects.frame(o.id);
+            if angle.rem_euclid(360.0) != 0.0 {
+                let _ = write!(out, r#","angle":{}"#, angle.rem_euclid(360.0));
+            }
+            if scale != 1.0 {
+                let _ = write!(out, r#","scale":{scale}"#);
+            }
+            if let Some(name) = &o.name {
+                let _ = write!(out, r#","name":{}"#, crate::json_str(name));
+            }
+            if !o.tags.is_empty() {
+                let tags: Vec<String> = o.tags.iter().cloned().collect();
+                let _ = write!(out, r#","tags":{}"#, crate::json_str_array(&tags));
+            }
+            if !o.platform && b.physical() {
+                let _ = write!(
+                    out,
+                    r#","gravity":{},"vx":{},"vy":{},"grounded":{}"#,
+                    b.gravity,
+                    b.vx,
+                    b.vy,
+                    b.grounded(&terrain)
+                );
+            }
+            out.push('}');
+        }
+        out.push_str("],");
+        if !sounds.is_empty() {
+            let _ = write!(out, r#""sounds":{},"#, crate::json_str_array(&sounds));
+        }
+        let _ = write!(
             out,
-            "{} {} {} {}",
-            world.hero.x,
-            world.hero.y,
-            world.mask(),
-            label
-        )?;
-        out.flush()
+            r#""text":{},"output":{},"error_output":{},"error":""}}"#,
+            crate::json_str(&self.text),
+            crate::json_str_array(output),
+            crate::json_str_array(errors)
+        );
+        out
     }
 }
 
@@ -161,53 +257,33 @@ fn number(value: &Value) -> Result<f64, String> {
     .ok_or_else(|| "Ожидалось конечное число".into())
 }
 
-fn key_pressed(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    let Value::Str(name) = &args[0] else {
-        return Err("баттаммыт принимает имя клавиши".into());
-    };
-    let index = KEYS
-        .iter()
-        .position(|key| *key == name.as_str())
-        .ok_or("Доступные клавиши: Left, Right, Up, Down")?;
-    Ok(Value::Bool(scene.keys & (1 << index) != 0))
-}
-
-fn move_actor(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    let (dx, dy) = (number(&args[0])?, number(&args[1])?);
-    match scene.actor()? {
-        0 => {
-            // Callback declarations can follow setup commands in text/Blockly.
-            // Recheck the final mode before exposing the first frame.
-            if !scene.events.sealed && scene.events.active.is_none() {
-                scene.unowned_setup_move = true;
-            }
-            scene.events.hero = true;
-            scene.world.move_by(dx, dy);
-        }
-        id => {
-            let item = scene
-                .sprites
-                .iter_mut()
-                .find(|s| s.id == id)
-                .ok_or("Спрайт не найден")?;
-            item.body.move_sprite(&scene.world.terrain, dx, dy);
-        }
+fn object_id(value: &Value) -> Result<u32, String> {
+    match value {
+        Value::Handle(id) => u32::try_from(*id).map_err(|_| objects::missing(0)),
+        Value::Int(n) if (1..=i64::from(u32::MAX)).contains(n) => Ok(*n as u32),
+        _ => Err("Нужен объект: его номер или ссылка (о.объект, о.бу, о.хос_оҥор).".into()),
     }
-    Ok(Value::Nil)
 }
 
-fn score(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
-    Ok(Value::Int(scene.world.score() as i64))
+fn target(value: &Value) -> Result<Target, String> {
+    match value {
+        Value::Str(tag) => Ok(Target::Tag(objects::check_word(tag, "Метка")?.to_owned())),
+        other => object_id(other).map(Target::Object),
+    }
 }
 
-fn say(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    let Value::Str(text) = &args[0] else {
-        return Err("суруй принимает строку".into());
-    };
-    scene.text = text.chars().take(120).collect();
-    Ok(Value::Nil)
+fn handle(id: u32) -> Value {
+    Value::Handle(id.into())
 }
 
+fn text_arg<'a>(value: &'a Value, what: &str) -> Result<&'a str, String> {
+    match value {
+        Value::Str(s) => Ok(s.as_str()),
+        _ => Err(format!("{what}: нужен текст")),
+    }
+}
+
+// Raster bytes belong to the browser; the VM only forwards opaque project IDs.
 fn picture(value: &Value) -> Result<Option<String>, String> {
     if let Value::Str(id) = value {
         if id.as_str() == "default" {
@@ -220,15 +296,61 @@ fn picture(value: &Value) -> Result<Option<String>, String> {
     Err("Выберите изображение проекта".into())
 }
 
-// Named appearances belong to actors only. Backgrounds and story locations
-// must not start accepting arbitrary names (or treat a name as a path).
-fn actor_picture(value: &Value) -> Result<Option<String>, String> {
+fn costume(value: &Value) -> Result<String, String> {
     if let Value::Str(id) = value {
-        if matches!(id.as_str(), "fox" | "snowfox") {
-            return Ok(Some(id.as_str().to_owned()));
+        if descriptor::COSTUMES.iter().any(|(builtin, ..)| *builtin == id.as_str()) {
+            return Ok(id.as_str().to_owned());
         }
     }
-    picture(value)
+    Ok(picture(value)?.unwrap_or_else(|| "default".into()))
+}
+
+fn setup_only(scene: &Scene, what: &str) -> Result<(), String> {
+    if scene.events.sealed {
+        return Err(format!(
+            "{what} задаётся при настройке игры, до первого события."
+        ));
+    }
+    Ok(())
+}
+
+// ── Сцена ─────────────────────────────────────────────────────────────────
+
+fn set_world(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    setup_only(scene, "Размер мира")?;
+    let (w, h) = (number(&args[0])?, number(&args[1])?);
+    world::check_world(w, h)?;
+    let terrain = scene.objects.terrain(w, h, None);
+    for object in scene.objects.iter() {
+        object.body.check_inside(&terrain)?;
+    }
+    (scene.width, scene.height) = (w, h);
+    scene.view = (scene.view.0.min(w), scene.view.1.min(h));
+    Ok(Value::Nil)
+}
+
+fn set_view(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let (w, h) = (number(&args[0])?, number(&args[1])?);
+    if !(MIN_VIEW..=MAX_VIEW.min(scene.width)).contains(&w)
+        || !(MIN_VIEW..=MAX_VIEW.min(scene.height)).contains(&h)
+        || w.fract() != 0.0
+        || h.fract() != 0.0
+    {
+        return Err("камера: целые размеры 96…1024, не больше мира".into());
+    }
+    scene.view = (w, h);
+    Ok(Value::Nil)
+}
+
+fn follow(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    if matches!(args[0], Value::Int(0)) {
+        scene.follow = None;
+        return Ok(Value::Nil);
+    }
+    let id = object_id(&args[0])?;
+    scene.objects.require(id)?;
+    scene.follow = Some(id);
+    Ok(Value::Nil)
 }
 
 fn set_background(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
@@ -236,148 +358,19 @@ fn set_background(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     Ok(Value::Nil)
 }
 
-fn set_costume(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    scene.costume = actor_picture(&args[0])?;
-    scene.events.hero = true;
+fn say(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    scene.text = text_arg(&args[0], "суруй")?.chars().take(120).collect();
     Ok(Value::Nil)
-}
-
-fn place_hero(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    scene.world.place(number(&args[0])?, number(&args[1])?)?;
-    scene.events.hero = true;
-    Ok(Value::Nil)
-}
-
-fn place_sprite(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    let id = match args[0] {
-        Value::Int(id @ 1..=16) => id as u8,
-        _ => return Err("Спрайт: нужен целый номер от 1 до 16".into()),
-    };
-    let asset = actor_picture(&args[1])?.unwrap_or_else(|| "default".into());
-    let (x, y) = (number(&args[2])?, number(&args[3])?);
-    scene.world.check_position(x, y)?;
-    let mut body = Body::new(x, y, SPRITE_HIT_HALF_SIZE);
-    if let Some(item) = scene.sprites.iter_mut().find(|sprite| sprite.id == id) {
-        // Placement resets velocity but retains the actor's explicit gravity.
-        if item.body.gravity > 0.0 {
-            body.check_fit(&scene.world.terrain)?;
-            body.set_gravity(item.body.gravity)?;
-        }
-        *item = Sprite { id, asset, body };
-    } else {
-        scene.sprites.push(Sprite { id, asset, body });
-    }
-    Ok(Value::Nil)
-}
-
-fn blank_scene(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
-    if scene.events.sealed
-        || scene.neutral
-        || scene.explicit_level
-        || scene.events.hero
-        || !scene.sprites.is_empty()
-        || !scene.world.coins.is_empty()
-    {
-        return Err("Поставьте «Пустую сцену» один раз в начале настройки, до объектов.".into());
-    }
-    // A declaration, not a second start event. Never clear user objects.
-    scene.neutral = true;
-    Ok(Value::Nil)
-}
-
-fn new_scene(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    scene.world = World::empty(number(&args[0])?, number(&args[1])?)?;
-    scene.events.hero = true;
-    scene.explicit_level = true;
-    scene.text.clear();
-    scene.sprites.clear();
-    scene.sounds.clear();
-    scene.wardrobes = costumes::Wardrobes::default();
-    scene.actors.reset_labels();
-    Ok(Value::Nil)
-}
-
-fn new_world(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    scene.world = World::level(
-        number(&args[0])?,
-        number(&args[1])?,
-        number(&args[2])?,
-        number(&args[3])?,
-    )?;
-    scene.events.hero = true;
-    scene.explicit_level = true;
-    scene.text.clear();
-    scene.sprites.clear();
-    scene.sounds.clear();
-    scene.wardrobes = costumes::Wardrobes::default();
-    scene.actors.reset_labels();
-    Ok(Value::Nil)
-}
-
-fn set_camera(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    scene.world.set_view(number(&args[0])?, number(&args[1])?)?;
-    Ok(Value::Nil)
-}
-
-fn add_coin(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    scene.world.add_coin(number(&args[0])?, number(&args[1])?)?;
-    Ok(Value::Nil)
-}
-
-fn add_platform(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    scene.world.add_platform(
-        number(&args[0])?,
-        number(&args[1])?,
-        number(&args[2])?,
-        number(&args[3])?,
-    )?;
-    for sprite in &scene.sprites {
-        if sprite.body.gravity > 0.0 {
-            if let Err(reason) = sprite.body.check_fit(&scene.world.terrain) {
-                scene.world.terrain.platforms.pop();
-                return Err(reason);
-            }
-        }
-    }
-    Ok(Value::Nil)
-}
-
-fn actor_box(scene: &Scene, id: u8) -> Option<(f64, f64, f64)> {
-    if !scene.events.is_visible(id) {
-        return None;
-    }
-    let body = scene.body(id)?;
-    Some((body.x, body.y, body.half))
-}
-
-fn pos_x(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
-    Ok(Value::Float(scene.position()?.0))
-}
-
-fn pos_y(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
-    Ok(Value::Float(scene.position()?.1))
-}
-
-fn is_grounded(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
-    let (id, body) = scene.own_body()?;
-    Ok(Value::Bool(
-        (id == 0 || body.gravity > 0.0) && body.grounded(&scene.world.terrain),
-    ))
 }
 
 fn play_sound(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    let Value::Str(name) = &args[0] else {
-        return Err("тыас принимает название звука".into());
-    };
-    let canonical = match name.as_str() {
+    let canonical = match text_arg(&args[0], "тыас")? {
         "монета" | "coin" => "монета",
         "ыстан" | "прыжок" | "jump" => "ыстан",
         "кыайыы" | "победа" | "win" => "кыайыы",
         "охтуу" | "удар" | "hit" => "охтуу",
         "баттаа" | "клик" | "click" => "баттаа",
-        _ => {
-            return Err("Доступные звуки: монета, ыстан, кыайыы, охтуу, баттаа".into());
-        }
+        _ => return Err("Звуки: монета, ыстан, кыайыы, охтуу, баттаа".into()),
     };
     if scene.sounds.len() < MAX_SOUNDS_PER_FRAME {
         scene.sounds.push(canonical.to_owned());
@@ -385,77 +378,451 @@ fn play_sound(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     Ok(Value::Nil)
 }
 
-fn physics(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    let Value::Int(id @ 0..=16) = args[0] else {
-        return Err("Физика: выберите объект №0…16.".into());
+// ── Объекты ───────────────────────────────────────────────────────────────
+
+fn declare(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let Value::Int(id) = args[0] else {
+        return Err("Номер объекта: целое число".into());
     };
-    set_body_gravity(scene, id as u8, number(&args[1])?)
+    let id = u32::try_from(id).map_err(|_| "Номер объекта: целое от 1 до 999".to_string())?;
+    let (look, x, y) = (costume(&args[1])?, number(&args[2])?, number(&args[3])?);
+    let terrain = scene.terrain();
+    scene.objects.declare(&terrain, id, look, x, y)?;
+    Ok(Value::Nil)
 }
 
-fn set_body_gravity(scene: &mut Scene, id: u8, value: f64) -> Result<Value, String> {
-    if id == 0 {
-        if !scene.events.hero {
-            return Err("Перед включением физики сначала добавьте героя №0.".into());
+fn platform(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let rect = Rect {
+        x: number(&args[0])?,
+        y: number(&args[1])?,
+        width: number(&args[2])?,
+        height: number(&args[3])?,
+    };
+    let terrain = scene.terrain();
+    // A new platform may not swallow a physical body that already stands there.
+    let probe = Terrain {
+        width: terrain.width,
+        height: terrain.height,
+        platforms: vec![rect],
+    };
+    let blocked = scene
+        .objects
+        .iter()
+        .any(|o| !o.platform && o.body.physical() && o.body.check_fit(&probe).is_err());
+    if blocked {
+        return Err("Платформа накрыла бы объект с физикой. Сдвиньте её.".into());
+    }
+    Ok(handle(scene.objects.platform(&terrain, rect)?))
+}
+
+fn set_name(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = object_id(&args[0])?;
+    let raw = text_arg(&args[1], "Имя")?;
+    let name = raw.trim();
+    if name.is_empty()
+        || name.chars().count() > 24
+        || !raw
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+    {
+        return Err("Имя: от 1 до 24 знаков — буквы, цифры, пробел, - или _.".into());
+    }
+    let key = name.to_lowercase();
+    if scene
+        .objects
+        .iter()
+        .any(|o| o.id != id && o.name.as_ref().is_some_and(|n| n.to_lowercase() == key))
+    {
+        return Err("Это имя уже занято. Выберите другое.".into());
+    }
+    scene.objects.require_mut(id)?.name = Some(name.to_owned());
+    Ok(Value::Nil)
+}
+
+fn add_tag(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = object_id(&args[0])?;
+    let tag = text_arg(&args[1], "Метка")?.to_owned();
+    scene.objects.require_mut(id)?.add_tag(&tag)?;
+    Ok(Value::Nil)
+}
+
+fn add_costume(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = object_id(&args[0])?;
+    let look = costume(&args[1])?;
+    scene.objects.require_mut(id)?.add_costume(look)?;
+    Ok(Value::Nil)
+}
+
+fn physics(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = object_id(&args[0])?;
+    let g = number(&args[1])?;
+    scene.with_body(id, |body, terrain| body.set_gravity(terrain, g))?;
+    Ok(Value::Nil)
+}
+
+fn solid(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = object_id(&args[0])?;
+    scene.with_body(id, |body, terrain| body.set_solid(terrain, true))?;
+    Ok(Value::Nil)
+}
+
+fn hitbox(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = object_id(&args[0])?;
+    let (w, h) = (number(&args[1])?, number(&args[2])?);
+    scene.with_body(id, |body, terrain| body.resize(terrain, w, h))?;
+    Ok(Value::Nil)
+}
+
+fn object(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = object_id(&args[0])?;
+    scene.objects.require(id)?;
+    Ok(handle(id))
+}
+
+fn clone(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let source = object_id(&args[0])?;
+    let created = scene.objects.clone_of(source)?;
+    // Before the start, `events::begin` attaches handlers and queues copies.
+    if scene.events.sealed {
+        scene.events.spawned.extend(created.iter().copied());
+    }
+    Ok(handle(created[0]))
+}
+
+fn delete(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = object_id(&args[0])?;
+    let removed = scene
+        .objects
+        .remove(id)
+        .ok_or_else(|| objects::missing(id))?;
+    for gone in removed {
+        scene.events.tasks.cancel(gone);
+        scene.events.spawned.retain(|&s| s != gone);
+        if scene.events.active == Some(gone) {
+            scene.events.stop = true;
         }
-        scene.world.set_gravity(value)?;
-    } else {
-        let sprite = scene
-            .sprites
-            .iter_mut()
-            .find(|s| s.id == id)
-            .ok_or_else(|| format!("Перед включением физики добавьте спрайт №{id}."))?;
-        if value > 0.0 {
-            sprite.body.check_fit(&scene.world.terrain)?;
-        }
-        sprite.body.set_gravity(value)?;
     }
     Ok(Value::Nil)
 }
 
-fn gravity(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    let value = number(&args[0])?;
-    if let Some(id) = scene.events.active {
-        return set_body_gravity(scene, id, value);
+fn set_parent(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = object_id(&args[0])?;
+    let parent = match args[1] {
+        Value::Int(0) | Value::Nil => None,
+        ref other => Some(object_id(other)?),
+    };
+    scene.objects.set_parent(id, parent)?;
+    Ok(Value::Nil)
+}
+
+fn find_child(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = object_id(&args[0])?;
+    scene.objects.require(id)?;
+    let name = text_arg(&args[1], "Имя")?;
+    Ok(scene.objects.find(id, name).map_or(Value::Nil, handle))
+}
+
+fn turn(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let degrees = number(&args[0])?;
+    let id = scene.me()?;
+    let o = scene.objects.require_mut(id)?;
+    o.angle = (o.angle + degrees).rem_euclid(360.0);
+    scene.objects.sync(id);
+    Ok(Value::Nil)
+}
+
+fn resize(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let percent = number(&args[0])?;
+    if !(1.0..=1000.0).contains(&percent) {
+        return Err("Размер: от 1 до 1000 процентов.".into());
     }
-    // Preserve the explicit legacy hero-gravity shorthand at setup.
-    scene.require_player()?;
-    scene.world.set_gravity(value)?;
-    scene.events.hero = true;
+    let id = scene.me()?;
+    scene.objects.require_mut(id)?.scale = percent / 100.0;
+    scene.objects.sync(id);
+    Ok(Value::Nil)
+}
+
+// ── Текущий объект ────────────────────────────────────────────────────────
+
+fn move_me(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let (dx, dy) = (number(&args[0])?, number(&args[1])?);
+    let id = scene.me()?;
+    scene.with_body(id, |body, terrain| {
+        body.step(terrain, dx, dy);
+        Ok(())
+    })?;
+    Ok(Value::Nil)
+}
+
+fn goto(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let (x, y) = (number(&args[0])?, number(&args[1])?);
+    let id = scene.me()?;
+    scene.with_body(id, |body, terrain| body.teleport(terrain, x, y))?;
+    Ok(Value::Nil)
+}
+
+fn face(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let left = match text_arg(&args[0], "Направление")? {
+        "хаҥас" | "влево" | "Left" => true,
+        "уҥа" | "вправо" | "Right" => false,
+        _ => return Err("Направление: «хаҥас» (влево) или «уҥа» (вправо).".into()),
+    };
+    scene.me_mut()?.flip = left;
     Ok(Value::Nil)
 }
 
 fn jump(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     let speed = number(&args[0])?;
-    if let Some(id @ 1..=16) = scene.events.active {
-        let sprite = scene
-            .sprites
-            .iter_mut()
-            .find(|s| s.id == id)
-            .ok_or("Спрайт не найден")?;
-        if sprite.body.gravity == 0.0 {
-            return Err("Для прыжка выберите героя №0 или включите физику этого спрайта.".into());
-        }
-        sprite.body.jump(&scene.world.terrain, speed)?;
-    } else {
-        scene.require_player()?;
-        scene.world.jump(speed)?;
-        scene.events.hero = true;
-    }
+    let id = scene.me()?;
+    scene.with_body(id, |body, terrain| body.jump(terrain, speed))?;
     Ok(Value::Nil)
 }
 
-fn target_dx(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
-    scene.require_player()?;
-    Ok(Value::Float(scene.world.nearest_coin_delta().0))
+fn wear(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let look = costume(&args[0])?;
+    let object = scene.me_mut()?;
+    if !object.costumes.contains(&look) {
+        return Err("Сначала добавьте этот костюм объекту (ойуу_эп).".into());
+    }
+    object.costume = look;
+    Ok(Value::Nil)
 }
 
-fn target_dy(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
-    scene.require_player()?;
-    Ok(Value::Float(scene.world.nearest_coin_delta().1))
+fn next_costume(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    let object = scene.me_mut()?;
+    let index = object
+        .costumes
+        .iter()
+        .position(|c| *c == object.costume)
+        .unwrap_or(0);
+    object.costume = object.costumes[(index + 1) % object.costumes.len()].clone();
+    Ok(Value::Nil)
+}
+
+// ── Датчики ───────────────────────────────────────────────────────────────
+
+fn this(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    Ok(handle(scene.me()?))
+}
+
+fn other(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    let id = scene
+        .events
+        .other
+        .ok_or("о.атына() работает только в событии касания.")?;
+    Ok(if scene.objects.get(id).is_some() {
+        handle(id)
+    } else {
+        Value::Nil
+    })
+}
+
+fn exists(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Bool(
+        object_id(&args[0]).is_ok_and(|id| scene.objects.get(id).is_some()),
+    ))
+}
+
+fn tag_arg(value: &Value) -> Result<String, String> {
+    Ok(objects::check_word(text_arg(value, "Метка")?, "Метка")?.to_owned())
+}
+
+fn count(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let tag = tag_arg(&args[0])?;
+    Ok(Value::Int(
+        scene
+            .objects
+            .iter()
+            .filter(|o| o.tags.contains(&tag))
+            .count() as i64,
+    ))
+}
+
+fn nearest(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let tag = tag_arg(&args[0])?;
+    let me = scene.objects.require(scene.me()?)?;
+    let (x, y) = (me.body.x, me.body.y);
+    let best = scene
+        .objects
+        .iter()
+        .filter(|o| o.id != me.id && o.present() && o.tags.contains(&tag))
+        .min_by(|a, b| {
+            let d = |o: &Object| (o.body.x - x).powi(2) + (o.body.y - y).powi(2);
+            d(a).total_cmp(&d(b)).then(a.id.cmp(&b.id))
+        });
+    Ok(best.map_or(Value::Nil, |o| handle(o.id)))
+}
+
+fn key_pressed(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let name = text_arg(&args[0], "баттаммыт")?;
+    let index = KEYS
+        .iter()
+        .position(|key| *key == name)
+        .ok_or("Клавиши: Left, Right, Up, Down, Space, W, A, S, D")?;
+    Ok(Value::Bool(scene.keys & (1 << index) != 0))
+}
+
+fn my_body(scene: &Scene) -> Result<&world::Body, String> {
+    Ok(&scene.objects.require(scene.me()?)?.body)
+}
+
+fn pos_x(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(my_body(scene)?.x))
+}
+
+fn pos_y(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(my_body(scene)?.y))
 }
 
 fn velocity_y(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
-    Ok(Value::Float(scene.own_body()?.1.vy))
+    Ok(Value::Float(my_body(scene)?.vy))
+}
+
+fn grounded(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    let terrain = scene.terrain_for(scene.me()?);
+    Ok(Value::Bool(my_body(scene)?.grounded(&terrain)))
+}
+
+/// Present objects only: hidden or blinking ones never touch anything.
+fn touches(scene: &Scene, id: u32, target: &Target) -> Result<bool, String> {
+    let me = scene.objects.require(id)?;
+    if let Target::Object(other) = target {
+        scene.objects.require(*other)?;
+    }
+    Ok(me.present()
+        && scene
+            .objects
+            .iter()
+            .any(|o| o.id != id && o.present() && o.matches(target) && me.body.touches(&o.body)))
+}
+
+fn touching(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let target = target(&args[0])?;
+    Ok(Value::Bool(touches(scene, scene.me()?, &target)?))
+}
+
+fn pair(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = object_id(&args[0])?;
+    let target = target(&args[1])?;
+    Ok(Value::Bool(touches(scene, id, &target)?))
+}
+
+fn pointer_x(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(scene.pointer.0))
+}
+
+fn pointer_y(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(scene.pointer.1))
+}
+
+fn pointer_down(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    Ok(Value::Bool(scene.pointer.2))
+}
+
+// ── Свойства через ссылку: лиса.x, лиса.vx = 120, лиса.очко += 1 ─────────
+
+fn read_field(scene: &mut Scene, id: u32, name: &str) -> Result<Value, String> {
+    let object = scene.objects.require(id)?;
+    let b = &object.body;
+    Ok(match name {
+        "x" => Value::Float(b.x),
+        "y" => Value::Float(b.y),
+        "vx" => Value::Float(b.vx),
+        "vy" => Value::Float(b.vy),
+        "номер" | "id" => Value::Int(id.into()),
+        "ойуу" | "костюм" => Value::Str(Arc::new(object.costume.clone())),
+        "көстөр" | "видим" => Value::Bool(object.visible),
+        "аат" | "имя" => object
+            .name
+            .clone()
+            .map_or(Value::Nil, |n| Value::Str(Arc::new(n))),
+        "ийэтэ" | "родитель" => object.parent.map_or(Value::Nil, handle),
+        "оҕолоро" | "дети" => Value::Array(Arc::new(Mutex::new(
+            object.children.iter().map(|c| handle(*c)).collect(),
+        ))),
+        "эргиир" | "угол" => Value::Float(object.angle),
+        "кээмэй" | "масштаб" => Value::Float(object.scale * 100.0),
+        _ => object.props.get(name).cloned().ok_or_else(|| {
+            format!("У объекта №{id} нет свойства «{name}». Сначала присвойте его.")
+        })?,
+    })
+}
+
+fn write_field(scene: &mut Scene, id: u32, name: &str, value: Value) -> Result<(), String> {
+    match name {
+        "x" | "y" => {
+            let n = number(&value)?;
+            scene.with_body(id, |body, terrain| {
+                let (x, y) = if name == "x" {
+                    (n, body.y)
+                } else {
+                    (body.x, n)
+                };
+                body.teleport(terrain, x, y)
+            })
+        }
+        "vx" | "vy" => {
+            let n = number(&value)?;
+            if n.abs() > 10_000.0 {
+                return Err("Скорость: не больше 10000 пикселей/с.".into());
+            }
+            let body = &mut scene.objects.require_mut(id)?.body;
+            if name == "vx" {
+                body.vx = n;
+            } else {
+                body.vy = n;
+            }
+            Ok(())
+        }
+        "ойуу" | "костюм" => {
+            let look = costume(&value)?;
+            let object = scene.objects.require_mut(id)?;
+            object.add_costume(look.clone())?;
+            object.costume = look;
+            Ok(())
+        }
+        "көстөр" | "видим" => {
+            let Value::Bool(on) = value else {
+                return Err("көстөр: нужно сөп или сыыһа".into());
+            };
+            let object = scene.objects.require_mut(id)?;
+            object.visible = on;
+            object.blink_us = 0;
+            Ok(())
+        }
+        "эргиир" | "угол" => {
+            let n = number(&value)?;
+            scene.objects.require_mut(id)?.angle = n.rem_euclid(360.0);
+            scene.objects.sync(id);
+            Ok(())
+        }
+        "кээмэй" | "масштаб" => {
+            let n = number(&value)?;
+            if !(1.0..=1000.0).contains(&n) {
+                return Err("Размер: от 1 до 1000 процентов.".into());
+            }
+            scene.objects.require_mut(id)?.scale = n / 100.0;
+            scene.objects.sync(id);
+            Ok(())
+        }
+        "ийэтэ" | "родитель" => {
+            let parent = match value {
+                Value::Nil => None,
+                other => Some(object_id(&other)?),
+            };
+            scene.objects.set_parent(id, parent)
+        }
+        "номер" | "id" | "аат" | "имя" | "оҕолоро" | "дети" => {
+            Err(format!("Свойство «{name}» только для чтения."))
+        }
+        _ => scene.objects.require_mut(id)?.set_prop(name, value),
+    }
+}
+
+fn field_args(args: &[Value]) -> Result<(u32, &str), String> {
+    let id = object_id(&args[0])?;
+    let name = text_arg(&args[1], "Свойство")?;
+    Ok((id, name))
 }
 
 pub(crate) fn install(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) {
@@ -486,12 +853,17 @@ pub(crate) fn install(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) {
                         ));
                     }
                 }
-                let mut scene = scene.lock().map_err(|_| "Сцена недоступна")?;
+                let mut scene = scene.lock().map_err(|_| LOCK)?;
                 let result = (cmd.handler)(&mut scene, args)?;
                 if let Some(delay) = scene.events.tasks.wait_us.take() {
                     vm.suspend_callback(delay)?;
+                } else if scene.events.stop {
+                    // End the script that deleted its own object. Inside a
+                    // nested helper call a pause is impossible; the object is
+                    // gone anyway and later commands report that.
+                    let _ = vm.suspend_callback(0);
                 }
-                debug_assert!(cmd.result.accepts(&result));
+                debug_assert!(cmd.result.accepts(&result) || cmd.result == descriptor::Kind::Void);
                 Ok(result)
             })
         })
@@ -513,57 +885,57 @@ pub(crate) fn install(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) {
             })),
         );
     }
+    let (read, write) = (scene.clone(), scene.clone());
+    vm.set_handle_access(
+        move |_, args| {
+            let (id, name) = field_args(args)?;
+            let mut scene = read.lock().map_err(|_| LOCK)?;
+            read_field(&mut scene, id, name)
+        },
+        move |_, args| {
+            let (id, name) = field_args(args)?;
+            let mut scene = write.lock().map_err(|_| LOCK)?;
+            write_field(&mut scene, id, name, args[2].clone())?;
+            Ok(Value::Nil)
+        },
+    );
 }
 
-pub(crate) fn callback(vm: &Vm) -> Option<Value> {
-    vm.get_global("саҕырат")
-        .or_else(|| vm.get_global("саҥарт"))
-        .or_else(|| vm.get_global("обновить"))
-}
-
-// A child can put gravity on a start-only stack and see the fall without
-// first writing an empty tick handler. Static scenes keep their old semantics.
-pub(crate) fn has_loop(scene: &Arc<Mutex<Scene>>, callback: &Option<Value>) -> bool {
-    callback.is_some()
-        || scene.lock().is_ok_and(|s| {
-            s.world.hero.gravity > 0.0
-                || s.sprites.iter().any(|s| s.body.gravity > 0.0)
-                || s.events.needs_frames()
-                || s.actors.has_listeners()
-        })
-}
-
-// One callback per input frame, not per physics substep. Never hold the
-// scene lock while the VM runs: its host functions take that same lock.
+/// Order of one step: input and clocks, ready continuations, click, frame
+/// scripts (stage first, then by number), copies and messages, physics,
+/// contact snapshot, contact handlers, copies and messages again.
+/// Never hold the scene lock while the VM runs: host functions take it.
 pub(crate) fn tick(
     vm: &mut Vm,
     scene: &Arc<Mutex<Scene>>,
-    callback: Option<&Value>,
-    keys: u8,
+    keys: u16,
     dt: f64,
-    click: Option<u8>,
+    click: Option<u32>,
 ) -> Result<(), String> {
-    scene.lock().map_err(|_| "Сцена недоступна")?.keys = keys;
-    handlers::advance(vm, scene, dt, click)?;
-    if let Some(callback) = callback {
-        vm.call_value(callback.clone(), vec![Value::Float(dt)])?;
-    }
-    // Due stacks, click and tick have yielded or returned. Deliver before physics.
-    let mut budget = signals::Budget::default();
-    signals::drain(vm, scene, &mut budget)?;
+    scene.lock().map_err(|_| LOCK)?.keys = keys;
+    events::advance(vm, scene, dt, click)?;
+    let mut budget = events::Budget::default();
+    events::drain(vm, scene, &mut budget)?;
     let entered = {
-        let mut scene = scene.lock().map_err(|_| "Сцена недоступна")?;
+        let mut scene = scene.lock().map_err(|_| LOCK)?;
         scene.advance_bodies(dt);
-        actors::sample(&mut scene)
+        events::sample(&mut scene)
     };
     if !entered.is_empty() {
-        for (owner, callback) in entered {
-            handlers::invoke(vm, scene, owner, callback)?;
-        }
-        // Reuse the same input-step cascade limit, even across both boundaries.
-        signals::drain(vm, scene, &mut budget)?;
+        events::react(vm, scene, entered)?;
+        events::drain(vm, scene, &mut budget)?;
     }
     Ok(())
+}
+
+/// Compile, run the setup and seal the events. Shared by Studio and the CLI.
+pub(crate) fn start(
+    vm: &mut Vm,
+    scene: &Arc<Mutex<Scene>>,
+    program: taas_bytecode::value::FunctionObj,
+) -> Result<(), String> {
+    vm.run(program)?;
+    events::begin(vm, scene)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -581,43 +953,38 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     vm.set_step_limit(Some(30_000));
     install(&mut vm, &scene);
-    vm.run(program).map_err(|error| diagnostic(&vm, error))?;
-    handlers::begin(&mut vm, &scene).map_err(|error| diagnostic(&vm, error))?;
-    let callback = callback(&vm);
-    if !has_loop(&scene, &callback) {
-        return Err(
-            "Добавьте событие спрайта о.кадр(номер, функция) или общую функцию саҕырат(dt)".into(),
-        );
+    start(&mut vm, &scene, program).map_err(|error| diagnostic(&vm, error))?;
+    let has_loop = scene.lock().map_err(|_| LOCK)?.has_loop();
+    if !has_loop {
+        return Err("В игре нет ни одного события кадра, клика, касания или физики.".into());
     }
     let mut stdout = io::stdout().lock();
-    scene
-        .lock()
-        .map_err(|_| "Сцена недоступна")?
-        .write_frame(&mut stdout)
-        .map_err(|e| e.to_string())?;
+    let mut frame = |vm: &mut Vm| -> Result<(), String> {
+        let (output, errors) = (vm.take_output(), vm.take_error_output());
+        let text = scene
+            .lock()
+            .map_err(|_| LOCK)?
+            .render(true, &output, &errors);
+        writeln!(stdout, "{text}")
+            .and_then(|_| stdout.flush())
+            .map_err(|e| e.to_string())
+    };
+    frame(&mut vm)?;
     for line in io::stdin().lock().lines() {
         let keys = line
             .map_err(|e| e.to_string())?
-            .parse::<u8>()
+            .trim()
+            .parse::<u16>()
             .ok()
-            .filter(|n| *n <= 15)
-            .ok_or("Ожидалась маска клавиш от 0 до 15")?;
-        tick(&mut vm, &scene, callback.as_ref(), keys, 0.08, None)
-            .map_err(|error| diagnostic(&vm, error))?;
-        vm.take_output();
-        vm.take_error_output();
-        scene
-            .lock()
-            .map_err(|_| "Сцена недоступна")?
-            .write_frame(&mut stdout)
-            .map_err(|e| e.to_string())?;
+            .filter(|n| *n <= MAX_KEY_MASK)
+            .ok_or("Ожидалась маска клавиш от 0 до 511")?;
+        tick(&mut vm, &scene, keys, 0.08, None).map_err(|error| diagnostic(&vm, error))?;
+        frame(&mut vm)?;
     }
     Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn diagnostic(vm: &Vm, fallback: String) -> String {
-    vm.last_diagnostic()
-        .map(|error| error.render())
-        .unwrap_or(fallback)
+fn diagnostic(vm: &Vm, error: String) -> String {
+    vm.last_diagnostic().map_or(error, |d| d.render())
 }

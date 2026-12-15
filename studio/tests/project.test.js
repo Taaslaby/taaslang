@@ -5,6 +5,20 @@ import { localProject, projectTitle, readLocalProject, sameTitle, suggestCopy } 
 import { checkManifest, encodeProject, MAX_BYTES, MAX_PROJECT_BYTES, parseProject } from '../src/project/bundle-format.js';
 import { requireModules } from '../src/modules/registry.js';
 
+test('Старый черновик: перенос не перезаписывает слот, правка обновляет только свою копию', () => {
+  let slot = 'old';
+  const session = createSession(() => ({ getItem: () => slot, setItem: (_, value) => { slot = value; } }));
+  assert.equal(session.start('new', 'old').continue, false);
+  session.change('new');
+  assert.equal(slot, 'old');
+  assert.equal(session.change('edited').dirty, false);
+  assert.equal(slot, 'edited');
+  slot = 'other-tab';
+  assert.equal(session.start('new', 'old').continue, true);
+  assert.equal(session.change('edited-again').replace, true);
+  assert.equal(slot, 'other-tab');
+});
+
 test('Панель: экспорт текста подключается без Blockly, проекта, DOM и Worker', async () => {
   assert.equal(typeof (await import('../src/ui/controls.js')).mountControls, 'function');
 });

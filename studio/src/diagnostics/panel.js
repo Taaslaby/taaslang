@@ -1,4 +1,5 @@
 import { createChecker } from './checker.js';
+import { revealBlock } from '../blockly/reveal.js';
 
 export function mountDiagnostics({ B, workspace, runtime, t }) {
   const panel = document.getElementById('diagnostics');
@@ -6,11 +7,7 @@ export function mountDiagnostics({ B, workspace, runtime, t }) {
 
   function reveal(id) {
     const block = workspace.getBlockById(id);
-    if (!block) return;
-    workspace.getToolbox()?.clearSelection();
-    workspace.centerOnBlock(id, true);
-    B.getFocusManager().focusNode(block);
-    block.select();
+    revealBlock(B, workspace, block);
   }
 
   function row(item) {

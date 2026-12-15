@@ -8,6 +8,8 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { verifyScene } from './scene-helpers.js';
+import { verifyWorkbench } from './workbench-helpers.js';
 import { verifyFirstSprite } from './first-sprite-helpers.js';
 import { verifyFiles } from './file-helpers.js';
 import { verifyDecor } from './decor-helpers.js';
@@ -82,7 +84,7 @@ test('Studio: подсветка, правка в Blockly, файл, игра и
   await page.locator('#btn-run').click();
   await page.waitForSelector('#btn-stop:enabled');
   await page.keyboard.down('ArrowRight');
-  await page.waitForFunction(() => document.querySelector('#score-badge').textContent === '1 / 5');
+  await page.waitForFunction(() => taasStage().objects.filter(o => o.tags?.includes('монета')).length === 4);
   await page.keyboard.up('ArrowRight');
   await page.locator('#btn-stop').click();
 
@@ -240,6 +242,22 @@ test('Studio HTTP: физика объектов, платформа, прыжо
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyBodies(browser, url, true);
+});
+
+test('Studio HTTP: перенос старой игры, мировая иерархия, удаление и Undo без перепривязки', { timeout: 50000 }, async t => {
+  const url = await startStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyScene(browser, url, true);
+});
+
+test('Studio HTTP: владелец стопки, группы скриптов и нижняя панель', { timeout: 50000 }, async t => {
+  const url = await startStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyWorkbench(browser, url, true);
 });
 
 test('Studio HTTP: первый спрайт из пустого проекта, дерево, два костюма, клик, Undo и перенос', { timeout: 65000 }, async t => {

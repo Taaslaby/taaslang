@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { currentGameFixture } from './scene-fixture.js';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -11,12 +12,8 @@ function watchScene() {
     if (this.canvas.id === 'stage-canvas') window.hud = String(text);
     return fillText.call(this, text, ...args);
   };
-  CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
-    if (this.canvas.id === 'stage-canvas' && Math.max(args[2], args[3]) === 24) {
-      window.foxX = args[0] + args[2] / 2;
-    }
-    return drawImage.call(this, image, ...args);
-  };
+  Object.defineProperty(window, 'foxX', { get: () => taasStage().objects.find(o => o.id === 3)?.x });
+  void drawImage;
 }
 
 export async function verifyTouch(browser, url, native = false) {
@@ -44,7 +41,7 @@ export async function verifyTouch(browser, url, native = false) {
   };
   async function choose(id) {
     await sensor.locator('.blocklyDropdownField').click();
-    const label = id ? '^№ ' + id + '$' : '^Таас$';
+    const label = '^№ ' + id + '$';
     await page.locator('.blocklyDropDownDiv .blocklyMenuItem').filter({ hasText: new RegExp(label) }).click();
     await codeHas('о.таарыйар(' + id + ')');
     await ready();
@@ -60,7 +57,7 @@ export async function verifyTouch(browser, url, native = false) {
   const original = await code();
   assert.equal((await download('#btn-download')).toString(), original);
   await page.locator('#btn-file').click();
-  assert.deepEqual(JSON.parse(await download('#btn-save-project')), JSON.parse(await readFile(demo)));
+  assert.deepEqual(JSON.parse(await download('#btn-save-project')), currentGameFixture(await readFile(demo)));
 
   await click('#btn-run');
   await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas' && window.hud?.includes('☆'));
@@ -73,7 +70,7 @@ export async function verifyTouch(browser, url, native = false) {
   await page.keyboard.down('ArrowRight');
   await page.waitForFunction(() => window.hud === '★   ★   ★');
   await page.keyboard.up('ArrowRight');
-  assert.ok(await page.evaluate(() => Math.abs(window.foxX - 312) <= 28));
+  assert.ok(await page.evaluate(() => Math.abs(window.foxX - 312) <= 36));
 
   // The lamp's own click script hides it and later restores contact without moving.
   const box = await page.locator('#stage-canvas').boundingBox();
@@ -85,13 +82,13 @@ export async function verifyTouch(browser, url, native = false) {
   await click('#btn-lang');
 
   const blockId = await sensor.getAttribute('data-id');
-  await choose(0);
+  await choose(3);
   assert.match(await warning.textContent(), /самого себя/);
   assert.equal(await warning.getAttribute('data-block-id'), blockId);
   await warning.click();
   assert.equal(await page.evaluate(() => Blockly.common.getSelected()?.id), blockId);
-  assert.match(await page.locator('.code-line.is-error-focus').textContent(), /о\.таарыйар\(0\)/);
-  await choose(3);
+  assert.match(await page.locator('.code-line.is-error-focus').textContent(), /о\.таарыйар\(3\)/);
+  await choose(9);
   assert.match(await warning.textContent(), /спрайта нет/);
   assert.equal(await warning.getAttribute('data-block-id'), blockId);
   await choose(2);

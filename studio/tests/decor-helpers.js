@@ -57,7 +57,6 @@ export async function verifyDecor(browser, url, native = false) {
       nodes.map(n => n.dataset.treeOwner)), ['1']);
     assert.equal(await p.locator('#sprite-x').inputValue(), '210');
     assert.equal(await p.locator('#sprite-y').inputValue(), '150');
-    assert.ok(await p.locator('#score-badge').isHidden());
     const pixels = await p.locator('#stage-canvas').evaluate(canvas => {
       const ctx = canvas.getContext('2d');
       return [[210, 150], [50, 150], [115, 150], [185, 60]].map(([x, y]) =>
@@ -143,7 +142,6 @@ export async function verifyDecor(browser, url, native = false) {
       if (px[0] === 149 && px[1] === 214 && px[2] === 111) return true;
     }
   });
-  assert.ok(await p.locator('#score-badge').isHidden());
   await click('btn-stop');
   await treeOnly();
   await p.close();
@@ -155,7 +153,7 @@ export async function verifyDecor(browser, url, native = false) {
   await treeOnly();
   await rail().first().click();
   await drag('taas_on_tick', 490, 386);
-  await p.waitForFunction(() => document.getElementById('code-view').textContent.includes('саҕырат'));
+  await p.waitForFunction(() => document.getElementById('code-view').textContent.includes('сцена_кадр'));
   await treeOnly();
   if (out) await writeFile(join(out, 'Decor-tick.taas'), await download('btn-download'));
   await click('btn-run');
@@ -171,7 +169,6 @@ export async function verifyDecor(browser, url, native = false) {
   await click('btn-asset-apply');
   await p.locator('#sprite-inspector[data-empty]').waitFor();
   assert.equal(await p.locator('[data-tree-owner]').count(), 0);
-  assert.ok(await p.locator('#score-badge').isHidden());
   await playStatic();
   await p.mouse.move(500, 300);
   const scene = p.locator('#stage-canvas');

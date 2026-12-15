@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { currentGameFixture } from './scene-fixture.js';
 import { readFile } from 'node:fs/promises';
 
 const file = new URL('../../examples/game/door-costumes.taasbundle', import.meta.url);
@@ -50,7 +51,7 @@ export async function verifyCostumes(browser, url, native = false) {
     await page.goto(url);
     await waitCode('түргэн = 170');
     await readFileInput(buffer);
-    await waitCode('о.ойуу_тал(2)');
+    await waitCode('о.ойуу_тал("png_ba0ecb70fea01602")');
     await page.locator('#diagnostics[aria-busy="false"]').waitFor({ state: 'attached' });
     assert.ok(await page.locator('#diagnostics').isHidden());
     assert.ok(await page.locator('#btn-stop').isDisabled());
@@ -78,7 +79,7 @@ export async function verifyCostumes(browser, url, native = false) {
   assert.ok(await page.evaluate(scene, [1, true]));
   await page.locator('#btn-file').click();
   const before = await download('#btn-save-project');
-  assert.deepEqual(JSON.parse(before), JSON.parse(original));
+  assert.deepEqual(JSON.parse(before), currentGameFixture(original));
   await thumb(3).press('Enter');
   const start = expected.replace('о.спрайт(2, "' + closed.id, 'о.спрайт(2, "' + open.id);
   await waitCode('о.спрайт(2, "' + open.id);
@@ -110,11 +111,11 @@ export async function verifyCostumes(browser, url, native = false) {
   await play(true);
   await play(false);
 
-  await sprite(0);
+  await sprite(3);
   assert.equal(await page.locator('[data-costume]').count(), 1);
   const picker = page.locator('#costume-add');
   await picker.selectOption(key.id);
-  await waitCode('о.ойуу_эп(0, "' + key.id);
+  await waitCode('о.ойуу_эп(3, "' + key.id);
   assert.equal(await thumb(1).getAttribute('aria-pressed'), 'true');
   await picker.focus();
   await page.keyboard.press('Control+z');
@@ -123,17 +124,17 @@ export async function verifyCostumes(browser, url, native = false) {
   await picker.selectOption(key.id);
   await picker.selectOption(ajar.id);
   await thumb(3).click();
-  await waitCode('о.ойуу("' + ajar.id);
+  await waitCode('о.спрайт(3, "' + ajar.id);
   assert.equal(await page.locator('#sprite-look').inputValue(), ajar.id);
   await sprite(2);
   assert.equal(await page.locator('#sprite-look').inputValue(), closed.id);
   assert.equal(await page.locator('[data-costume]').count(), 3);
   await sprite(1);
   assert.equal(await page.locator('[data-costume]').count(), 1);
-  await sprite(0);
+  await sprite(3);
   await page.setViewportSize({ width: 390, height: 844 });
   await thumb(2).click();
-  await waitCode('о.ойуу("' + key.id);
+  await waitCode('о.спрайт(3, "' + key.id);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.close();
   assert.deepEqual(errors, []);

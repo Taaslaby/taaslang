@@ -33,54 +33,102 @@ test('Платформы, касание, координаты и звук ге�
   assert.equal(g.blockToCode(ws.newBlock('taas_game_grounded'))[0], 'о.сиргэ_дуо()');
 });
 
-test('Превью и адаптер кадра переносят платформы и звуки без сбоев в Node', () => {
-  const state = {
-    blocks: {
-      blocks: [{
-        type: 'taas_on_start', id: 's1',
-        inputs: {
-          BODY: {
-            block: {
-              type: 'taas_game_scene', id: 'sc',
-              inputs: {
-                X: { shadow: { type: 'taas_number', fields: { NUM: 60 } } },
-                Y: { shadow: { type: 'taas_number', fields: { NUM: 220 } } },
-              },
-              next: {
-                block: {
-                  type: 'taas_game_platform', id: 'p1',
-                  inputs: {
-                    X: { shadow: { type: 'taas_number', fields: { NUM: 100 } } },
-                    Y: { shadow: { type: 'taas_number', fields: { NUM: 200 } } },
-                    WIDTH: { shadow: { type: 'taas_number', fields: { NUM: 120 } } },
-                    HEIGHT: { shadow: { type: 'taas_number', fields: { NUM: 16 } } },
-                  },
-                  next: {
-                    block: {
-                      type: 'taas_game_sound', id: 'snd',
-                      fields: { SOUND: 'монета' },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      }],
-    },
-  };
-  const preview = previewLevel(state);
-  assert.deepEqual(preview.platforms, [{ x: 100, y: 200, width: 120, height: 16 }]);
+const n = NUM => ({ shadow: { type: 'taas_number', fields: { NUM } } });
+const chain = (...blocks) => blocks.reduceRight((next, block) => ({ block: { ...block, ...(next ? { next } : {}) } }), null);
+const setup = (...blocks) => ({ blocks: { blocks: [{ type: 'taas_on_start', id: 's1', inputs: { BODY: chain(...blocks) } }] } });
 
-  const adapted = gameFrame({
-    x: 60, y: 220,
-    platforms: preview.platforms,
-    sounds: ['монета', 'ыстан'],
-  });
-  assert.deepEqual(adapted.platforms, preview.platforms);
+test('Превью и адаптер кадра: платформа — обычный объект-прямоугольник, звуки без сбоев в Node', () => {
+  const preview = previewLevel(setup(
+    { type: 'taas_game_sprite', id: 'sp', fields: { INDEX: '1', ASSET: 'fox' }, inputs: { X: n(60), Y: n(220) } },
+    { type: 'taas_game_platform', id: 'p1', inputs: { X: n(100), Y: n(200), WIDTH: n(120), HEIGHT: n(16) } },
+    { type: 'taas_game_sound', id: 'snd', fields: { SOUND: 'монета' } },
+  ));
+  assert.deepEqual(preview.objects.map(o => [o.id, o.shape, o.x, o.y, o.w, o.h]),
+    [[1, 'sprite', 60, 220, 32, 32], [1000, 'rect', 160, 208, 120, 16]]);
+
+  const adapted = gameFrame({ objects: preview.objects, sounds: ['монета', 'ыстан'] });
+  assert.equal(adapted.objects.length, 2);
   assert.deepEqual(adapted.sounds, ['монета', 'ыстан']);
+  // Malformed objects are dropped, not drawn at NaN.
+  assert.equal(gameFrame({ objects: [{ id: 1 }, null, { id: 2, x: 5, y: 5 }] }).objects.length, 1);
 
   // Headless safety: never throws without Web Audio.
   playGameSound('монета');
   playGameSounds(adapted.sounds);
+});
+
+test('Рандом, переход в точку, камера и новые клавиши генерируют код Taas', t => {
+  const ws = new Blockly.Workspace();
+  t.after(() => ws.dispose());
+  const g = createTaasGenerator();
+  const random = ws.newBlock('taas_random');
+  assert.equal(g.blockToCode(random)[0], 'түбэһиэх(0, 0)');
+  const a = ws.newBlock('taas_number');
+  a.setFieldValue(1, 'NUM');
+  const b = ws.newBlock('taas_arith');
+  random.getInput('A').connection.connect(a.outputConnection);
+  random.getInput('B').connection.connect(b.outputConnection);
+  assert.equal(g.blockToCode(random)[0], 'түбэһиэх(1, 0 + 0)');
+
+  assert.equal(g.blockToCode(ws.newBlock('taas_game_goto')), 'о.тур(0, 0)\n');
+  const follow = ws.newBlock('taas_game_follow');
+  follow.setFieldValue('2', 'OWNER');
+  assert.equal(g.blockToCode(follow), 'о.камера_батыс(2)\n');
+
+  const key = ws.newBlock('taas_key_pressed');
+  for (const name of ['Space', 'W', 'A', 'S', 'D']) {
+    key.setFieldValue(name, 'KEY');
+    assert.equal(g.blockToCode(key)[0], `о.баттаммыт("${name}")`);
+  }
+});
+
+test('Превью: мир без героя, камера на выбранном объекте', () => {
+  const level = previewLevel(setup(
+    { type: 'taas_game_world', id: 'w', inputs: { WIDTH: n(1280), HEIGHT: n(480) } },
+    { type: 'taas_game_sprite', id: 'sp', fields: { INDEX: '1', ASSET: 'fox' }, inputs: { X: n(1000), Y: n(300) } },
+    { type: 'taas_game_follow', id: 'f', fields: { OWNER: '1' } },
+  ));
+  assert.deepEqual(level.objects.map(o => o.id), [1]);
+  assert.deepEqual(level.camera, { width: 420, height: 300, x: 790, y: 150 });
+  // Following an object declared later is not a literal layout.
+  assert.equal(previewLevel(setup({ type: 'taas_game_follow', id: 'f', fields: { OWNER: '1' } })), null);
+});
+
+test('Поворот, копии, удаление, метки и указатель генерируют код; кадр переносит отражение', async t => {
+  const ws = new Blockly.Workspace();
+  t.after(() => ws.dispose());
+  const g = createTaasGenerator();
+  const face = ws.newBlock('taas_game_face');
+  assert.equal(g.blockToCode(face), 'о.хайыс("хаҥас")\n');
+  face.setFieldValue('уҥа', 'SIDE');
+  assert.equal(g.blockToCode(face), 'о.хайыс("уҥа")\n');
+  const clone = ws.newBlock('taas_game_clone');
+  assert.ok(clone.previousConnection && clone.nextConnection && !clone.outputConnection);
+  assert.equal(g.blockToCode(clone), 'о.хос_оҥор(о.бу())\n');
+  clone.setFieldValue('3', 'OBJECT');
+  assert.equal(g.blockToCode(clone), 'о.хос_оҥор(3)\n');
+  const remove = ws.newBlock('taas_game_delete');
+  remove.setFieldValue('other', 'OBJECT');
+  assert.equal(g.blockToCode(remove), 'о.сот(о.атына())\n');
+  const tag = ws.newBlock('taas_game_tag');
+  tag.setFieldValue('2', 'OWNER');
+  assert.equal(g.blockToCode(tag), 'о.бэлиэ(2, "монета")\n');
+  const touch = ws.newBlock('taas_game_touching');
+  touch.setFieldValue('tag:монета', 'TARGET');
+  assert.equal(g.blockToCode(touch)[0], 'о.таарыйар("монета")');
+  assert.equal(g.blockToCode(ws.newBlock('taas_game_count'))[0], 'о.ахсаана("монета")');
+  assert.equal(g.blockToCode(ws.newBlock('taas_game_pointer_x'))[0], 'о.ыйынньык_x()');
+  assert.equal(g.blockToCode(ws.newBlock('taas_game_pointer_y'))[0], 'о.ыйынньык_y()');
+  assert.equal(g.blockToCode(ws.newBlock('taas_game_pointer_down'))[0], 'о.ыйынньык_баттаммыт()');
+
+  const { clickTarget } = await import('../src/game/sprites.js');
+  const frame = gameFrame({ objects: [
+    { id: 1, costume: 'default', x: 200, y: 150, flip: true, click: true },
+    { id: 2, costume: 'default', x: 300, y: 150, click: false },
+    { id: 3, costume: 'default', x: 300, y: 150, click: true, visible: false },
+  ] });
+  assert.equal(frame.objects[0].flip, true);
+  assert.equal(clickTarget(frame, { x: 200, y: 150, inside: true }, () => undefined), 1);
+  // A visible object without a click handler blocks; a hidden one above does not.
+  assert.equal(clickTarget(frame, { x: 300, y: 150, inside: true }, () => undefined), undefined);
 });

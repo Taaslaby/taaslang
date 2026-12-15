@@ -471,6 +471,29 @@ mod tests {
     }
 
     #[test]
+    fn random_is_inclusive_for_integers_half_open_for_floats_and_checks_arguments() {
+        let out = run_capture(
+            r#"
+            баар көрүлүннэ = [сыыһа, сыыһа, сыыһа, сыыһа, сыыһа, сыыһа]
+            баар таһыгар = 0
+            хас i иһигэр 0..2000 {
+                баар n = түбэһиэх(6, 1)
+                өскөтүн n < 1 эбэтэр n > 6 буоллаҕына { таһыгар += 1 } атыннык { көрүлүннэ[n - 1] = сөп }
+                баар f = түбэһиэх(0.5, 1.5)
+                өскөтүн f < 0.5 эбэтэр f >= 1.5 буоллаҕына { таһыгар += 1 }
+            }
+            суруй(таһыгар, көрүлүннэ)
+            суруй(түбэһиэх(7, 7))
+        "#,
+        )
+        .unwrap();
+        assert_eq!(out, vec!["0 [сөп, сөп, сөп, сөп, сөп, сөп]", "7"]);
+        for bad in ["түбэһиэх(1)", "түбэһиэх(1, \"2\")", "түбэһиэх(1, 2, 3)"] {
+            assert!(run_capture(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn test_self_referential_array_prints_without_deadlock() {
         let out = run_capture("баар a = []\n(a, a)эп\nсуруй(a)").unwrap();
         assert!(out[0].contains('…'), "{:?}", out);

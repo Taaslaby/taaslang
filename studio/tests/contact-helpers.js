@@ -61,11 +61,12 @@ export async function verifyContacts(browser, url, native = false) {
 
   async function play() {
     await waitFox(120, 'fox');
-    assert.ok(await p.locator('#score-badge').isHidden());
     await click('#btn-run');
     await p.locator('#btn-stop:enabled').waitFor();
     assert.ok(await p.locator('#sprite-rename').isDisabled());
-    await p.locator('#stage-canvas').focus();
+    // Stop can become enabled while the WASM Worker is still compiling.
+    // Play gives the canvas focus only after enabling keyboard input.
+    await p.waitForFunction(() => document.activeElement?.id === 'stage-canvas');
     await p.keyboard.down('ArrowRight');
     await waitFox(216, 'snowfox');
     const begin = await p.evaluate(() => window.foxPaints.length - 1);
@@ -110,11 +111,8 @@ export async function verifyContacts(browser, url, native = false) {
   await p.locator('[data-tree-owner="1"]').click();
   await click('#sprite-contact');
   await p.waitForFunction(id => Blockly.common.getSelected()?.id === id, original[0][0]);
-  assert.ok(await p.evaluate(() => {
-    const ws = Blockly.getMainWorkspace();
-    const rect = type => ws.getBlocksByType(type)[0].getSvgRoot().getBoundingClientRect();
-    return rect('taas_sprite_frame').top > rect('taas_on_start').bottom + 10;
-  }));
+  // Objects live in the scene tree: no setup stack is needed on the canvas.
+  assert.equal(await p.evaluate(() => Blockly.getMainWorkspace().getBlocksByType('taas_on_start').length), 0);
   if (out) {
     await p.mouse.move(1, 1);
     await p.screenshot({ path: join(out, 'Fox-tree.png'), animations: 'disabled' });

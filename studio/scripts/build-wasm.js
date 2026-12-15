@@ -23,6 +23,7 @@ try {
 }
 execFileSync('cargo', buildArgs, { cwd: root, stdio: 'inherit' });
 
+await mkdir(out, { recursive: true });
 await copyFile(join(studio, 'ui-kit.html'), join(out, 'ui-kit.html'));
 for (const part of ['src', 'styles', 'assets']) {
   await cp(join(studio, part), join(out, part), { recursive: true });

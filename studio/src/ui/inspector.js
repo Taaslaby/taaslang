@@ -1,4 +1,5 @@
 import { buildCodeLines, parseRuntimeDiagnostic } from './code-markup.js';
+import { mountDock } from './dock.js';
 
 // The generated source is always rendered as text, even when highlighting
 // fails. Span bounds are UTF-8 bytes from the compiler, not JS offsets.
@@ -13,19 +14,11 @@ export function mountInspector({ closeStage, t }) {
   let runtimeDiagnostic = null;
   let focusTimer = null;
 
-  function switchTab(tab) {
-    if (tab === 'output') closeStage();
-    document.querySelectorAll('.tab-btn').forEach((b) => {
-      b.classList.toggle('is-active', b.dataset.tab === tab);
-      b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
-      document.getElementById('panel-' + b.dataset.tab).classList.toggle('is-active', b.dataset.tab === tab);
-    });
-    document.getElementById('btn-copy').hidden = tab !== 'code';
+  const dock = mountDock();
+  function showOutput() {
+    closeStage();
+    dock.show('output');
   }
-
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-  });
 
   function activeDiagnostics() {
     return runtimeDiagnostic ? [...lintDiagnostics, runtimeDiagnostic] : lintDiagnostics;
@@ -74,10 +67,14 @@ export function mountInspector({ closeStage, t }) {
 
   function focusLine(lineNo, openCode = false) {
     if (!Number.isInteger(lineNo)) return;
-    if (openCode) switchTab('code');
+    if (openCode) dock.show('code');
     const row = codeView.querySelector(`.code-line[data-line="${lineNo}"]`);
     if (!row) return;
-    row.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    const panel = document.getElementById('panel-code');
+    if (!panel.hidden) {
+      panel.scrollTo({ top: row.offsetTop - panel.clientHeight / 2,
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    }
     codeView.querySelectorAll('.code-line.is-error-focus').forEach(el => el.classList.remove('is-error-focus'));
     row.classList.add('is-error-focus');
     clearTimeout(focusTimer);
@@ -124,22 +121,22 @@ export function mountInspector({ closeStage, t }) {
 
   return {
     source,
-    showScene() { switchTab('scene'); },
+    showScene: dock.leavePreview,
     translate() { if (empty) codeView.textContent = t('emptyCodeHint'); },
     reset() {
       runtimeDiagnostic = null;
       clearOutput();
-      switchTab('scene');
+      dock.dismiss();
     },
     output: {
       append: appendOutput,
       clear: clearOutput,
-      show() { switchTab('output'); },
+      show: showOutput,
       error(message) {
         runtimeDiagnostic = parseRuntimeDiagnostic(message);
         if (runtimeDiagnostic) renderCode();
         appendOutput([message], true);
-        switchTab('output');
+        showOutput();
       },
     },
   };

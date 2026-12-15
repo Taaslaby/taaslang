@@ -7,6 +7,8 @@ import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { verifyScene } from './scene-helpers.js';
+import { verifyWorkbench } from './workbench-helpers.js';
 import { verifyFirstSprite } from './first-sprite-helpers.js';
 import { verifyFiles } from './file-helpers.js';
 import { verifyDecor } from './decor-helpers.js';
@@ -23,7 +25,7 @@ import { verifyAssets } from './assets-helpers.js';
 import { verifyStory } from './story-helpers.js';
 import { verifyRestart } from './restart-helpers.js';
 import { verifyDiagnostics } from './diagnostics-helpers.js';
-import { checkGravity, checkWorldAndProject, installPlayerSampler } from './game-helpers.js';
+import { checkGravity, checkWorldAndProject, coinsLeft, installPlayerSampler } from './game-helpers.js';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const mime = {
@@ -82,7 +84,7 @@ async function staticStudio(t) {
 }
 
 async function collectCoin(page, player, x, y, score) {
-  const badge = score + ' / 5';
+  const left = 5 - score;
   const deadline = Date.now() + 9000;
   let key = null;
   let position = await player();
@@ -94,8 +96,8 @@ async function collectCoin(page, player, x, y, score) {
   };
   try {
     while (Date.now() < deadline) {
-      if (await page.locator('#score-badge').textContent() === badge) return;
-      position = await player();
+      if (await coinsLeft(page) === left) return;
+      position = (await player()).world;
       const dx = x - position.x, dy = y - position.y;
       await changeKey(Math.abs(dx) >= Math.abs(dy) ?
         (dx < 0 ? 'ArrowLeft' : 'ArrowRight') :
@@ -153,21 +155,19 @@ test('Studio WASM: статический хост, блоки, пять мон�
 
   await page.locator('#btn-run').click();
   // Stop доступен и в процессе компиляции; ждём именно готовую сцену.
-  await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas'
-    && document.querySelector('#score-badge').textContent === '0 / 5');
-  assert.equal(await page.locator('#score-badge').textContent(), '0 / 5');
+  await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas');
+  assert.equal(await coinsLeft(page), 5);
   const player = await installPlayerSampler(page);
   for (const [i, [x, y]] of [[115, 150], [185, 60], [260, 150], [345, 220], [390, 95]].entries()) {
     await collectCoin(page, player, x, y, i + 1);
   }
-  assert.equal(await page.locator('#score-badge').textContent(), '5 / 5');
+  assert.equal(await coinsLeft(page), 0);
   await page.locator('#btn-stop').click();
   await page.waitForSelector('#btn-stop:disabled');
   await page.locator('#btn-run').click();
   // Stop доступен и в процессе компиляции; ждём именно готовую сцену.
-  await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas'
-    && document.querySelector('#score-badge').textContent === '0 / 5');
-  assert.equal(await page.locator('#score-badge').textContent(), '0 / 5', 'повторный запуск сбрасывает игру');
+  await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas');
+  assert.equal(await coinsLeft(page), 5, 'повторный запуск сбрасывает игру');
   await page.locator('#btn-stop').click();
 
   await checkGravity(page);
@@ -259,7 +259,7 @@ async function measureStage(page) {
     return {
       width, height, dpr: devicePixelRatio,
       player: window.testPlayerPosition(),
-      position: document.querySelector('#hero-position').textContent,
+      position: (({ x, y }) => Math.round(x) + ', ' + Math.round(y))(taasStage().objects[0]),
       origin: document.querySelector('#camera-position').textContent,
       hud: [dark(17, 24), dark(7, 24), dark(20, 6), dark(20, 43)],
     };
@@ -323,7 +323,7 @@ test('Viewport2D: DPR 1/2, fullscreen и запасной режим, камер
 
     await page.keyboard.down('ArrowRight');
     try {
-      await page.waitForFunction(() => parseInt(document.querySelector('#hero-position').textContent, 10) > 540);
+      await page.waitForFunction(() => taasStage().objects[0].x > 540);
     } finally {
       await page.keyboard.up('ArrowRight');
     }
@@ -340,8 +340,7 @@ test('Viewport2D: DPR 1/2, fullscreen и запасной режим, камер
     await page.mouse.move(down.x + down.width / 2, down.y + down.height / 2);
     await page.mouse.down();
     try {
-      await page.waitForFunction(() =>
-        Number(document.querySelector('#hero-position').textContent.split(',')[1]) > 270);
+      await page.waitForFunction(() => taasStage().objects[0].y > 270);
     } finally {
       await page.mouse.up();
     }
@@ -350,7 +349,7 @@ test('Viewport2D: DPR 1/2, fullscreen и запасной режим, камер
     await page.waitForSelector('.stage-card:not(.is-expanded)');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'btn-expand');
     assert.ok(await page.locator('.topbar #btn-stop').isEnabled());
-    assert.equal(await page.locator('#score-badge').textContent(), '2 / 4');
+    assert.equal(await coinsLeft(page), 2);
     const restored = await measureStage(page);
     assert.ok(Math.abs(restored.player.x - 210) < 2);
     assert.deepEqual(restored.hud, normal.hud);
@@ -649,6 +648,26 @@ test('Studio WASM: физика объектов, платформа, прыжо
   const browser = await chromium.launch(channel ? { channel } : {});
   t.after(() => browser.close());
   await verifyBodies(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: перенос старой игры, мировая иерархия, удаление и Undo без перепривязки', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyScene(browser, studio.url);
+  assert.deepEqual(studio.apiCalls, []);
+  assert.deepEqual(studio.failed, []);
+});
+
+test('Studio WASM: владелец стопки, группы скриптов и нижняя панель', { timeout: 50000 }, async t => {
+  const studio = await staticStudio(t);
+  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
+  const browser = await chromium.launch(channel ? { channel } : {});
+  t.after(() => browser.close());
+  await verifyWorkbench(browser, studio.url);
   assert.deepEqual(studio.apiCalls, []);
   assert.deepEqual(studio.failed, []);
 });

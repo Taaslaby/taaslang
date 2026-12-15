@@ -36,9 +36,11 @@ export function createSession(storage) {
     };
   }
 
-  function start(text) {
+  function start(text, restoredDraft) {
     read();
-    owned = text === stored ? stored : null;
+    // Continue may upgrade the game catalogue in memory. Keep the old
+    // bytes until the next real edit, and never claim another tab’s draft.
+    owned = text === stored || restoredDraft === stored ? stored : null;
     previous = opened = exported = text;
     requested = false;
     reason = '';

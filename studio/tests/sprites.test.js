@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import * as B from 'blockly';
-import { PRESETS } from '../src/blockly/presets.js';
+import { BLOCK_PRESETS, PRESETS } from '../src/blockly/presets.js';
 import { useAssets } from '../src/blockly/asset-fields.js';
 import { fitRect, project, worldPoint } from '../src/render/viewport.js';
 import { dragPoint, hitSprite, nextSprite } from '../src/game/sprites.js';
@@ -18,7 +18,7 @@ registerTaasBlocks();
 
 const model = ws => spriteModel(B, ws)?.plan;
 const command = (ws, change, before = model(ws)) => editSprite(B, ws, before, change);
-const move = (ws, x, y, id = 0) => command(ws, { kind: 'move', id, point: { x, y } });
+const move = (ws, x, y, id = 1) => command(ws, { kind: 'move', id, point: { x, y } });
 const add = ws => command(ws, { kind: 'add', ...nextSprite(model(ws)), asset: 'default' });
 const code = ws => generateTaasProgram(ws, createTaasGenerator()).code;
 
@@ -90,17 +90,16 @@ test('Пустой лист → лисёнок → шапка → команда
   assert.equal(addFirstSprite(B, ws), undefined);
   const before = model(ws);
   assert.deepEqual(before.items[0].costumes, ['fox', 'snowfox']);
-  assert.equal(before.level.coins.length, 0);
-  assert.equal(before.items.length, 1);
+  assert.deepEqual(before.items.map(o => o.id), [1]);
   assert.equal(ws.getBlocksByType('taas_sprite_click').length, 0);
   assert.doesNotMatch(code(ws), /саҕырат|баттаа/);
-  const click = ensureScript(B, ws, 0, 'click', null, true);
-  assert.equal(ensureScript(B, ws, 0, 'click').id, click.id);
+  const click = ensureScript(B, ws, 1, 'click', null, true);
+  assert.equal(ensureScript(B, ws, 1, 'click').id, click.id);
   assert.equal(click.getInputTargetBlock('BODY')?.id, undefined);
-  assert.equal(connectNextCostume(B, ws, click.id, 1), undefined);
-  const next = connectNextCostume(B, ws, click.id, 0);
+  assert.equal(connectNextCostume(B, ws, click.id, 2), undefined);
+  const next = connectNextCostume(B, ws, click.id, 1);
   assert.equal(click.getInputTargetBlock('BODY').id, next.id);
-  assert.equal(connectNextCostume(B, ws, click.id, 0), undefined);
+  assert.equal(connectNextCostume(B, ws, click.id, 1), undefined);
   const saved = saveBundle(B, ws);
   assert.equal(JSON.parse(saved).manifest.version, 1);
   assert.deepEqual(JSON.parse(saved).manifest.assets, []);
@@ -121,9 +120,7 @@ test('Пустой лист → лисёнок → шапка → команда
   assert.match(code(copy), /о\.кэлэр_ойуу\(\)/);
   assert.equal(copy.getBlockById(click.id).getInputTargetBlock('BODY').id, next.id);
   const bad = JSON.parse(saved);
-  const look = bad.workspace.blocks.blocks.find(b => b.type === 'taas_on_start')
-    .inputs.BODY.block.next.block;
-  look.type = 'taas_game_background';
+  bad.workspace.scene.nodes[0].costume = 'not-a-costume';
   assert.throws(() => readBundle(B, JSON.stringify(bad)), /bundleInvalid/);
 });
 
@@ -153,12 +150,10 @@ test('Пустой старт и фон: добавляется только з�
   ws.newBlock('taas_on_start');
   const empty = model(ws);
   assert.deepEqual(empty.items, []);
-  assert.equal(empty.level.actors[0].hidden, true);
   assert.deepEqual(nextSprite(empty), { id: 1, point: { x: 210, y: 150 } });
   assert.equal(hitSprite([], { inside: true, x: 50, y: 150 }, () => null), undefined);
   assert.ok(add(ws));
   assert.deepEqual(model(ws).items.map(o => o.id), [1]);
-  assert.deepEqual(model(ws).level.coins, []);
   assert.equal(code(ws), 'киллэр "оонньуу" о курдук\n\nо.спрайт(1, "default", 210, 150)\n');
   const file = saveBundle(B, ws);
   assert.deepEqual(model(load(t, readBundle(B, file))), model(ws));
@@ -166,10 +161,10 @@ test('Пустой старт и фон: добавляется только з�
   assert.ok(move(ws, 210, 150, 2));
   const top = hitSprite(model(ws).items, { inside: true, x: 210, y: 150 }, () => null);
   assert.equal(top.id, 2);
-  assert.ok(!move(ws, 80, 80, 0), 'нет скрытого объекта для перетаскивания');
+  assert.ok(!move(ws, 80, 80, 3), 'нет объекта для перетаскивания');
 });
 
-test('Ёлка: пустой и декоративный кадры не возвращают Тааса; явный герой и монеты независимы', t => {
+test('Ёлка: кадр сцены и фон не создают объектов; номера объектов только явные', t => {
   const number = NUM => ({ shadow: { type: 'taas_number', fields: { NUM } } });
   const point = { X: number(210), Y: number(150) };
   const sprite = { type: 'taas_game_sprite', fields: { ASSET: 'default', INDEX: '1' }, inputs: point };
@@ -181,54 +176,40 @@ test('Ёлка: пустой и декоративный кадры не воз�
   for (const tick of [null, { type: 'taas_game_say' }]) {
     const plan = project(sprite, tick);
     assert.deepEqual(plan.items.map(o => o.id), [1]);
-    assert.deepEqual(plan.level.coins, []);
-    assert.equal(plan.level.actors[0].hidden, true);
+    assert.deepEqual(plan.level.objects.map(o => o.id), [1]);
   }
   const background = project({ type: 'taas_game_background', fields: { ASSET: 'default' } });
   assert.deepEqual(background.items, []);
-  assert.deepEqual(background.level.coins, []);
-  const hero = { type: 'taas_game_hero', inputs: point };
-  const one = project(hero);
-  assert.deepEqual(one.items.map(o => o.id), [0]);
-  assert.deepEqual(one.level.coins, []);
-  const joined = project({ ...sprite, next: { block: hero } });
-  assert.deepEqual(joined.items.map(o => o.id), [0, 1]);
-  assert.equal(joined.level.coins.length, 0);
-  const coin = project({ ...sprite, next: { block: { type: 'taas_game_coin', inputs: point } } });
-  assert.deepEqual(coin.items.map(o => o.id), [1]);
-  assert.deepEqual(coin.level.coins, [{ x: 210, y: 150 }]);
+  assert.deepEqual(background.level.objects, []);
+  const two = project({ ...sprite, next: { block: { ...sprite, fields: { ASSET: 'coin', INDEX: '2' } } } });
+  assert.deepEqual(two.items.map(o => [o.id, o.asset]), [[1, 'default'], [2, 'coin']]);
 });
 
-test('Спрайты: герой сверху, затем последняя декорация; за рамками клика нет', () => {
-  const items = [0, 1, 2].map(id => ({ id, x: 150, y: 70 }));
+test('Спрайты: верхний объект — с большим номером; за рамками клика нет', () => {
+  const items = [1, 2, 3].map(id => ({ id, x: 150, y: 70 }));
   const hit = (x, inside = true) => hitSprite(items, { x, y: 70, inside }, () => null)?.id;
-  assert.equal(hit(150), 0);
-  assert.equal(hit(164), 2);
+  assert.equal(hit(150), 3);
   assert.equal(hit(180), undefined);
   assert.equal(hit(150, false), undefined);
 });
 
-test('Спрайты: «Монеталар» сохраняет пять монет; новая пара координат и её создание отменяются целиком', async t => {
+test('Спрайты: «Монеталар» — перенос игрока и монеты меняет только их блоки и отменяется целиком', async t => {
   const ws = load(t, PRESETS.coins);
   const old = code(ws);
-  const before = model(ws);
-  assert.equal(before.items[0].block, undefined);
   assert.ok(move(ws, 190, 89));
-  assert.equal(model(ws).level.coins.length, 5);
-  assert.match(code(ws), /о\.таас\(190, 89\)/);
-  assert.ok(!code(ws).includes('о.сцена'));
+  assert.match(code(ws), /о\.спрайт\(1, "fox", 190, 89\)/);
+  assert.ok(move(ws, 300, 40, 3));
+  assert.match(code(ws), /о\.спрайт\(3, "coin", 300, 40\)/);
+  assert.equal(model(ws).items.filter(o => o.tags?.includes('монета')).length, 5);
+  await wait(10);
+  ws.undo(false);
   await wait(10);
   ws.undo(false);
   await wait(10);
   assert.equal(code(ws), old);
   ws.undo(true);
   await wait(10);
-  assert.match(code(ws), /о\.таас\(190, 89\)/);
-  assert.ok(move(ws, 259, 38));
-  await wait(10);
-  assert.match(code(ws), /о\.таас\(259, 38\)/);
-  ws.undo(false);
-  assert.match(code(ws), /о\.таас\(190, 89\)/);
+  assert.match(code(ws), /о\.спрайт\(1, "fox", 190, 89\)/);
 });
 
 test('Спрайты: сохраняются старые X/Y и ID, новая декорация правится отдельно, перенос v1', t => {
@@ -237,16 +218,16 @@ test('Спрайты: сохраняются старые X/Y и ID, новая 
     const original = model(ws).items[0].block;
     assert.ok(move(ws, 240, 216));
     assert.equal(model(ws).items[0].block, original);
-    assert.equal(ws.getBlocksByType('taas_game_hero').length, 0);
     const first = add(ws);
     const second = add(ws);
-    assert.ok(move(ws, 80, 60, 1));
+    const firstId = model(ws).items.find(o => o.block === first.id).id;
+    assert.ok(move(ws, 80, 60, firstId));
     const { items } = model(ws);
-    assert.equal(items[1].block, first.id);
-    assert.equal(items[2].block, second.id);
+    assert.equal(items.find(o => o.id === firstId).block, first.id);
+    assert.ok(items.some(o => o.block === second.id));
     assert.equal(items[0].x, 240);
-    assert.equal(items[1].x, 80);
-    assert.match(code(ws), /о\.спрайт\(1, "default", 80, 60\)/);
+    assert.equal(items.find(o => o.id === firstId).x, 80);
+    assert.ok(code(ws).includes('о.спрайт(' + firstId + ', "default", 80, 60)'));
     const file = saveBundle(B, ws);
     assert.equal(JSON.parse(file).manifest.version, 1);
     const copy = load(t, readBundle(B, file));
@@ -254,17 +235,17 @@ test('Спрайты: сохраняются старые X/Y и ID, новая 
     const invalid = JSON.parse(file);
     let b = invalid.workspace.blocks.blocks.find(b => b.type === 'taas_on_start').inputs.BODY.block;
     while (b.type !== 'taas_game_sprite') b = b.next.block;
-    b.fields.INDEX = '17';
+    b.fields.INDEX = '33';
     assert.throws(() => readBundle(B, JSON.stringify(invalid)), /bundle/);
   }
 });
 
 test('Спрайты: связанное выражение, устаревшие координаты и неигровые программы не перезаписываются', t => {
   for (const name of ['story', 'sakha_loop']) assert.equal(spriteModel(B, load(t, PRESETS[name])), null);
-  const ws = load(t, PRESETS.jump);
+  const ws = load(t, BLOCK_PRESETS.jump);
   const current = model(ws);
   assert.ok(move(ws, 240, 192));
-  assert.ok(!command(ws, { kind: 'move', id: 0, point: { x: 92, y: 45 } }, current));
+  assert.ok(!command(ws, { kind: 'move', id: 1, point: { x: 92, y: 45 } }, current));
   const hero = ws.getBlockById(current.items[0].block);
   const x = hero.getInput('X').connection;
   x.disconnect();
@@ -275,39 +256,38 @@ test('Спрайты: связанное выражение, устаревши�
   assert.equal(code(ws), untouched);
 });
 
-test('Спрайты: костюм и декорации используют существующие ресурсы, по умолчанию остаётся Таас', t => {
-  const ws = load(t, PRESETS.coins);
+test('Спрайты: костюм и новые объекты используют существующие ресурсы', t => {
+  const ws = load(t, PRESETS.actors);
   const asset = 'png_0123456789abcdef';
   const picture = { id: asset, name: 'Үкү' };
   useAssets(ws, { get: key => key === asset && picture, records: [picture] });
-  assert.ok(command(ws, { kind: 'look', id: 0, asset }));
+  assert.ok(command(ws, { kind: 'look', id: 1, asset }));
   assert.ok(command(ws, { kind: 'add', ...nextSprite(model(ws)), asset }));
   assert.equal(model(ws).items[0].asset, asset);
-  assert.equal(model(ws).items[1].asset, asset);
-  assert.ok(!command(ws, { kind: 'look', id: 0, asset: 'png_ffffffffffffffff' }));
-  assert.ok(command(ws, { kind: 'look', id: 0, asset: 'default' }));
+  assert.equal(model(ws).items[2].asset, asset);
+  assert.ok(!command(ws, { kind: 'look', id: 1, asset: 'png_ffffffffffffffff' }));
+  assert.ok(command(ws, { kind: 'look', id: 1, asset: 'default' }));
   assert.equal(model(ws).items[0].asset, 'default');
-  assert.equal(model(ws).items[1].asset, asset);
-  for (let i = 1; i < 16; i++) add(ws);
+  for (let i = 3; i < 32; i++) add(ws);
+  assert.equal(model(ws).items.length, 32);
   assert.equal(nextSprite(model(ws)), null);
 });
 
-
 test('Костюмы: порядок не зависит от стартового PNG, Undo и устаревшие правки', async t => {
-  const ws = load(t, PRESETS.coins);
+  const ws = load(t, BLOCK_PRESETS.actors);
   const a = 'png_1111111111111111', b = 'png_2222222222222222';
   const records = [a, b].map((id, i) => ({ id, name: String(i) }));
   useAssets(ws, { get: key => records.find(r => r.id === key), records });
   const first = model(ws);
   const before = code(ws);
-  const addOne = (asset, plan) => command(ws, { kind: 'add-costume', id: 0, asset }, plan);
+  const addOne = (asset, plan) => command(ws, { kind: 'add-costume', id: 2, asset }, plan);
   assert.ok(addOne(a, first));
-  assert.deepEqual(model(ws).items[0].costumes, ['default', a]);
-  assert.equal(model(ws).items[0].asset, 'default');
+  assert.deepEqual(model(ws).items[1].costumes, ['snowfox', a]);
+  assert.equal(model(ws).items[1].asset, 'snowfox');
   assert.ok(!addOne(b, first));
   assert.ok(!addOne(a));
   assert.ok(!addOne('png_9999999999999999'));
-  assert.ok(!command(ws, { kind: 'look', id: 0, asset: b }, first));
+  assert.ok(!command(ws, { kind: 'look', id: 2, asset: b }, first));
   await wait(10);
   ws.undo(false);
   await wait(10);
@@ -315,21 +295,21 @@ test('Костюмы: порядок не зависит от стартовог
   ws.undo(true);
   await wait(10);
   assert.ok(addOne(b));
-  const order = ['default', a, b];
-  for (const asset of [b, a, 'default', b]) {
-    assert.ok(command(ws, { kind: 'look', id: 0, asset }));
-    const item = model(ws).items[0];
+  const order = ['snowfox', a, b];
+  for (const asset of [b, a, 'snowfox', b]) {
+    assert.ok(command(ws, { kind: 'look', id: 2, asset }));
+    const item = model(ws).items[1];
     assert.equal(item.asset, asset);
     assert.deepEqual(item.costumes, order);
     assert.deepEqual(code(ws).split('\n').filter(line => line.startsWith('о.ойуу_эп')),
-      order.map(image => 'о.ойуу_эп(0, "' + image + '")'));
+      order.map(image => 'о.ойуу_эп(2, "' + image + '")'));
   }
   assert.ok(add(ws));
-  assert.ok(command(ws, { kind: 'add-costume', id: 1, asset: b }));
-  assert.ok(command(ws, { kind: 'look', id: 1, asset: a }));
-  assert.deepEqual(model(ws).items[1].costumes, ['default', b, a]);
-  assert.deepEqual(model(ws).items[0].costumes, order);
+  assert.ok(command(ws, { kind: 'add-costume', id: 3, asset: b }));
+  assert.ok(command(ws, { kind: 'look', id: 3, asset: a }));
+  assert.deepEqual(model(ws).items[2].costumes, ['default', b, a]);
+  assert.deepEqual(model(ws).items[1].costumes, order);
   const saved = code(ws);
-  assert.ok(!command(ws, { kind: 'look', id: 1, asset: 'png_ffffffffffffffff' }));
+  assert.ok(!command(ws, { kind: 'look', id: 3, asset: 'png_ffffffffffffffff' }));
   assert.equal(code(ws), saved);
 });

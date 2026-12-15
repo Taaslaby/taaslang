@@ -137,6 +137,8 @@ test('v2: отсутствующая ссылка, лишние поля, пов
   }
   const old = readFileSync(new URL('../../examples/story/alaas.taasbundle', import.meta.url), 'utf8');
   assert.deepEqual((await readProject(B, old)).workspace, readBundle(B, old));
-  assert.equal(saveBundle(B, workspace(t, readBundle(B, old))), old.trim());
+  const upgraded = JSON.parse(old);
+  upgraded.manifest.builtins[0] = 'оонньуу@2';
+  assert.equal(saveBundle(B, workspace(t, readBundle(B, old))), JSON.stringify(upgraded));
   assets.dispose();
 });

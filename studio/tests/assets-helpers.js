@@ -75,7 +75,7 @@ export async function verifyAssets(browser, url, native = false) {
   await pixels(page);
   await run(page);
   await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas');
-  assert.equal(await page.locator('#score-badge').textContent(), '0 / 5');
+  assert.equal(await page.evaluate(() => taasStage().objects.filter(o => o.tags?.includes('монета')).length), 5);
   await pixels(page);
   await click(page, 'stop');
   const gameFile = await save(page);

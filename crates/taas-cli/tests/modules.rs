@@ -104,19 +104,19 @@ fn binary_is_portable_and_does_not_need_the_original_sources() {
 fn game_catalogue_validates_types_and_keeps_old_spellings_hidden() {
     let dir = Temp::new();
     let json = dir.success(&["module", "describe", "оонньуу"]);
-    assert!(json.contains("тардыһыы") && !json.contains("тардылыы"));
-    assert!(json.contains("taas_game_gravity"));
-    for (name, command) in [
-        ("оонньуу", "тардыһыы"),
-        ("ооньуу", "тардылыы"),
-        ("игра", "гравитация"),
+    assert!(json.contains("кэлэр_ойуу") && !json.contains("аныгы_ойуу"));
+    assert!(json.contains("taas_game_physics") && !json.contains("taas_game_hero"));
+    for (name, sprite, physics) in [
+        ("оонньуу", "спрайт", "физика"),
+        ("ооньуу", "спрайт", "физика"),
+        ("игра", "спрайт", "физика"),
     ] {
-        let valid = format!("киллэр \"{name}\" о курдук\nо.{command}(900)\n");
+        let valid = format!("киллэр \"{name}\" о курдук\nо.{sprite}(1, \"fox\", 50, 150)\nо.{physics}(1, 900)\n");
         dir.write("level.taas", &valid);
         dir.success(&["check", "--game", "level.taas"]);
         assert!(dir
             .success(&["game", "level.taas"])
-            .starts_with("50 150 0 "));
+            .contains(r#""id":1,"shape":"sprite","costume":"fox","x":50,"y":150"#));
         dir.write("level.taas", valid.replace("900", "\"нет\""));
         assert!(!dir.run(&["check", "--game", "level.taas"]).status.success());
         assert!(!dir.run(&["game", "level.taas"]).status.success());

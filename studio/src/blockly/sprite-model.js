@@ -1,7 +1,13 @@
+import { removeNode } from '../game/scene.js';
+import { sceneOf, setScene } from '../game/scene-store.js';
+import { actorReferences } from './actor-refs.js';
 import { actorNameError } from './actor-names.js';
 import { assetsFor } from './asset-fields.js';
-import { FOX, SNOW_FOX, foxSkin } from '../game/fox.js';
-import { GAME_BLOCKS } from '../modules/game.js';
+import { COIN, FOX, SNOW_FOX, foxSkin } from '../game/fox.js';
+import { MAX_ITEMS } from '../game/sprites.js';
+
+const builtin = key => key === 'default' || key === COIN || foxSkin(key);
+import { GAME_BLOCKS, isSpriteHat } from '../modules/game.js';
 import { STORY_BLOCKS } from '../story/blocks.js';
 import { inWorld, layout } from '../game/preview.js';
 
@@ -14,22 +20,28 @@ export function spriteModel(B, workspace) {
   // An empty start can receive a numbered sprite from the inspector.
   // This is distinct from the explicit first-fox action on a blank sheet.
   const setup = blocks.length === 1 && blocks[0].type === 'taas_on_start' && enabled(blocks[0]);
-  if (blocks.some(b => STORY_BLOCKS.includes(b.type) && enabled(b)) ||
-      (!setup && !blocks.some(b => GAME_BLOCKS.has(b.type) && enabled(b)))) return null;
   const state = B.serialization.workspaces.save(workspace);
+  const hasScene = !!state.scene;
+  if (blocks.some(b => STORY_BLOCKS.includes(b.type) && enabled(b)) ||
+      (!setup && !hasScene && !blocks.some(b => isSpriteHat(b) || (GAME_BLOCKS.has(b.type) && enabled(b))))) return null;
+  // A default scene with no objects is omitted from a bundle. Remaining
+  // game hats still have an editable empty stage, not a dynamic layout.
+  state.scene ??= sceneOf(workspace);
   const loose = workspace.getTopBlocks(false).some(b =>
     enabled(b) && b.previousConnection && !b.outputConnection);
-  return { state, plan: loose ? null : layout(state) };
+  const plan = loose ? null : layout(state);
+  if (plan) plan.reserved = actorReferences(workspace, blocks).reserved;
+  return { state, plan };
 }
 
-// The standard examples put the tick hat immediately below the start hat.
-// Let only an overlapping tick stack make room, within the same undo group.
+// The standard examples put event hats immediately below the start hat.
+// Let only an overlapping hat make room, within the same undo group.
 // Coordinate edits never move top-level stacks.
 function makeRoom(B, workspace, start) {
   if (!workspace.rendered) return;
   B.renderManagement.triggerQueuedRenders(workspace);
   const a = start.getBoundingRectangle();
-  for (const tick of workspace.getBlocksByType('taas_on_tick', false)) {
+  for (const tick of workspace.getTopBlocks(false).filter(b => b !== start && !b.previousConnection)) {
     const b = tick.getBoundingRectangle();
     if (b.top > a.top && b.top < a.bottom + 16 && a.left < b.right && a.right > b.left) {
       tick.moveBy(0, Math.ceil(a.bottom + 32 - b.top));
@@ -58,47 +70,68 @@ function grouped(B, edit) {
   finally { if (!group) B.Events.setGroup(false); }
 }
 
-// The very first object is the existing hero, not a second decoration over
-// a hidden player. No implicit scene, clock or script until the user asks.
+// The very first object is object №1 — an ordinary object like every other.
+// No implicit scene, clock or script until the user asks.
 export function addFirstSprite(B, workspace, asset = FOX) {
-  if (workspace.getAllBlocks(false).length) return;
-  if (asset !== 'default' && !foxSkin(asset) && !assetsFor(workspace)?.get(asset)) return;
-  const number = NUM => ({ shadow: { type: 'taas_number', fields: { NUM } } });
-  const scene = { type: 'taas_game_scene', inputs: { X: number(210), Y: number(150) } };
-  let tail = scene;
-  const attach = block => { tail.next = { block }; tail = block; };
-  if (asset !== 'default') attach({ type: 'taas_game_look', fields: { ASSET: asset } });
-  if (foxSkin(asset)) {
-    for (const ASSET of [FOX, SNOW_FOX]) {
-      attach({ type: 'taas_game_costume', fields: { OWNER: '0', ASSET } });
-    }
-  }
-  return grouped(B, () => B.serialization.blocks.append({
-    type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: scene } },
-  }, workspace, { recordUndo: true }));
+  if (workspace.getAllBlocks(false).length || sceneOf(workspace).nodes.length) return;
+  if (!builtin(asset) && !assetsFor(workspace)?.get(asset)) return;
+  const node = { id: 1, x: 210, y: 150, costume: asset, ...(foxSkin(asset) && { costumes: [FOX, SNOW_FOX] }) };
+  return setScene(B, workspace, { ...sceneOf(workspace), nodes: [node] });
 }
 
 // Re-read IDs/inputs at commit time. A stale pointer or a linked expression
 // must never be silently replaced by a number. One gesture -> one undo group.
+// Objects of the scene tree are data: edit the node, not a block.
+function editNode(B, workspace, plan, item, change) {
+  const scene = sceneOf(workspace);
+  const update = fn => setScene(B, workspace, {
+    ...scene, nodes: scene.nodes.map(n => n.id === item.id ? fn(structuredClone(n)) : n),
+  });
+  const { point, asset } = change;
+  switch (change.kind) {
+    case 'move': return update(n => ({ ...n, x: point.x, y: point.y }));
+    case 'rename':
+      if (typeof change.name !== 'string' || actorNameError(plan.items, item.id, change.name)) return false;
+      return update(n => ({ ...n, name: change.name.trim() }));
+    case 'look':
+      return update(n => ({ ...n, costume: asset, costumes: [...new Set([...(n.costumes ?? [n.costume]), asset])] }));
+    case 'add-costume': {
+      const list = scene.nodes.find(n => n.id === item.id).costumes ?? [item.costume];
+      if (list.includes(asset) || list.length >= 8) return false;
+      return update(n => ({ ...n, costumes: [...list, asset] }));
+    }
+    case 'physics':
+      if (typeof change.enabled !== 'boolean') return false;
+      return update(n => ({ ...n, body: { ...n.body, gravity: change.enabled ? 900 : 0 } }));
+    case 'remove': return setScene(B, workspace, removeNode(scene, item.id));
+    default: return false;
+  }
+}
+
 export function editSprite(B, workspace, before, change) {
   const plan = spriteModel(B, workspace)?.plan;
   if (!plan || !before || plan.start !== before.start) return false;
   const start = workspace.getBlockById(plan.start);
   const { id, point, asset } = change;
-  const available = key => key === 'default' || foxSkin(key) || !!assetsFor(workspace)?.get(key);
+  const available = key => builtin(key) || !!assetsFor(workspace)?.get(key);
   if (['add', 'look', 'add-costume'].includes(change.kind) && !available(asset)) return false;
   if (point && !inWorld(point, plan.level.world)) return false;
   if (change.kind === 'add') {
-    if (!Number.isInteger(id) || id < 1 || id > 16 || plan.items.some(o => o.id === id)) return false;
+    if (!Number.isInteger(id) || id < 1 || id > MAX_ITEMS || plan.reserved.includes(id) || plan.items.some(o => o.id === id)) return false;
+    if (change.scene || !start) {
+      const scene = sceneOf(workspace);
+      return setScene(B, workspace, { ...scene, nodes: [...scene.nodes, { id, x: point.x, y: point.y, costume: asset }] });
+    }
     return grouped(B, () => append(B, workspace, start, 'taas_game_sprite',
       { INDEX: String(id), ASSET: asset }, point));
   }
   const item = plan.items.find(o => o.id === id);
   const last = before.items.find(o => o.id === id);
-  if (!item || !last || item.block !== last.block || item.look !== last.look ||
+  if (!item || !last || item.block !== last.block ||
       item.name !== last.name || item.labelBlock !== last.labelBlock || item.x !== last.x || item.y !== last.y || item.asset !== last.asset ||
       item.registered !== last.registered || item.costumes.length !== last.costumes.length ||
       item.costumes.some((key, i) => key !== last.costumes[i])) return false;
+  if (item.scene) return editNode(B, workspace, plan, item, change);
 
   if (change.kind === 'physics') {
     // Never replace a connected calculation or a custom acceleration.
@@ -146,8 +179,8 @@ export function editSprite(B, workspace, before, change) {
         if (!item.costumes.includes(asset)) include(asset);
       }
       if (adding) return true;
-      const current = workspace.getBlockById(id === 0 ? item.look : item.block);
-      if (!current) return append(B, workspace, start, 'taas_game_look', { ASSET: asset });
+      const current = workspace.getBlockById(item.block);
+      if (!current) return false;
       current.getField('ASSET').getOptions(false);
       current.setFieldValue(asset, 'ASSET');
       return current;
@@ -155,9 +188,6 @@ export function editSprite(B, workspace, before, change) {
   }
   if (change.kind !== 'move' || !point || (point.x === item.x && point.y === item.y)) return false;
   const current = workspace.getBlockById(item.block);
-  if (!current && id === 0) {
-    return grouped(B, () => append(B, workspace, start, 'taas_game_hero', {}, point));
-  }
   const x = current?.getInputTargetBlock('X'), y = current?.getInputTargetBlock('Y');
   if (x?.type !== 'taas_number' || y?.type !== 'taas_number') return false;
   return grouped(B, () => {

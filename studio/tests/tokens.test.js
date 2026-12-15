@@ -45,7 +45,7 @@ test('DTCG: типизированные sRGB, размеры и безопас�
 
 test('Studio: у каждой CSS-ссылки есть токен, локальное объявление или fallback', async () => {
   const styles = (await Promise.all(['styles/tokens.css', 'styles/studio.css', 'styles/blockly.css',
-    'styles/ui-kit.css', 'styles/ui-preview.css'].map(read))).join('\n');
+    'styles/ui-kit.css', 'styles/ui-preview.css', 'styles/dark.css', 'styles/workspace.css'].map(read))).join('\n');
   const defined = new Set([...styles.matchAll(/(--[\w-]+):/g)].map(m => m[1]));
   for (const [, name, delimiter] of styles.matchAll(/var\((--[\w-]+)\s*([,)])/g)) {
     assert.ok(defined.has(name) || delimiter === ',', name);

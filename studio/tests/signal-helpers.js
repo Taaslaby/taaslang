@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { currentGameFixture } from './scene-fixture.js';
 import { verifyWait } from './wait-helpers.js';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -92,7 +93,7 @@ export async function verifySignals(browser, url, native = false) {
   assert.equal((await download('#btn-download')).toString(), source);
   await page.locator('#btn-file').click();
   saved = await download('#btn-save-project');
-  assert.deepEqual(JSON.parse(saved), JSON.parse(original));
+  assert.deepEqual(JSON.parse(saved), currentGameFixture(original));
   await play(open);
   await play(open);
 
@@ -110,10 +111,10 @@ export async function verifySignals(browser, url, native = false) {
   await load(saved);
   assert.equal(await code(), source);
   await play(open);
-  await receive(0, false);
-  await receive(0, true);
+  await receive(3, false);
+  await receive(3, true);
   assert.equal(await page.locator('.blocklyBlockCanvas .taas_sprite_receive').count(), 3);
-  await waitCode('о.ыл(0, "ключ найден",');
+  await waitCode('о.ыл(3, "ключ найден",');
   assert.deepEqual(errors, []);
   await page.close();
   await verifyWait(browser, url, native);

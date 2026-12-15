@@ -6,14 +6,15 @@ import { drawFrame, fitRect, pixelSize, project } from '../src/render/viewport.j
 const world = { width: 1280, height: 480 };
 const camera = { x: 350, y: 90, width: 420, height: 300 };
 
-test('Кадры старой сцены и предпросмотра не наследуют камеру большого мира', () => {
-  const prior = gameFrame({ world, camera, x: 560, y: 240 });
-  const old = gameFrame({ x: 50, y: 150, coins: [], score: 0 }, prior);
+test('Кадр без мира или с битой камерой показывает исходный экран, а не прошлую камеру', () => {
+  const big = gameFrame({ world, camera, objects: [] });
+  assert.deepEqual(big.camera, camera);
+  const old = gameFrame({ objects: [] });
   assert.deepEqual(old.camera, { x: 0, y: 0, width: 420, height: 300 });
   assert.deepEqual(old.world, SCREEN);
-  assert.deepEqual(old.coins, []);
+  assert.deepEqual(old.objects, []);
   assert.equal(old.text, '');
-  assert.equal(gameFrame({}).coins.length, 5);
+  assert.deepEqual(gameFrame({}).objects, []);
   assert.equal(gameFrame({ world, camera: { ...camera, width: 0 } }).camera.width, 420);
   assert.equal(gameFrame({ world, camera: { ...camera, x: Infinity } }).camera.x, 0);
 });

@@ -1,4 +1,5 @@
 import { pictureField } from '../blockly/asset-fields.js';
+import { blockTip } from '../lang/messages.js';
 
 export const STORY_BLOCKS = ['taas_story_place', 'taas_story_line', 'taas_story_choice'];
 
@@ -8,13 +9,13 @@ export function storyBlocks(colors) {
       type: 'taas_story_place', message0: 'Сир %1',
       args0: [pictureField('PLACE')],
       colour: colors.motion, previousStatement: null, nextStatement: null,
-      tooltip: 'Кэпсээн · Место действия: алаас, лес, дом или PNG проекта.',
+      tooltip: blockTip('storyPlace'),
     },
     {
       type: 'taas_story_line', message0: 'Эт «%1»',
       args0: [{ type: 'field_input', name: 'TEXT', text: 'Дорообо!' }],
       colour: colors.output, previousStatement: null, nextStatement: null,
-      tooltip: 'Кэпсээн · Покажи реплику. Две реплики подряд листаются по кнопке.',
+      tooltip: blockTip('storyLine'),
     },
     {
       type: 'taas_story_choice', message0: 'Тал   1  %1',
@@ -24,7 +25,7 @@ export function storyBlocks(colors) {
       args2: [{ type: 'field_input', name: 'RIGHT', text: 'Дьиэ диэки' }],
       message3: '%1', args3: [{ type: 'input_statement', name: 'B' }],
       colour: colors.control, previousStatement: null,
-      tooltip: 'Кэпсээн · Поставь после «Эт». Добавь продолжение в каждую ветку. Выполнится только выбранная.',
+      tooltip: blockTip('storyChoice'),
     },
   ];
 }

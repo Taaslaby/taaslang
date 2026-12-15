@@ -1,7 +1,7 @@
 // Two built-in looks, not project uploads. The red silhouette and colours
 // are the 16×16 fox from examples/game/lantern.taasbundle. Cache each bitmap
 // once for the stage, alpha hit testing, inspector, tree and Blockly portrait.
-export const FOX = 'fox', SNOW_FOX = 'snowfox';
+export const FOX = 'fox', SNOW_FOX = 'snowfox', COIN = 'coin';
 export const foxSkin = id => id === FOX || id === SNOW_FOX;
 const pixels = [
   '..AA........AA..',

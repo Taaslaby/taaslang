@@ -1,4 +1,5 @@
-import { FOX, SNOW_FOX } from '../game/fox.js';
+import { MAX_ITEMS } from '../game/sprites.js';
+import { COIN, FOX, SNOW_FOX } from '../game/fox.js';
 
 // A disposable validation workspace and the visible editor can contain
 // different assets simultaneously. Never mutate a global Blockly dropdown.
@@ -11,12 +12,14 @@ export function useAssets(workspace, assets) {
 
 const places = [['Алаас', 'алаас'], ['Ойуур', 'ойуур'], ['Дьиэ', 'дьиэ']];
 const backdrops = [['Төрүт', 'default']];
-const skins = [...backdrops, ['Саһыл', FOX], ['Маҥан саһыл', SNOW_FOX]];
+// Must equal game.json "costumes" (checked by a test); labels are Sakha.
+export const BUILTIN_COSTUMES = [['Харыйа', 'default'], ['Саһыл', FOX], ['Маҥан саһыл', SNOW_FOX], ['Монета', COIN]];
+const skins = BUILTIN_COSTUMES;
 const builtins = type => type === 'taas_story_place' ? places :
   type === 'taas_game_background' ? backdrops : skins;
 // One inventory for both project validation and Blockly's cached dropdowns.
 const pictureFields = new Map([
-  ['taas_story_place', 'PLACE'], ['taas_game_background', 'ASSET'], ['taas_game_look', 'ASSET'],
+  ['taas_story_place', 'PLACE'], ['taas_game_background', 'ASSET'], ['taas_sprite_wear', 'ASSET'],
   ['taas_game_sprite', 'ASSET'], ['taas_game_costume', 'ASSET'],
 ]);
 
@@ -38,12 +41,10 @@ export function pictureField(name) {
 export function checkPicture(block, assets) {
   const field = pictureFields.get(block.type);
   if (!field) return;
-  if (block.type === 'taas_game_costume' && !/^(?:[0-9]|1[0-6])$/.test(block.fields?.OWNER)) {
-    throw new Error('bundleInvalid');
-  }
-  if (block.type === 'taas_game_sprite' && !/^(?:[1-9]|1[0-6])$/.test(block.fields?.INDEX)) {
-    throw new Error('bundleInvalid');
-  }
+  // Same range as the editor's object numbers (1…MAX_ITEMS); the stage has no costume.
+  const number = key => /^[1-9][0-9]?$/.test(block.fields?.[key] ?? '') && Number(block.fields[key]) <= MAX_ITEMS;
+  if (block.type === 'taas_game_costume' && !number('OWNER')) throw new Error('bundleInvalid');
+  if (block.type === 'taas_game_sprite' && !number('INDEX')) throw new Error('bundleInvalid');
   const options = builtins(block.type);
   const value = block.fields?.[field];
   if (!options.some(([, id]) => id === value) && !assets?.get(value)) {

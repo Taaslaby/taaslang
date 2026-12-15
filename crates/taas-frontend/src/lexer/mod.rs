@@ -505,7 +505,7 @@ impl<'a> Lexer<'a> {
 
         let norm = normalize_dialect(&s);
         match norm.as_str() {
-            "тыытыллабат" => TokenKind::Immutable,
+            "тыытыллыбат" | "тыытыллабат" => TokenKind::Immutable,
             "уур" | "баар" | "аргумент" => TokenKind::Uur,
             "өскөтүн" | "өскө" => TokenKind::Oskotun,
             "арай" => TokenKind::Arai,
@@ -536,9 +536,9 @@ impl<'a> Lexer<'a> {
             "тал" => TokenKind::Tal,
             "киллэр" => TokenKind::Killer,
             // Словесные сравнения сохраняются.
-            "улахан" => TokenKind::Gt,
-            "кыра" => TokenKind::Lt,
-            "тэҥ" => TokenKind::EqEq,
+            "улахан" => TokenKind::SovGt,
+            "кыра" => TokenKind::SovLt,
+            "тэҥ" => TokenKind::SovEq,
             _ => TokenKind::Ident(norm),
         }
     }

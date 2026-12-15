@@ -616,9 +616,15 @@ impl Analyzer<'_> {
                     Kind::Boolean => {
                         matches!(actual, KnownType::Annotated(Type::Scalar(ScalarType::Bool)))
                     }
-                    Kind::Integer => {
+                    Kind::Integer | Kind::Object => {
                         matches!(actual, KnownType::Annotated(Type::Scalar(ScalarType::I64)))
                     }
+                    Kind::Target => matches!(
+                        actual,
+                        KnownType::Annotated(Type::Scalar(ScalarType::I64))
+                            | KnownType::Other("строка")
+                    ),
+                    Kind::Handle => true,
                     Kind::Callback | Kind::FrameCallback => {
                         let n = param.kind.callback_arity().unwrap();
                         match arg {
@@ -649,7 +655,12 @@ impl Analyzer<'_> {
                 Kind::Boolean => Info::from_annotation(Type::Scalar(ScalarType::Bool)),
                 Kind::Text => Info::Value(KnownType::Other("строка")),
                 Kind::Void => Info::Value(KnownType::Other("пустое значение")),
-                Kind::Number | Kind::Callback | Kind::FrameCallback => Info::Unknown,
+                Kind::Number
+                | Kind::Object
+                | Kind::Target
+                | Kind::Handle
+                | Kind::Callback
+                | Kind::FrameCallback => Info::Unknown,
             });
         }
         if let Info::TypedFunction(signature) = info {

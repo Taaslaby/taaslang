@@ -11,7 +11,7 @@ export function mountFirstSprite({ B, workspace, t, icon, add }) {
     const asset = choice.value;
     const label = document.createElement('span');
     label.textContent = '+ ' + choice.selectedOptions[0].text;
-    button.replaceChildren(icon({ id: 0, asset }), label);
+    button.replaceChildren(icon({ id: 1, asset, costume: asset }), label);
     button.title = t('spriteAdd') + ': ' + choice.selectedOptions[0].text;
   }
   choice.addEventListener('change', preview);
@@ -24,7 +24,7 @@ export function mountFirstSprite({ B, workspace, t, icon, add }) {
     if (!empty) return;
     choice.setAttribute('aria-label', t('spriteLook'));
     const selected = document.getElementById('asset-select').value || choice.value || FOX;
-    choice.replaceChildren(new Option(t('firstFox'), FOX), new Option(t('hero'), 'default'),
+    choice.replaceChildren(new Option(t('firstFox'), FOX), new Option(t('spriteDefault'), 'default'),
       ...records.map(file => new Option(file.name, file.id)));
     if ([...choice.options].some(o => o.value === selected)) choice.value = selected;
     preview();

@@ -178,8 +178,12 @@ export function mountProject({ B, workspace, open, onError, onApply, onAssets, t
       candidate = await readProject(B, file.text);
       if (ticket !== opening) return;
       const trigger = kind === 'draft' ? resume : fileMenu;
-      if (await open(kind, candidate.workspace, candidate.assets, trigger, file.name)) {
-        toast(t(kind === 'draft' ? 'draftRestored' : 'projectOpened'));
+      // After a version upgrade the normalized snapshot differs from the
+      // original draft. Claim only the exact slot we just read, never a file.
+      const draft = kind === 'draft' ? text : undefined;
+      if (draft && session.current() !== draft) return;
+      if (await open(kind, candidate.workspace, candidate.assets, trigger, file.name, draft)) {
+        toast(t(candidate.migrated ? 'projectMigrated' : kind === 'draft' ? 'draftRestored' : 'projectOpened'));
       }
     } catch (error) {
       if (ticket === opening) onError(error);
@@ -212,7 +216,7 @@ export function mountProject({ B, workspace, open, onError, onApply, onAssets, t
       if (!ready || !flush().dirty) return apply();
       return decide('switch', opener, apply);
     },
-    loaded(kind, stem) {
+    loaded(kind, stem, draft) {
       cancelOpen();
       title = stem || (kind === 'module' ? 'taas_project' : '');
       const preset = document.querySelector('.preset-btn[data-preset="' + kind + '"]');
@@ -220,7 +224,7 @@ export function mountProject({ B, workspace, open, onError, onApply, onAssets, t
       picker.refresh();
       queued = false;
       ready = true;
-      display(session.start(encode()));
+      display(session.start(encode(), draft));
     },
   };
 }

@@ -2,7 +2,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 #[test]
-fn coins_callback_collects_all_five_coins() {
+fn coins_example_collects_all_five_coin_objects_through_the_cli() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_taas"))
         .args(["game", "../../examples/game/coins.taas"])
         .stdin(Stdio::piped())
@@ -38,18 +38,15 @@ fn coins_callback_collects_all_five_coins() {
     let frames = String::from_utf8(output.stdout).unwrap();
     let expected_frames = 1 + route.iter().map(|(_, n)| n).sum::<usize>();
     assert_eq!(frames.lines().count(), expected_frames);
-    let mut masks: Vec<_> = frames
+    let mut left: Vec<_> = frames
         .lines()
-        .map(|line| line.split_whitespace().nth(2).unwrap())
+        .map(|line| line.matches(r#""tags":["монета"]"#).count())
         .collect();
-    masks.dedup();
-    assert_eq!(masks, ["0", "1", "3", "7", "15", "31"]);
-    let label: String = "Все монеты собраны!"
-        .bytes()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    assert_eq!(
-        frames.lines().last().unwrap().split_whitespace().nth(3),
-        Some(label.as_str())
-    );
+    left.dedup();
+    assert_eq!(left, [5, 4, 3, 2, 1, 0]);
+    assert!(frames
+        .lines()
+        .last()
+        .unwrap()
+        .contains("Бары монеталар хомулуннулар!"));
 }

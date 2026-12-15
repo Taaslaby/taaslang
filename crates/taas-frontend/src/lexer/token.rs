@@ -76,6 +76,9 @@ pub enum TokenKind {
     DotDotEq,
     Eq,
     EqEq,
+    SovEq, // тэҥ (word form; unlike '==', can follow its second operand)
+    SovLt, // кыра
+    SovGt, // улахан
     Bang,
     BangEq,
     Lt,

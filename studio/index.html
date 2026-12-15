@@ -3,12 +3,15 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Таас Блок — сахалыы блочнай TaasLang</title>
+  <title>Таас Блок — сахалыы блоктаах TaasLang</title>
   <link rel="icon" href="assets/taas.svg" type="image/svg+xml" />
+  <script src="src/ui/appearance.js"></script>
   <link rel="stylesheet" href="styles/tokens.css" />
   <link rel="stylesheet" href="styles/ui-kit.css" />
   <link rel="stylesheet" href="styles/studio.css" />
   <link rel="stylesheet" href="styles/blockly.css" />
+  <link rel="stylesheet" href="styles/dark.css" />
+  <link rel="stylesheet" href="styles/workspace.css" />
   <script src="node_modules/blockly/blockly_compressed.js"></script>
   <script src="node_modules/blockly/blocks_compressed.js"></script>
   <script src="node_modules/blockly/msg/ru.js"></script>
@@ -20,7 +23,7 @@
       <div class="disclosure">
         <button class="ui-btn ui-btn--secondary" type="button" id="btn-file" aria-expanded="false" aria-controls="file-list" data-i18n="fileMenu">Файл</button>
         <div class="topbar-drop" role="group" id="file-list" aria-labelledby="btn-file" hidden>
-          <strong class="drop-label">Проект · .taasbundle</strong>
+          <strong class="drop-label" data-i18n="projectBundle">Бырайыак · .taasbundle</strong>
           <button type="button" class="ui-btn ui-btn--quiet" id="btn-new-project" data-file="new" data-i18n="newProject">Саҥа</button>
           <button type="button" class="ui-btn ui-btn--quiet" id="btn-open-project" data-file="open"><span><span data-i18n="openProject">Арый</span>…</span><svg width="16" height="16" aria-hidden="true"><use href="assets/icons/ui-controls.svg#open"/></svg></button>
           <hr>
@@ -69,21 +72,29 @@
       <button id="btn-run" class="ui-btn ui-btn--primary btn btn-run" type="button" data-i18n="run">▶ Ыыт</button>
       <button id="btn-stop" class="ui-btn ui-btn--danger btn btn-stop" type="button" disabled data-i18n="stop">■ Тохтот</button>
       <button id="btn-download" class="ui-btn ui-btn--secondary btn btn-ghost" type="button" data-i18n="download">↓ .taas</button>
+      <select id="studio-appearance" class="ui-field" aria-label="Көстүү" data-i18n-aria="appearanceLabel">
+        <option value="light" data-i18n="appearanceLight">Сырдык</option>
+        <option value="dark" data-i18n="appearanceDark">Хараҥа</option>
+      </select>
       <button id="btn-lang" class="ui-btn ui-btn--secondary btn btn-ghost btn-lang" type="button" data-i18n="langSwitch">Рус</button>
     </div>
   </header>
 
   <main class="workbench">
-    <section class="editor-pane" aria-label="Блоктар хонуута">
-      <div class="sakha-bar" role="toolbar" aria-label="Саха буукубалара">
-        <span class="sakha-bar-label" data-i18n="lettersLabel">Саха буукубалара:</span>
-        <div id="sakha-keys" class="sakha-keys">
+    <section class="editor-pane" aria-label="Блоктар хонуута" data-i18n-aria="editorAria">
+      <div class="sakha-bar">
+        <div id="script-scope">
+          <span id="scope-icon" aria-hidden="true"></span>
+          <strong id="scope-name" role="status" aria-atomic="true"></strong>
+          <button type="button" class="ui-btn ui-btn--quiet ui-btn--compact" id="scope-rename" hidden>✎</button>
+        </div>
+        <div id="sakha-keys" class="sakha-keys" role="group" aria-label="Саха буукубалара" data-i18n-aria="sakhaBarAria">
           <button type="button" class="ui-btn ui-btn--key sakha-key" data-char="ҕ">ҕ</button>
           <button type="button" class="ui-btn ui-btn--key sakha-key" data-char="ҥ">ҥ</button>
           <button type="button" class="ui-btn ui-btn--key sakha-key" data-char="ө">ө</button>
           <button type="button" class="ui-btn ui-btn--key sakha-key" data-char="һ">һ</button>
           <button type="button" class="ui-btn ui-btn--key sakha-key" data-char="ү">ү</button>
-          <button type="button" id="btn-case" aria-pressed="false" class="ui-btn ui-btn--key sakha-key sakha-key-shift" title="Улахан / кыра">⇧</button>
+          <button type="button" id="btn-case" aria-pressed="false" class="ui-btn ui-btn--key sakha-key sakha-key-shift" title="Улахан / кыра" data-i18n-title="caseToggle" data-i18n-aria="caseToggle">⇧</button>
         </div>
         <span class="sakha-bar-toast"><span id="sakha-bar-toast" class="ui-pill ui-pill--toast" role="status" aria-live="polite"></span></span>
         <span id="draft-status" class="ui-pill ui-pill--success" role="status"></span>
@@ -96,7 +107,7 @@
         </div>
         <div id="module-picker" hidden>
           <input type="file" id="module-file" accept=".taasm" hidden />
-          <button class="ui-btn ui-btn--compact" type="button" id="btn-module" title=".taasm модулу арый">+ .taasm</button>
+          <button class="ui-btn ui-btn--compact" type="button" id="btn-module" title=".taasm модулу арый" data-i18n-title="moduleOpenTitle">+ .taasm</button>
           <button class="ui-btn ui-btn--compact" type="button" id="btn-module-example" hidden>
             <span data-i18n="moduleExample">Холобур</span>: <span id="module-name"></span>
           </button>
@@ -104,17 +115,36 @@
       </div>
       <div id="blockly-div"></div>
       <button class="ui-btn ui-btn--primary" type="button" id="first-sprite" hidden></button>
+      <section id="workspace-dock" aria-label="Код, тахсыы" data-i18n-aria="dockTitle">
+        <button id="dock-code" class="ui-btn ui-btn--panel ui-btn--compact tab-btn" data-tab="code"
+          aria-controls="panel-code" aria-expanded="false" aria-pressed="false" title="Баттаа · Esc" data-i18n-title="dockHint" type="button" data-i18n="tabCode">Код .taas</button>
+        <div id="panel-code" class="inspect-panel" role="region" aria-labelledby="dock-code" tabindex="0" hidden>
+          <pre id="code-view" class="code-view"></pre>
+        </div>
+        <button id="dock-output" class="ui-btn ui-btn--panel ui-btn--compact tab-btn" data-tab="output"
+          aria-controls="panel-output" aria-expanded="false" aria-pressed="false" title="Баттаа · Esc" data-i18n-title="dockHint" type="button">
+          <span data-i18n="tabOutput">Тахсыы</span>
+          <span id="out-count" class="tab-count">0</span>
+        </button>
+        <div id="panel-output" class="inspect-panel" role="region" aria-labelledby="dock-output" tabindex="0" hidden>
+          <div id="output-view" class="output-view">
+            <div class="output-empty" data-i18n="emptyOutputHint">Программаны ыытарга «Ыыт» диэни баттаа.</div>
+          </div>
+        </div>
+        <button id="btn-copy" hidden class="ui-btn ui-btn--panel ui-btn--compact copy-btn" type="button" data-i18n="copy">Уһул</button>
+        <button id="dock-close" hidden class="ui-btn ui-btn--panel ui-btn--compact" type="button"
+          title="Сап" aria-label="Сап" data-i18n-title="popupClose" data-i18n-aria="popupClose">×</button>
+      </section>
     </section>
 
     <aside class="right-pane">
-      <section class="stage-card" aria-label="Оонньуу сцената">
+      <section class="stage-card" aria-label="Оонньуу сцената" data-i18n-aria="stageAria">
         <div class="card-head">
           <div class="card-title">
             <span id="status-dot" class="status-dot"></span>
             <span data-i18n="stageTitle">Оонньуу · Сцена</span>
           </div>
           <span class="ui-pill ui-pill--success" id="story-end" data-i18n="storyEnd" hidden>Бүттэ</span>
-          <span id="score-badge" class="ui-pill ui-pill--selected score-badge">0 / 5</span>
           <div class="stage-actions"></div>
           <button class="ui-btn ui-btn--icon" type="button" id="btn-expand" aria-label="Толору экран" aria-pressed="false">
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -131,79 +161,120 @@
 
         <div id="story-actions" role="group" aria-describedby="story-line" hidden></div>
         <div id="world-info" hidden>
-          <span><span data-i18n="hero">Таас</span> <b id="hero-position"></b></span>
           <canvas id="world-map" width="116" height="32" aria-hidden="true"></canvas>
           <span><span data-i18n="camera">Камера</span> <b id="camera-position"></b></span>
         </div>
 
         <div class="stage-controls">
-          <div class="dpad" aria-label="Стрелкалар">
-            <button type="button" class="ui-btn ui-btn--key pad-btn" data-key="Left" aria-label="Хаҥас">←</button>
-            <button type="button" class="ui-btn ui-btn--key pad-btn" data-key="Up" aria-label="Үөһэ">↑</button>
-            <button type="button" class="ui-btn ui-btn--key pad-btn" data-key="Down" aria-label="Аллараа">↓</button>
-            <button type="button" class="ui-btn ui-btn--key pad-btn" data-key="Right" aria-label="Уҥа">→</button>
+          <div class="dpad" aria-label="Стрелкалар" data-i18n-aria="dpadAria">
+            <button type="button" class="ui-btn ui-btn--key pad-btn" data-key="Left" aria-label="Хаҥас" data-i18n-aria="keyLeft">←</button>
+            <button type="button" class="ui-btn ui-btn--key pad-btn" data-key="Up" aria-label="Үөһэ" data-i18n-aria="keyUp">↑</button>
+            <button type="button" class="ui-btn ui-btn--key pad-btn" data-key="Down" aria-label="Аллараа" data-i18n-aria="keyDown">↓</button>
+            <button type="button" class="ui-btn ui-btn--key pad-btn" data-key="Right" aria-label="Уҥа" data-i18n-aria="keyRight">→</button>
+            <button type="button" class="ui-btn ui-btn--key pad-btn" data-key="Space" aria-label="Пробел" data-i18n-aria="keySpace">␣</button>
           </div>
-          <span class="hint" data-i18n="stageHint">Клавиатура стрелкалара эбэтэр кнопкалар</span>
+          <span class="hint" data-i18n="stageHint">Стрелкалар, пробел, WASD эбэтэр тимэхтэр</span>
         </div>
 
         <fieldset id="sprite-inspector" aria-labelledby="sprite-heading" hidden>
-          <div class="sprite-row">
+          <div class="sprite-row sprite-picker">
             <strong id="sprite-heading" data-i18n="spriteList">Спрайттар</strong>
             <div id="sprite-list" role="group"></div>
             <select class="ui-field" id="first-sprite-look" hidden></select>
             <button class="ui-btn ui-btn--compact" type="button" id="btn-add-sprite">+ Спрайт</button>
           </div>
-          <div class="sprite-row sprite-fields">
-            <label>X <input class="ui-field" id="sprite-x" type="number" min="12" step="1" inputmode="numeric" /></label>
-            <label>Y <input class="ui-field" id="sprite-y" type="number" min="12" step="1" inputmode="numeric" /></label>
-            <select class="ui-field" id="sprite-look"></select>
-            <button type="button" class="ui-btn ui-btn--compact" id="sprite-rename">✎</button>
-            <button type="button" class="ui-btn ui-btn--compact ui-btn--toggle" id="sprite-physics" aria-pressed="false">↓ g</button>
-            <span id="sprite-note"></span>
+
+          <div class="sprite-card">
+            <div class="sprite-head">
+              <div class="sprite-title">
+                <strong id="sprite-owner"></strong>
+                <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet sprite-icon-btn" id="sprite-rename">✎</button>
+              </div>
+              <span id="sprite-note"></span>
+            </div>
+
+            <div class="sprite-fields sprite-core-grid">
+              <label class="field-box"><span>X</span><input class="ui-field" id="sprite-x" type="number" min="12" step="1" inputmode="numeric" /></label>
+              <label class="field-box"><span>Y</span><input class="ui-field" id="sprite-y" type="number" min="12" step="1" inputmode="numeric" /></label>
+              <label class="field-box field-box--look"><span data-i18n="spriteLook">Ойуу</span><select class="ui-field" id="sprite-look"></select></label>
+              <button type="button" class="ui-btn ui-btn--compact ui-btn--toggle sprite-phys-btn" id="sprite-physics" aria-pressed="false">↓ <span data-i18n="shortPhysics">Физика</span></button>
+            </div>
+
+            <div class="sprite-section sprite-fields" id="scene-components" hidden>
+              <div class="comp-grid">
+                <label class="field-box"><span data-i18n="shortAngle">Эргийии °</span><input class="ui-field" id="node-angle" type="number" min="-360" max="360" step="15" /></label>
+                <label class="field-box"><span data-i18n="shortScale">Кээмэй %</span><input class="ui-field" id="node-scale" type="number" min="1" max="1000" step="10" /></label>
+                <div class="field-box field-box--pair">
+                  <span data-i18n="shortBox">Рамка</span>
+                  <div class="pair-inputs">
+                    <input class="ui-field" id="node-w" type="number" min="2" max="1024" step="2" />
+                    <span class="pair-x" aria-hidden="true">×</span>
+                    <input class="ui-field" id="node-h" type="number" min="2" max="1024" step="2" />
+                  </div>
+                </div>
+              </div>
+              <div class="comp-bar">
+                <label class="field-box field-box--tags"><span data-i18n="shortTags">Бэлиэлэр</span><input class="ui-field" id="node-tags" type="text" maxlength="200" /></label>
+                <button type="button" class="ui-btn ui-btn--compact ui-btn--toggle" id="node-solid" aria-pressed="false" data-i18n="shortSolid">Кытаанах</button>
+                <button type="button" class="ui-btn ui-btn--compact ui-btn--danger" id="node-delete" data-i18n="shortDelete">Сот</button>
+              </div>
+            </div>
+
+            <div class="sprite-section sprite-row" id="costume-strip" hidden>
+              <strong class="section-label" data-i18n="spriteCostumes">Ойуулар</strong>
+              <div id="costume-list" role="group"></div>
+              <select class="ui-field" id="costume-add"></select>
+            </div>
+
+            <div class="sprite-section" id="sprite-scripts">
+              <strong class="section-label" data-i18n="spriteEvents">Түбэлтэлэр</strong>
+              <div class="script-chips">
+                <button class="ui-btn ui-btn--compact" type="button" id="sprite-start"></button>
+                <button class="ui-btn ui-btn--compact" type="button" id="sprite-click"></button>
+                <button class="ui-btn ui-btn--compact" type="button" id="sprite-frame"></button>
+                <button class="ui-btn ui-btn--compact" type="button" id="sprite-contact"></button>
+                <button class="ui-btn ui-btn--compact" type="button" id="sprite-receive"></button>
+                <button class="ui-btn ui-btn--compact" type="button" id="sprite-main" data-i18n="spriteMain">Оонньуу</button>
+              </div>
+            </div>
+
+            <button class="ui-btn ui-btn--primary ui-btn--compact" type="button" id="sprite-next" hidden></button>
           </div>
-          <div class="sprite-row" id="costume-strip" hidden>
-            <strong data-i18n="spriteLook">Ойуу</strong>
-            <div id="costume-list" role="group"></div>
-            <select class="ui-field" id="costume-add"></select>
+
+          <div class="sprite-world-card sprite-fields" id="scene-world" hidden>
+            <div class="world-grid">
+              <div class="field-box field-box--pair">
+                <span data-i18n="shortWorld">Эйгэ</span>
+                <div class="pair-inputs">
+                  <input class="ui-field" id="world-w" type="number" min="420" max="16384" step="20" />
+                  <span class="pair-x" aria-hidden="true">×</span>
+                  <input class="ui-field" id="world-h" type="number" min="300" max="16384" step="20" />
+                </div>
+              </div>
+              <div class="field-box field-box--pair">
+                <span data-i18n="camera">Камера</span>
+                <div class="pair-inputs">
+                  <input class="ui-field" id="camera-w" type="number" min="96" max="1024" step="20" />
+                  <span class="pair-x" aria-hidden="true">×</span>
+                  <input class="ui-field" id="camera-h" type="number" min="96" max="1024" step="20" />
+                </div>
+              </div>
+            </div>
+            <label class="world-follow">
+              <span data-i18n="cameraFollow">Камера батыһар объекта</span>
+              <select class="ui-field" id="camera-follow"></select>
+            </label>
           </div>
-          <div class="sprite-row" id="sprite-scripts">
-            <strong id="sprite-owner"></strong>
-            <button class="ui-btn ui-btn--compact" type="button" id="sprite-start"></button>
-            <button class="ui-btn ui-btn--compact" type="button" id="sprite-click"></button>
-            <button class="ui-btn ui-btn--compact" type="button" id="sprite-frame"></button>
-            <button class="ui-btn ui-btn--compact" type="button" id="sprite-contact"></button>
-            <button class="ui-btn ui-btn--compact" type="button" id="sprite-receive"></button>
-            <button class="ui-btn ui-btn--compact" type="button" id="sprite-main" data-i18n="spriteMain">Оонньуу</button>
-          </div>
-          <button class="ui-btn ui-btn--primary ui-btn--compact" type="button" id="sprite-next" hidden></button>
         </fieldset>
       </section>
 
-      <section class="inspect-card" aria-label="Сцена, код уонна тахсыы">
+      <section class="inspect-card" aria-label="Сцена" data-i18n-aria="tabScene">
         <div class="inspect-tabs">
-          <button class="ui-btn ui-btn--panel ui-btn--compact tab-btn is-active" data-tab="scene" aria-controls="panel-scene" aria-pressed="true" type="button" data-i18n="tabScene">Сцена</button>
-          <button class="ui-btn ui-btn--panel ui-btn--compact tab-btn" data-tab="code" aria-controls="panel-code" aria-pressed="false" type="button" data-i18n="tabCode">Код .taas</button>
-          <button class="ui-btn ui-btn--panel ui-btn--compact tab-btn" data-tab="output" aria-controls="panel-output" aria-pressed="false" type="button">
-            <span data-i18n="tabOutput">Тахсыы</span>
-            <span id="out-count" class="tab-count">0</span>
-          </button>
-          <button id="btn-copy" hidden class="ui-btn ui-btn--panel ui-btn--compact copy-btn" type="button" data-i18n="copy">Уһул</button>
+          <button class="ui-btn ui-btn--panel ui-btn--compact tab-btn is-active" data-tab="scene" aria-controls="panel-scene" type="button" data-i18n="tabScene">Сцена</button>
         </div>
-
         <div id="diagnostics" role="status" aria-live="polite" aria-atomic="true" hidden></div>
-
         <div id="panel-scene" class="inspect-panel is-active">
           <ul id="scene-tree"></ul>
-        </div>
-
-        <div id="panel-code" class="inspect-panel">
-          <pre id="code-view" class="code-view"></pre>
-        </div>
-
-        <div id="panel-output" class="inspect-panel">
-          <div id="output-view" class="output-view">
-            <div class="output-empty" data-i18n="emptyOutputHint">Программаны ыытарга «Ыыт» диэни баттаа.</div>
-          </div>
         </div>
       </section>
     </aside>

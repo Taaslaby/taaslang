@@ -1,3 +1,5 @@
+import { blockTip } from '../lang/messages.js';
+
 // The first input and default field state intentionally match old projects.
 export const CALL_TYPES = ['taas_func_call', 'taas_func_call_stmt'];
 const MAX_ARITY = 12;
@@ -67,7 +69,7 @@ export function registerFunctionCalls(B, colour) {
           this.setPreviousStatement(true);
           this.setNextStatement(true);
         } else this.setOutput(true);
-        this.setTooltip('Аргумент ахсаанын тал / Выбери число аргументов. Перед удалением входа отсоедини блок.');
+        this.setTooltip(blockTip('funcCall'));
       },
     };
   }

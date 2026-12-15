@@ -1,16 +1,71 @@
 use crate::ast::{BinaryOp, Expr, FormatPart, MatchArm, Stmt, UnaryOp};
 use crate::lexer::morph::Tense;
-use crate::lexer::token::{FormatTokenPart, Token, TokenKind};
+use crate::lexer::token::{FormatTokenPart, Span, Token, TokenKind};
 use crate::types::{Type, TypedParam};
 
+// Next word-form comparison at the same nesting level and on the same line.
+// Jump across balanced operand groups instead of searching their contents.
+// A linear index keeps long expressions and repeated spaced '-' cheap.
+fn index_sov(tokens: &[Token]) -> Vec<Option<usize>> {
+    use TokenKind::*;
+    let mut closes = vec![None; tokens.len()];
+    let mut open = Vec::new();
+    for (i, tok) in tokens.iter().enumerate() {
+        match tok.kind {
+            LParen | LBracket | LBrace => open.push(i),
+            RParen | RBracket | RBrace => {
+                if let Some(start) = open.pop() {
+                    if matches!(
+                        (&tokens[start].kind, &tok.kind),
+                        (LParen, RParen) | (LBracket, RBracket) | (LBrace, RBrace)
+                    ) {
+                        closes[start] = Some(i);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut next = vec![None; tokens.len()];
+    for (i, tok) in tokens.iter().enumerate().rev() {
+        next[i] = match tok.kind {
+            SovEq | SovLt | SovGt => Some(i),
+            LBrace | RParen | RBracket | RBrace | Comma | Semicolon | Colon | Eq | EqEq
+            | BangEq | Lt | LtEq | Gt | GtEq | Uonna | Ebeter | Buollagyna | Buolbatagyna
+            | Atynnyk | Tuhary | FatArrow | Eof => None,
+            _ => {
+                let start = match tok.kind {
+                    LParen | LBracket => closes[i]
+                        .filter(|&j| tokens[j].span.line == tok.span.line)
+                        .map(|j| j + 1),
+                    _ => Some(i + 1),
+                };
+                start
+                    .filter(|&j| tokens.get(j).is_some_and(|t| t.span.line == tok.span.line))
+                    .and_then(|j| next[j])
+            }
+        };
+    }
+    next
+}
+
 pub struct Parser {
+    next_sov: Vec<Option<usize>>,
+    sov_stop: Option<usize>,
     tokens: Vec<Token>,
     pos: usize,
 }
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
-        Self { tokens, pos: 0 }
+        let next_sov = index_sov(&tokens);
+        Self {
+            tokens,
+            pos: 0,
+            next_sov,
+            sov_stop: None,
+        }
     }
 
     fn peek(&self) -> &Token {
@@ -359,10 +414,8 @@ impl Parser {
             TokenKind::Arai | TokenKind::Oskotun => {
                 self.advance();
                 let cond = self.parse_expr()?;
-                let cond = self.parse_condition_marker(
-                    cond,
-                    "'буоллаҕына' эбэтэр 'буолбатаҕына' күүтүллэр",
-                )?;
+                let cond = self
+                    .parse_condition_marker(cond, "'буоллаҕына' эбэтэр 'буолбатаҕына' күүтүллэр")?;
                 let then_branch = self.parse_block_or_stmt()?;
                 let else_branch = if matches!(self.peek().kind, TokenKind::Atynnyk) {
                     self.advance();
@@ -667,13 +720,29 @@ impl Parser {
                 .at(span);
                 continue;
             }
-            let op = match self.peek().kind {
-                TokenKind::EqEq => BinaryOp::Eq,
-                TokenKind::BangEq => BinaryOp::Neq,
-                _ => break,
+
+            // Spoken equality occupies precisely the same tier as symbol
+            // equality. Operators after the word may still bind tighter
+            // to its right operand: a b тэҥ < c means a == (b < c).
+            let (op, span, right) = match self.peek().kind {
+                TokenKind::EqEq | TokenKind::SovEq => {
+                    let span = self.advance().span;
+                    (BinaryOp::Eq, span, self.parse_comparison()?)
+                }
+                TokenKind::BangEq => {
+                    let span = self.advance().span;
+                    (BinaryOp::Neq, span, self.parse_comparison()?)
+                }
+                _ => match self.sov_marker() {
+                    Some(i) if matches!(self.tokens[i].kind, TokenKind::SovEq) => {
+                        let Some((right, span)) = self.sov_rhs(i) else {
+                            break;
+                        };
+                        (BinaryOp::Eq, span, self.comparison_tail(right)?)
+                    }
+                    _ => break,
+                },
             };
-            let span = self.advance().span;
-            let right = self.parse_comparison()?;
             left = Expr::Binary {
                 left: Box::new(left),
                 op,
@@ -685,55 +754,36 @@ impl Parser {
     }
 
     fn parse_comparison(&mut self) -> Result<Expr, String> {
-        let mut left = self.parse_range()?;
+        let left = self.parse_range()?;
+        self.comparison_tail(left)
+    }
+
+    fn comparison_tail(&mut self, mut left: Expr) -> Result<Expr, String> {
         loop {
-            let op = match self.peek().kind {
-                TokenKind::Lt => BinaryOp::Lt,
-                TokenKind::LtEq => BinaryOp::LtEq,
-                TokenKind::Gt => BinaryOp::Gt,
-                TokenKind::GtEq => BinaryOp::GtEq,
-                TokenKind::Ihiger => BinaryOp::In,
-                _ => {
-                    // SOV-сравнение: z 12.0 [-тан/-тэн/...] улахан|кыра|тэҥ
-                    if matches!(
-                        self.peek().kind,
-                        TokenKind::Int(_)
-                            | TokenKind::Float(_)
-                            | TokenKind::Ident(_)
-                            | TokenKind::LParen
-                            | TokenKind::Minus
-                    ) && self.has_sov_cmp_ahead()
-                    {
-                        let right = self.parse_range()?;
-                        if matches!(self.peek().kind, TokenKind::FromCase) {
-                            self.advance();
-                        }
-                        let sov_op = match self.peek().kind {
-                            TokenKind::Gt => BinaryOp::Gt,
-                            TokenKind::Lt => BinaryOp::Lt,
-                            TokenKind::EqEq => BinaryOp::Eq,
-                            _ => {
-                                let t = self.peek();
-                                return Err(format!(
-                                    "Синтаксис сыыһата ({}:{}): 'улахан', 'кыра' эбэтэр 'тэҥ' күүтүллэр",
-                                    t.span.line, t.span.col
-                                ));
-                            }
-                        };
-                        let span = self.advance().span;
-                        left = Expr::Binary {
-                            left: Box::new(left),
-                            op: sov_op,
-                            right: Box::new(right),
-                        }
-                        .at(span);
-                        continue;
-                    }
-                    break;
-                }
+            let infix = match self.peek().kind {
+                TokenKind::Lt | TokenKind::SovLt => Some(BinaryOp::Lt),
+                TokenKind::LtEq => Some(BinaryOp::LtEq),
+                TokenKind::Gt | TokenKind::SovGt => Some(BinaryOp::Gt),
+                TokenKind::GtEq => Some(BinaryOp::GtEq),
+                TokenKind::Ihiger => Some(BinaryOp::In),
+                _ => None,
             };
-            let span = self.advance().span;
-            let right = self.parse_range()?;
+            let (op, span, right) = if let Some(op) = infix {
+                let span = self.advance().span;
+                (op, span, self.parse_range()?)
+            } else if let Some(i) = self.sov_marker() {
+                let op = match self.tokens[i].kind {
+                    TokenKind::SovLt => BinaryOp::Lt,
+                    TokenKind::SovGt => BinaryOp::Gt,
+                    _ => break,
+                };
+                let Some((right, span)) = self.sov_rhs(i) else {
+                    break;
+                };
+                (op, span, right)
+            } else {
+                break;
+            };
             left = Expr::Binary {
                 left: Box::new(left),
                 op,
@@ -744,21 +794,77 @@ impl Parser {
         Ok(left)
     }
 
-    fn has_sov_cmp_ahead(&self) -> bool {
-        // Вторая часть сравнения должна стоять на той же строке, что и первая
-        let line = self.tokens[self.pos.saturating_sub(1)].span.line;
-        for tok in self.tokens[self.pos..].iter().take(6) {
-            if tok.span.line != line {
-                return false;
-            }
-            if matches!(
-                tok.kind,
-                TokenKind::FromCase | TokenKind::Gt | TokenKind::Lt | TokenKind::EqEq
-            ) {
-                return true;
+    // Only actual Sakha words can mark a postponed operator. '='/'<' and
+    // aliased property names must not change arithmetic or postfix parsing.
+    fn sov_marker(&self) -> Option<usize> {
+        if self.peek().span.line != self.tokens[self.pos.saturating_sub(1)].span.line
+            || !matches!(
+                self.peek().kind,
+                TokenKind::Int(_)
+                    | TokenKind::Float(_)
+                    | TokenKind::Ident(_)
+                    | TokenKind::LParen
+                    | TokenKind::Minus
+            )
+        {
+            return None;
+        }
+        self.next_sov[self.pos].filter(|&i| self.sov_stop.is_none_or(|stop| i < stop))
+    }
+
+    // Confirm that the tokens before the marker form exactly one operand.
+    // In particular, f (x) 3 кыра still means f(x) < 3, not f < (x) 3.
+    fn sov_rhs(&mut self, marker: usize) -> Option<(Expr, Span)> {
+        let start = self.pos;
+        let outer = self.sov_stop.replace(marker);
+        let right = self.parse_range();
+        if self.pos + 1 == marker && matches!(self.peek().kind, TokenKind::FromCase) {
+            self.advance();
+        }
+        self.sov_stop = outer;
+        if self.pos == marker {
+            if let Ok(right) = right {
+                let span = self.advance().span;
+                return Some((right, span));
             }
         }
-        false
+        self.pos = start;
+        None
+    }
+
+    fn is_sov_rhs_here(&mut self) -> bool {
+        let start = self.pos;
+        let parenthesized = matches!(self.peek().kind, TokenKind::LParen);
+        let found = self.sov_marker().is_some_and(|i| {
+            // Preserve established spaced calls followed by a word used as
+            // an infix operator: f (x) кыра y. An explicit case suffix
+            // selects the postfix spelling even if something follows it.
+            if parenthesized
+                && !matches!(self.tokens[i - 1].kind, TokenKind::FromCase)
+                && self.tokens.get(i + 1).is_some_and(|tok| {
+                    tok.span.line == self.tokens[i].span.line
+                        && matches!(
+                            tok.kind,
+                            TokenKind::Int(_)
+                                | TokenKind::Float(_)
+                                | TokenKind::Ident(_)
+                                | TokenKind::Str(_)
+                                | TokenKind::LParen
+                                | TokenKind::LBracket
+                                | TokenKind::Minus
+                                | TokenKind::Bang
+                                | TokenKind::Kyrdyk
+                                | TokenKind::Symyia
+                                | TokenKind::Suoh
+                        )
+                })
+            {
+                return false;
+            }
+            self.sov_rhs(i).is_some()
+        });
+        self.pos = start;
+        found
     }
 
     fn has_dyly_ahead(&self) -> bool {
@@ -783,6 +889,9 @@ impl Parser {
                 | TokenKind::GtEq
                 | TokenKind::EqEq
                 | TokenKind::BangEq
+                | TokenKind::SovEq
+                | TokenKind::SovLt
+                | TokenKind::SovGt
                 | TokenKind::Uonna
                 | TokenKind::Ebeter
                 | TokenKind::Buollagyna
@@ -834,20 +943,22 @@ impl Parser {
 
     /// `z -12.0 кыра`: минус с пробелом слева и вплотную к числу справа — знак числа
     /// во второй части SOV-сравнения, а не вычитание.
-    fn is_sov_negative(&self) -> bool {
+    fn is_sov_negative(&mut self) -> bool {
         let t = self.peek();
         t.spaced
             && self
                 .peek_next()
                 .is_some_and(|n| !n.spaced && n.span.line == t.span.line)
-            && self.has_sov_cmp_ahead()
+            && self.is_sov_rhs_here()
     }
 
     fn parse_term(&mut self) -> Result<Expr, String> {
         let mut left = self.parse_factor()?;
         loop {
+            if matches!(self.peek().kind, TokenKind::Minus) && self.is_sov_negative() {
+                break;
+            }
             let op = match self.peek().kind {
-                TokenKind::Minus if self.is_sov_negative() => break,
                 TokenKind::Plus => BinaryOp::Add,
                 TokenKind::Minus => BinaryOp::Sub,
                 _ => break,
@@ -914,7 +1025,10 @@ impl Parser {
         let mut expr = self.parse_primary()?;
         loop {
             let prev_line = self.tokens[self.pos.saturating_sub(1)].span.line;
-            if matches!(self.peek().kind, TokenKind::LParen) && self.peek().span.line == prev_line {
+            if matches!(self.peek().kind, TokenKind::LParen)
+                && self.peek().span.line == prev_line
+                && !(self.peek().spaced && self.is_sov_rhs_here())
+            {
                 let span = self.advance().span;
                 let mut args = Vec::new();
                 if !matches!(self.peek().kind, TokenKind::RParen) {

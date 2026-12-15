@@ -1,5 +1,5 @@
 import { assetsFor, useAssets } from './asset-fields.js';
-import { applySakhaBlocklyMsg } from '../lang/messages.js';
+import { applyBlocklyMsg } from '../lang/messages.js';
 import { mountDiagnostics } from '../diagnostics/panel.js';
 import { registerTaasBlocks, syncSakhaMorphology, TOOLBOX, createTaasTheme } from './blocks.js';
 import { createTaasGenerator, generateTaasProgram } from './generator.js';
@@ -11,7 +11,7 @@ import { registerInkRenderer } from './ink-renderer.js';
 import { syncBookmarks } from './bookmarks.js';
 
 export function mountEditor({ B, runtime, t, display }) {
-  applySakhaBlocklyMsg(B);
+  applyBlocklyMsg(B, document.documentElement.lang);
   registerTaasBlocks();
   const generator = createTaasGenerator();
 
@@ -25,6 +25,8 @@ export function mountEditor({ B, runtime, t, display }) {
     trashcan: true,
     move: { scrollbars: true, drag: true, wheel: true },
   });
+
+  document.addEventListener('taas:appearance', () => workspace.setTheme(createTaasTheme()));
 
   const edits = createEditActions(B, workspace);
   mountPalette(document.getElementById('blockly-div'), workspace);
@@ -69,5 +71,10 @@ export function mountEditor({ B, runtime, t, display }) {
     program.reset();
   }
 
-  return { workspace, generator, edits, toolbox: TOOLBOX, load, read: program.read, translate: diagnostics.render };
+  function translate() {
+    applyBlocklyMsg(B, document.documentElement.lang);
+    diagnostics.render();
+  }
+
+  return { workspace, generator, edits, toolbox: TOOLBOX, load, read: program.read, translate };
 }

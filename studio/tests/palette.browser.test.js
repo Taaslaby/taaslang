@@ -98,7 +98,7 @@ test('Палитра: эффект только на flyout, без сдвига
     return {
       blocks: workspace.getTopBlocks(true).map(b => rect(b.getSvgRoot())),
       canvas: rect(document.querySelector('#stage-canvas')),
-      hud: rect(document.querySelector('#score-badge')),
+      hud: rect(document.querySelector('#camera-position')),
     };
   });
   const flyoutState = () => page.evaluate(() => {

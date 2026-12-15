@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn check_neither_executes_nor_resolves_imports_nor_resets_the_game() {
         let mut game = StudioRuntime::default();
-        let start = "киллэр \"оонньуу\" о курдук\nо.тардыһыы(900)\n";
+        let start = "киллэр \"оонньуу\" о курдук\nо.спрайт(1, \"fox\", 50, 50)\nо.физика(1, 900)\n";
         assert!(game.start(start).contains(r#""has_loop":true"#));
         let source = "киллэр \"missing_module\" м курдук\nсуруй(1 / 0)\n";
         assert_eq!(

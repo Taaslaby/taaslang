@@ -1,7 +1,10 @@
+import { LEGACY_GAME, LEGACY_TYPES, migrateGame } from '../project/game-v1.js';
+import { GAME_BUILTIN } from '../modules/game.js';
 import { ProjectAssets } from '../project/assets.js';
 import { PREFIX, moduleForBlock, requireModules } from '../modules/registry.js';
 import { assetsFor, checkPicture, useAssets } from './asset-fields.js';
 import { STORY_BLOCKS } from '../story/blocks.js';
+import { checkScene } from '../game/scene.js';
 import { TOOLBOX } from './blocks.js';
 import { createTaasGenerator, generateTaasProgram } from './generator.js';
 import { MAX_BYTES, MAX_PROJECT_BYTES, checkManifest, encodeProject, invalid, only,
@@ -16,9 +19,14 @@ const TYPES = new Set(TOOLBOX.contents.flatMap(category =>
 const boundedText = value => typeof value === 'string' && value.length <= 8192;
 const coordinate = value => Number.isFinite(value) && Math.abs(value) <= 1_000_000;
 
-function checkWorkspace(state, assets) {
-  only(state, ['blocks']);
+function checkWorkspace(state, assets, legacy = false) {
+  only(state, ['blocks', 'scene']);
   only(state.blocks, ['languageVersion', 'blocks']);
+  if ('scene' in state) {
+    try { checkScene(state.scene); } catch { invalid(); }
+    const pictures = [state.scene.background, ...state.scene.nodes.flatMap(n => n.costumes ?? [n.costume])];
+    for (const id of pictures) if (id.startsWith('png_') && !assets?.get(id)) invalid('assetMissing');
+  }
   if (state.blocks.languageVersion !== 0 || !Array.isArray(state.blocks.blocks)) invalid();
   const ids = new Set();
   const required = new Map();
@@ -46,10 +54,19 @@ function checkWorkspace(state, assets) {
       required.set(module.name, { name: module.name, fingerprint: module.sha256 });
       external = true;
     }
-    if ((!external && !TYPES.has(type)) || typeof id !== 'string' || !id || id.length > 128 ||
+    if (!external && !TYPES.has(type) && !(legacy && LEGACY_TYPES.has(type))) invalid('bundleUnknownBlock');
+    if (typeof id !== 'string' || !id || id.length > 128 ||
         /[\s\x00-\x1f"'<>]/.test(id) || Object.hasOwn(Object.prototype, id) || ids.has(id)) invalid();
     ids.add(id);
-    checkPicture(block, assets);
+    // The old costume socket was a number. The new image reference will
+    // be checked again after conversion, including on disabled stacks.
+    if (legacy && type === 'taas_game_look') {
+      checkPicture({ type: 'taas_game_sprite', fields: { ...block.fields, INDEX: '1' } }, assets);
+    } else if (legacy && type === 'taas_game_costume' && block.fields?.OWNER === '0') {
+      checkPicture({ type, fields: { ...block.fields, OWNER: '1' } }, assets);
+    } else if (!(legacy && type === 'taas_sprite_wear' && block.inputs?.COSTUME)) {
+      checkPicture(block, assets);
+    }
     if (STORY_BLOCKS.includes(type)) story = true;
     if (depth === 1) {
       if (!coordinate(block.x) || !coordinate(block.y)) invalid();
@@ -79,7 +96,7 @@ function checkWorkspace(state, assets) {
   }
   for (const block of state.blocks.blocks) visit(block, 1);
   const modules = [...required.values()].sort((a, b) => a.name < b.name ? -1 : a.name === b.name ? 0 : 1);
-  return { story, modules };
+  return { story, modules, game: legacy ? LEGACY_GAME : GAME_BUILTIN };
 }
 
 function snapshot(B, workspace) {
@@ -95,8 +112,17 @@ export function saveBundle(B, workspace) {
 }
 
 function validate(B, file, assets) {
-  const { workspace } = file;
-  checkManifest(file, checkWorkspace(workspace, assets), assets?.records);
+  const legacy = file.manifest.builtins?.[0] === LEGACY_GAME;
+  // Limit both the original and the result, including old markers or
+  // shadows which disappear during conversion. Never run imported code.
+  const source = checkWorkspace(file.workspace, assets, legacy);
+  checkManifest(file, source, assets?.records);
+  const workspace = legacy ? migrateGame(file.workspace) : file.workspace;
+  if (legacy) {
+    const requirements = checkWorkspace(workspace, assets);
+    if (!sameData(source.modules, requirements.modules) || source.story !== requirements.story) invalid();
+    encodeProject(workspace, requirements, assets?.records);
+  }
   // Load into a separate Blockly instance before changing the current project.
   const scratch = new B.Workspace();
   useAssets(scratch, assets);
@@ -126,7 +152,8 @@ export async function readProject(B, text, decode) {
   const records = file.manifest.assets;
   const assets = records.length ? await ProjectAssets.open(records, decode) : new ProjectAssets(decode);
   try {
-    return { workspace: validate(B, file, assets), assets };
+    const workspace = validate(B, file, assets);
+    return { workspace, assets, migrated: workspace !== file.workspace };
   } catch (error) {
     assets.dispose();
     throw error;

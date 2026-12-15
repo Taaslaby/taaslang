@@ -2,6 +2,9 @@ import { STORY_BLOCKS, installStoryGenerator } from '../story/blocks.js';
 import { GAME_BLOCKS, GAME_NAME, installGameGenerator, isSpriteHat } from '../modules/game.js';
 import { extractBlockStem, sakhaAblativeSuffix } from '../lang/morphology.js';
 import { BlockSourceMap } from './source-map.js';
+import { sceneToTaas } from '../game/scene.js';
+import { actorReferences } from './actor-refs.js';
+import { sceneOf } from '../game/scene-store.js';
 import { callSlots } from './function-calls.js';
 
 import { moduleGenerators } from '../modules/registry.js';
@@ -70,7 +73,6 @@ function wrapIfComplexForSov(code, block) {
     block.type === 'taas_number' ||
     block.type === 'taas_var_get' ||
     block.type === 'taas_dt' ||
-    block.type === 'taas_game_score' ||
     block.type === 'taas_neg'
   ) {
     return code;
@@ -95,9 +97,10 @@ export function createTaasGenerator() {
     return g.statementToCode(block, 'BODY').replace(/^ {4}/gm, '');
   };
 
+  // The stage (№0) owns the shared frame script; there is no global callback.
   gen.forBlock['taas_on_tick'] = (block, g) => {
     const body = g.statementToCode(block, 'BODY');
-    return `үлэ саҕырат(dt) {\n${body}}\n`;
+    return `үлэ сцена_кадр(dt) {\n${body}}\nо.кадр(0, сцена_кадр)\n`;
   };
 
   gen.forBlock['taas_func_def'] = (block, g) => {
@@ -141,7 +144,9 @@ export function createTaasGenerator() {
   };
 
   gen.forBlock['taas_if_not'] = (block, g) => {
-    const cond = g.valueToCode(block, 'COND', ORDER.NONE) || 'сымыйа';
+    // The parser rejects consecutive ungrouped negative markers. Make an
+    // explicitly nested Blockly NOT a grouped operand of the unless marker.
+    const cond = g.valueToCode(block, 'COND', ORDER.POSTFIX_NOT) || 'сымыйа';
     const body = g.statementToCode(block, 'THEN');
     return `өскөтүн ${cond} буолбатаҕына {\n${body}}\n`;
   };
@@ -202,6 +207,12 @@ export function createTaasGenerator() {
     return [`-${x}`, ORDER.UNARY];
   };
 
+  gen.forBlock['taas_random'] = (block, g) => {
+    const a = g.valueToCode(block, 'A', ORDER.NONE) || '0';
+    const b = g.valueToCode(block, 'B', ORDER.NONE) || '0';
+    return [`түбэһиэх(${a}, ${b})`, ORDER.ATOMIC];
+  };
+
   gen.forBlock['taas_sov_compare'] = (block, g) => {
     const op = block.getFieldValue('OP') || 'lt';
     const bBlock = block.getInputTargetBlock('B');
@@ -257,7 +268,7 @@ export function createTaasGenerator() {
   gen.forBlock['taas_const_decl'] = (block, g) => {
     const name = sanitizeIdent(block.getFieldValue('NAME'), 'x');
     const val = g.valueToCode(block, 'VAL', ORDER.NONE) || '0';
-    return `тыытыллабат ${name} = ${val}\n`;
+    return `тыытыллыбат ${name} = ${val}\n`;
   };
 
   gen.forBlock['taas_var_set'] = (block, g) => {
@@ -316,6 +327,8 @@ function definitionArities(topBlocks, allBlocks) {
 // map for the same, single pass through the code generator.
 export function generateTaasProgram(workspace, generator, allBlocks = workspace.getAllBlocks(false), mapped = false) {
   const topBlocks = workspace.getTopBlocks(true);
+  generator.taasOrphans = actorReferences(workspace, allBlocks).orphans;
+  generator.taasScene = sceneToTaas(sceneOf(workspace)).trimEnd();
   if (!mapped) return emit(topBlocks, generator, allBlocks);
   const map = new BlockSourceMap();
   generator.sourceMap = map;
@@ -335,7 +348,8 @@ function emit(topBlocks, generator, allBlocks, collectIssues = false) {
   // An empty tick hat is supplied on a blank sheet. It cannot turn a
   // story into a game. Outside story mode preserve legacy generation.
   const blankTick = b => usesStory && b.type === 'taas_on_tick' && !b.getInputTargetBlock('BODY');
-  const usesGame = allBlocks.some(b => GAME_BLOCKS.has(b.type) && !blankTick(b));
+  const scene = generator.taasScene ?? '';
+  const usesGame = !!scene || allBlocks.some(b => GAME_BLOCKS.has(b.type) && !blankTick(b));
   generator.storyIndex = 0;
   generator.signalIndex = 0;
   generator.taasModules = new Map();
@@ -356,6 +370,14 @@ function emit(topBlocks, generator, allBlocks, collectIssues = false) {
   for (const block of topBlocks) {
     if (!block.isEnabled() || blankTick(block)) continue;
     if (block.outputConnection) continue;
+    const missing = generator.taasOrphans.get(block.id);
+    if (missing) {
+      // Keep the whole stack editable, but do not register a callback
+      // against a missing object. Undo or relinking restores the same IDs.
+      generator.taasCallIssues?.push({ severity: 'warning', hint: 'orphanScript',
+        blockId: block.id, values: { id: missing } });
+      continue;
+    }
     const code = generator.blockToCode(block);
     if (!code || typeof code !== 'string') continue;
     if (block.type === 'taas_func_def') funcParts.push(code.trimEnd());
@@ -374,6 +396,8 @@ function emit(topBlocks, generator, allBlocks, collectIssues = false) {
   for (const [name, alias] of generator.taasModules) {
     sections.push('киллэр ' + JSON.stringify(name) + ' ' + alias + ' курдук');
   }
+  // The scene's objects exist before any function or setup block runs.
+  if (scene) sections.push(scene);
   if (funcParts.length) sections.push(funcParts.join('\n\n'));
   const initCode = [...startParts, ...otherParts].filter(Boolean).join('\n\n');
   if (initCode) sections.push(initCode);

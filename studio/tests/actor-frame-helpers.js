@@ -67,12 +67,10 @@ export async function verifyActorFrames(browser, url, native = false) {
     });
     assert.ok(gap > 0, 'Actor scripts overlap: ' + gap);
     assert.equal(await source(), expected);
-    assert.ok(await p.locator('#score-badge').isHidden());
     const pos = await p.evaluate(positions, [null, false]);
     assert.ok(pos && pos[0] > 30 && pos[0] < 80 && pos[1] > 30 && pos[1] < 75, JSON.stringify(pos));
     await click('btn-run');
     await p.waitForFunction(positions, [pos, true]);
-    assert.ok(await p.locator('#score-badge').isHidden());
     assert.ok(await p.locator('#sprite-frame').isDisabled());
     await click('btn-stop');
     await p.waitForFunction(positions, [pos, false]);
@@ -115,7 +113,6 @@ export async function verifyActorFrames(browser, url, native = false) {
   await hint.click();
   await p.waitForFunction(id => Blockly.common.getSelected()?.id === id, bad);
   assert.deepEqual(await p.locator('[data-tree-owner]').evaluateAll(rows => rows.map(r => r.dataset.treeOwner)), ['1','2']);
-  assert.ok(await p.locator('#score-badge').isHidden());
   assert.deepEqual(errors, []);
   await p.close();
 }

@@ -26,7 +26,9 @@ test('Кэпсээн: набор и файл дают те же ветки, чт
   const ws = workspace(t, readBundle(Blockly, sample));
   const gen = createTaasGenerator();
   assert.equal(ws.getAllBlocks(false).length, 8);
-  assert.deepEqual(JSON.parse(saveBundle(Blockly, ws)), JSON.parse(sample));
+  const converted = JSON.parse(sample);
+  converted.manifest.builtins[0] = 'оонньуу@2';
+  assert.deepEqual(JSON.parse(saveBundle(Blockly, ws)), converted);
   assert.equal(generateTaasProgram(workspace(t), gen).code, source);
   assert.deepEqual(generateTaasProgram(ws, gen), { code: source, usesStory: true, usesGame: false });
   ws.newBlock('taas_on_tick'); // blank sheet's default empty hat
@@ -61,7 +63,7 @@ test('Кэпсээн: v1 требует точного набора встрое
   reject(file => file.manifest.assets.push('дьиэ.png'), /bundleExternal/);
   reject(file => file.workspace.blocks.blocks[0].inputs.BODY.block.fields.PLACE = 'other');
   const old = JSON.parse(saveBundle(Blockly, workspace(t, PRESETS.coins)));
-  assert.deepEqual(old.manifest.builtins, ['оонньуу@1']);
+  assert.deepEqual(old.manifest.builtins, ['оонньуу@2']);
   old.manifest.builtins.push('кэпсээн@1');
   assert.throws(() => readBundle(Blockly, JSON.stringify(old)), /bundleInvalid/);
 });

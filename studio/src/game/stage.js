@@ -1,6 +1,6 @@
-import { paintSprite, spriteSize } from './sprites.js';
+import { paintRect, paintSprite, spriteSize } from './sprites.js';
 import { drawBackground } from '../render/background.js';
-import { project, Viewport2D } from '../render/viewport.js';
+import { Viewport2D } from '../render/viewport.js';
 import { gameFrame, SCREEN } from './frame.js';
 
 // Одна статичная подложка для всех кадров вместо отрисовки пейзажа на каждом тике.
@@ -112,7 +112,7 @@ function panorama(ctx, view, world) {
   ctx.restore();
 }
 
-export function drawOverview(canvas, { world, camera, coins, platforms = [], x, y, actors }) {
+export function drawOverview(canvas, { world, camera, objects }) {
   const { width, height } = canvas;
   const ctx = canvas.getContext('2d');
   const sx = width / world.width, sy = height / world.height;
@@ -124,37 +124,21 @@ export function drawOverview(canvas, { world, camera, coins, platforms = [], x, 
   ctx.lineWidth = 2;
   ctx.strokeRect(camera.x * sx + 1, camera.y * sy + 1,
     Math.max(1, camera.width * sx - 2), Math.max(1, camera.height * sy - 2));
-  ctx.fillStyle = '#295853';
-  for (const p of platforms) {
-    ctx.fillRect(Math.round(p.x * sx), Math.round(p.y * sy),
-      Math.max(2, Math.round(p.width * sx)), Math.max(2, Math.round(p.height * sy)));
-  }
-  ctx.fillStyle = '#ba6714';
-  for (const coin of coins) {
-    if (!coin.collected) ctx.fillRect(Math.round(coin.x * sx) - 2, Math.round(coin.y * sy) - 2, 4, 4);
-  }
-  if (actors?.[0]?.hidden) return;
-  ctx.fillStyle = '#2459b5';
-  ctx.fillRect(Math.round(x * sx) - 3, Math.round(y * sy) - 3, 6, 6);
-}
-
-function drawWorld(ctx, { camera, world, gravity, coins, platforms = [], x, y, dx, dy, sprites, costume, actors, selection }, picture) {
-  const visible = id => !actors[id]?.hidden && !actors[id]?.blink;
-  for (const sprite of sprites) {
-    if (visible(sprite.id)) paintSprite(ctx, sprite, picture(sprite.asset)?.image);
-  }
-  for (const p of platforms) {
-    ctx.fillStyle = '#3f6e68';
-    ctx.fillRect(p.x, p.y, p.width, p.height);
-    ctx.fillStyle = '#295853';
-    ctx.fillRect(p.x, p.y + p.height - Math.min(4, p.height), p.width, Math.min(4, p.height));
-    ctx.fillStyle = '#a4ce69';
-    ctx.fillRect(p.x, p.y, p.width, Math.min(3, p.height));
-    for (let gx = p.x + 6; gx < p.x + p.width - 4; gx += 16) {
-      ctx.fillRect(gx, p.y - 2, 3, 2);
+  for (const o of objects) {
+    if (!o.visible) continue;
+    if (o.shape === 'rect') {
+      ctx.fillStyle = '#295853';
+      ctx.fillRect(Math.round((o.x - o.w / 2) * sx), Math.round((o.y - o.h / 2) * sy),
+        Math.max(2, Math.round(o.w * sx)), Math.max(2, Math.round(o.h * sy)));
+    } else {
+      ctx.fillStyle = o.costume === 'coin' ? '#ba6714' : '#2459b5';
+      ctx.fillRect(Math.round(o.x * sx) - 2, Math.round(o.y * sy) - 2, 4, 4);
     }
   }
-  if (gravity > 0 || sprites.some(sprite => sprite.gravity > 0)) {
+}
+
+function drawWorld(ctx, { camera, world, objects, selection }, picture) {
+  if (objects.some(o => o.gravity > 0)) {
     ctx.fillStyle = '#295853';
     ctx.fillRect(camera.x, world.height - 4, camera.width, 4);
     ctx.fillStyle = '#a4ce69';
@@ -164,39 +148,18 @@ function drawWorld(ctx, { camera, world, gravity, coins, platforms = [], x, y, d
       ctx.fillRect(x, world.height - 7, 3, 2);
     }
   }
-
-  // Монеты
-  for (const coin of coins) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(coin.x, coin.y, 11, 0, Math.PI * 2);
-    if (coin.collected) {
-      ctx.strokeStyle = '#d8e1e8';
-      ctx.setLineDash([3, 3]);
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = '#ffc943';
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#875128';
-      ctx.stroke();
-      ctx.fillStyle = '#ab691b';
-      ctx.fillRect(coin.x - 1, coin.y - 5, 3, 10);
-      ctx.fillStyle = '#fffaaf';
-      ctx.fillRect(coin.x - 6, coin.y - 5, 3, 6);
-      ctx.fillRect(coin.x - 3, coin.y - 7, 5, 2);
-    }
-    ctx.restore();
+  for (const o of objects) {
+    if (!o.visible || o.blink) continue;
+    if (o.shape === 'rect') paintRect(ctx, o);
+    else paintSprite(ctx, o, picture(o.costume)?.image);
   }
-
-  if (visible(0)) paintSprite(ctx, { id: 0, x, y, asset: costume }, picture(costume)?.image, dx, dy);
   if (selection) {
     // A transient affordance only. No selection outline in a running frame.
     const { item, focus, paper } = selection;
-    const r = spriteSize(item.id) / 2 + 3;
+    const r = spriteSize() * (item.scale ?? 1) / 2 + 3;
     ctx.save();
     ctx.translate(item.x, item.y);
+    ctx.rotate((item.angle ?? 0) * Math.PI / 180);
     ctx.beginPath();
     for (let i = 0; i < 4; i++) {
       ctx.moveTo(-r + 6, -r);
@@ -214,7 +177,7 @@ function drawWorld(ctx, { camera, world, gravity, coins, platforms = [], x, y, d
   }
 }
 
-function drawSpeech(ctx, frame, { width: w, height: h }, view) {
+function drawSpeech(ctx, frame, { width: w, height: h }) {
   // Облачко надписи от о.суруй(...)
   if (frame.text) {
     ctx.save();
@@ -223,15 +186,11 @@ function drawSpeech(ctx, frame, { width: w, height: h }, view) {
     const textWidth = Math.min(w - 36, ctx.measureText(frame.text).width);
     const boxW = textWidth + padX * 2;
     const boxH = 28;
-    const boxX = 12;
-    const hero = project(frame, frame.camera, view);
-    const boxY = hero.y < 53 && hero.x < boxW + 28 ? h - boxH - 10 : 10;
-
+    const boxX = 12, boxY = 10;
     ctx.fillStyle = 'rgba(23, 33, 43, 0.88)';
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 5);
     ctx.fill();
-
     ctx.fillStyle = '#ffffff';
     ctx.textBaseline = 'middle';
     ctx.fillText(frame.text, boxX + padX, boxY + boxH / 2 + 0.5, w - 36);
@@ -270,13 +229,12 @@ export class StageView {
   edit(item, colours) {
     if (!item) return this.viewport.present(this.state);
     const frame = { ...this.state, selection: { item, ...colours } };
-    if (item.id === 0) { frame.x = item.x; frame.y = item.y; }
-    else frame.sprites = frame.sprites.map(s => s.id === item.id ? item : s);
+    frame.objects = frame.objects.map(o => o.id === item.id ? { ...o, x: item.x, y: item.y } : o);
     this.viewport.present(frame);
   }
 
   update(frame) {
-    this.state = gameFrame(frame, this.state);
+    this.state = gameFrame(frame);
     this.viewport.present(this.state);
   }
 }

@@ -79,9 +79,18 @@ export function mountControls() {
   function bind({ run, stop, read, open, edits, files, onLanguage }) {
     function translate() {
       document.documentElement.lang = uiLang;
+      document.title = t('pageTitle');
       document.querySelectorAll('[data-i18n]').forEach((el) => {
         const key = el.dataset.i18n;
         if (UI_TEXT[uiLang][key]) el.textContent = UI_TEXT[uiLang][key];
+      });
+      document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+        const key = el.dataset.i18nTitle;
+        if (UI_TEXT[uiLang][key]) el.title = UI_TEXT[uiLang][key];
+      });
+      document.querySelectorAll('[data-i18n-aria]').forEach((el) => {
+        const key = el.dataset.i18nAria;
+        if (UI_TEXT[uiLang][key]) el.setAttribute('aria-label', UI_TEXT[uiLang][key]);
       });
       btnLang.title = t('langTitle');
       onLanguage();

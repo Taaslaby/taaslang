@@ -51,7 +51,8 @@ export function createRunSession({ runtime, input, stage, output, status, t, clo
       lastTick = now;
       try {
         const id = input.takeClick?.();
-        const payload = input.mask() + ' ' + dt.toFixed(4) + (id == null ? '' : ' ' + id);
+        const point = input.pointer?.() ?? '';
+        const payload = input.mask() + ' ' + dt.toFixed(4) + (id == null ? '' : ' ' + id) + (point ? ' ' + point : '');
         const frame = await runtime.request('step', payload, signal);
         if (ticket !== active) return;
         print(frame);

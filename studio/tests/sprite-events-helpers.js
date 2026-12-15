@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { currentGameFixture } from './scene-fixture.js';
 import { chooseExample } from './menu-helpers.js';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -84,7 +85,7 @@ export async function verifySpriteEvents(browser, url, native = false) {
   const download = page.waitForEvent('download');
   await page.locator('#btn-file').click();
   await click('#btn-save-project');
-  assert.deepEqual(JSON.parse(await readFile(await (await download).path())), JSON.parse(await readFile(demo)));
+  assert.deepEqual(JSON.parse(await readFile(await (await download).path())), currentGameFixture(await readFile(demo)));
   assert.equal(await code(), original);
   await play();
   const lamp = await page.evaluate(pixel, [315, 113]);
@@ -115,10 +116,10 @@ export async function verifySpriteEvents(browser, url, native = false) {
   await unchanged();
   await stop();
 
-  await click('[data-sprite-id="0"]');
+  await click('[data-sprite-id="3"]');
   await field('x', 315);
   await field('y', 113);
-  await codeHas('о.таас(315, 113)');
+  await codeHas(', 315, 113)');
   await play();
   assert.deepEqual(await page.evaluate(pixel, [315, 113]), fox);
   await tap(315, 113);
@@ -129,21 +130,21 @@ export async function verifySpriteEvents(browser, url, native = false) {
   // Create both hats from scratch in a scrolled world. No background
   // image is needed to exercise a numbered sprite in a different project.
   await chooseExample(page, 'world');
-  await codeHas('о.эйгэ(1280, 480, 60, 240)');
+  await codeHas('о.спрайт(1, "fox", 60, 240)');
   await field('x', 480);
-  await codeHas('о.эйгэ(1280, 480, 480, 240)');
+  await codeHas('о.спрайт(1, "fox", 480, 240)');
   await click('#btn-add-sprite');
-  await codeHas('о.спрайт(1,');
+  await codeHas('о.спрайт(6,');
   if (await page.locator('#sprite-look').isEnabled()) {
     await page.locator('#sprite-look').selectOption('default');
   }
   await field('x', 620);
   await field('y', 200);
-  await codeHas('о.спрайт(1, "default", 620, 200)');
+  await codeHas('о.спрайт(6, "default", 620, 200)');
   await click('#sprite-start');
-  await codeHas('о.саҕалаа(1, спрайт_1_саҕалаа)');
+  await codeHas('о.саҕалаа(6, спрайт_6_саҕалаа)');
   await click('#sprite-click');
-  await codeHas('о.баттаа(1, спрайт_1_баттаа)');
+  await codeHas('о.баттаа(6, спрайт_6_баттаа)');
   await play();
   assert.equal(await page.locator('#camera-position').textContent(), '270, 90');
   const sprite = await page.evaluate(pixel, [350, 110]);

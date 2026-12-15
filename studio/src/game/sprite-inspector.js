@@ -1,7 +1,11 @@
+import { mountSceneInspector } from './scene-inspector.js';
+import { moveNode } from './scene.js';
+import { afterSceneRecorded, sceneOf, setScene } from './scene-store.js';
 import { askPopup } from '../ui/popup.js';
+import { scriptContext, scriptOutline } from '../blockly/script-index.js';
 import { actorNameError, refreshActorLabels } from '../blockly/actor-names.js';
 import { connectNextCostume, ensureScript, findScript, revealScript } from '../blockly/sprite-events.js';
-import { isSpriteHat } from '../modules/game.js';
+import { mountScope } from '../ui/scope.js';
 import { assetsFor } from '../blockly/asset-fields.js';
 import { editSprite, spriteModel } from '../blockly/sprite-model.js';
 import { mountSceneTree } from '../ui/scene-tree.js';
@@ -15,6 +19,7 @@ import { nextSprite, paintSprite, spriteSize } from './sprites.js';
 export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   const element = id => document.getElementById(id);
   const panel = element('sprite-inspector'), list = element('sprite-list');
+  const components = mountSceneInspector({ B, workspace, t });
   const rename = element('sprite-rename'), physics = element('sprite-physics');
   const look = element('sprite-look'), add = element('btn-add-sprite');
   const strip = element('costume-strip'), costumes = element('costume-list');
@@ -30,10 +35,12 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     picture(key)?.record.name ?? t('spriteDefault');
   const name = o => {
     if (o.name) return '№ ' + o.id + ' · ' + o.name;
-    const custom = foxSkin(o.asset) ? t('foxName') : picture(o.asset)?.record.name;
-    return o.id ? '№ ' + o.id + (custom ? ' · ' + custom : '') : custom || t('hero');
+    const custom = o.asset === 'coin' ? t('coinName') : skinName(o.asset);
+    return '№ ' + o.id + (custom ? ' · ' + custom : '');
   };
   const active = () => plan && !playing && !panel.hidden;
+  const scope = mountScope({ t, icon, picture, name, rename: renameActor });
+  let rows = [], selectedBlock;
 
   const gesture = mountSpriteGesture({
     canvas, picture, select,
@@ -55,39 +62,36 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     reveal(id) {
       if (!playing && !gesture.busy()) openScript(workspace.getBlockById(id));
     },
+    // Drag in the tree: make a scene object a child of another (0 — root).
+    reparent(id, parent, before) {
+      if (playing || gesture.busy()) return;
+      try {
+        if (setScene(B, workspace, moveNode(sceneOf(workspace), id, parent, before))) refresh(false);
+      } catch { /* a cycle or a stale node: keep the tree as it is */ }
+    },
   });
   function outline(reset) {
     refreshActorLabels(workspace, plan?.items ?? []);
-    const items = (plan?.items ?? []).map(o => ({ id: o.id, label: name(o), asset: o.asset }));
-    const rows = workspace.getTopBlocks(true).map(block => {
-      const owner = isSpriteHat(block) ? Number(block.getFieldValue('OWNER')) : undefined;
-      const labels = {
-        taas_on_start: 'spriteStart', taas_on_tick: 'everyFrame', taas_sprite_start: 'spriteStart',
-        taas_sprite_click: 'clickEvent', taas_sprite_receive: 'spriteReceive',
-        taas_sprite_frame: 'everyFrame', taas_sprite_contact: 'contactEvent',
-      };
-      const kind = labels[block.type];
-      let label = kind ? t(kind) : block.getFieldValue('NAME') || block.toString(44);
-      if (block.type === 'taas_sprite_receive') label += ' · ' + block.getFieldValue('SIGNAL');
-      if (block.type === 'taas_sprite_contact') {
-        const id = Number(block.getFieldValue('TARGET'));
-        label += ' · ' + (items.find(o => o.id === id)?.label ?? ('№ ' + id));
-      }
-      if (kind && block.getInputTargetBlock('BODY')?.type === 'taas_sprite_next_costume') {
-        label += ' → ' + t('nextCostume');
-      }
-      if (owner !== undefined && !items.some(o => o.id === owner)) {
-        return { id: block.id, label: '№ ' + owner + ' · ' + label };
-      }
-      return { id: block.id, label, owner };
-    });
+    const items = (plan?.items ?? []).map(o => ({
+      id: o.id, label: name(o), asset: o.asset, ...(o.scene && { scene: true, parent: o.parent ?? 0 }),
+    }));
+    rows = scriptOutline(workspace, items, t);
     tree.update(items, rows, reset);
   }
+  function context() {
+    return scriptContext(rows, selectedBlock && workspace.getBlockById(selectedBlock), item?.id);
+  }
+  function reflect(reveal = false) {
+    const current = context();
+    tree.select(current.owner, current.script, reveal);
+    scope(current, item, !editable());
+  }
   function markScript(block) {
-    const owner = isSpriteHat(block) &&
-      plan?.items.find(o => o.id === Number(block.getFieldValue('OWNER')));
-    if (owner && owner !== item && editable()) select(owner);
-    tree.select(owner?.id, block?.id);
+    selectedBlock = block?.id;
+    const id = context().owner;
+    const owner = plan?.items.find(o => o.id === id);
+    if (owner && owner !== item && editable()) select(owner, true);
+    reflect(true);
   }
   function openScript(block) {
     if (!block) return;
@@ -101,7 +105,11 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     y.value = point?.y ?? '';
   }
 
+  // A project without world-size setup blocks keeps its world and camera in the scene.
+  const sceneFirst = () => !workspace.getBlocksByType('taas_world_size', false).length &&
+    (sceneOf(workspace).nodes.length > 0 || !workspace.getBlocksByType('taas_on_start', false).length);
   function showState() {
+    components.show(item && plan?.items.some(o => o.id === item.id) ? item : null, { scene: sceneFirst(), playing });
     panel.disabled = playing || (!blank && !plan);
     panel.toggleAttribute('data-empty', blank || plan?.items.length === 0);
     tree.running(playing);
@@ -126,6 +134,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     physics.setAttribute('aria-pressed', String((item?.gravity ?? 0) > 0));
     physics.setAttribute('aria-label', t('actorPhysics') + ': ' + owner.textContent);
     physics.title = t(physics.disabled ? 'actorPhysicsBlock' : 'actorPhysics');
+    element('sprite-main').hidden = !plan?.start;
     const contact = lastContact && workspace.getBlockById(lastContact);
     const preferred = contact?.getFieldValue('OWNER') === String(item?.id) &&
       !contact.getInputTargetBlock('BODY') ? contact : null;
@@ -136,7 +145,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     owner.title = owner.textContent;
     for (const { button, event, label } of actions) {
       const exists = !!item && !!findScript(workspace, item.id, event);
-      const short = event === 'receive' ? '✉' : event === 'contact' ? '◎' :
+      const short = event === 'receive' ? t('shortSignal') : event === 'contact' ? t('shortContact') :
         event === 'frame' ? t('shortFrame') : t(label);
       if (event === 'contact') button.disabled = !exists && !(item && plan.items.some(o => o.id !== item.id));
       button.textContent = (exists ? '↗ ' : '+ ') + short;
@@ -151,11 +160,12 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     commit({ kind: 'physics', id: item.id, enabled: !(item.gravity > 0) });
   });
 
-  rename.addEventListener('click', async () => {
+  rename.addEventListener('click', () => renameActor(rename));
+  async function renameActor(opener) {
     if (!editable() || !item) return;
     const owner = item, before = plan;
     const label = await askPopup({
-      title: t('actorRename'), text: name(owner), opener: rename,
+      title: t('actorRename'), text: name(owner), opener,
       accept: t('applyName'), cancel: t('popupCancel'), close: t('popupClose'),
       field: {
         label: t('actorLabel'), initial: owner.name ?? '',
@@ -167,7 +177,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     });
     if (typeof label !== 'string' || !editable() || item !== owner || plan !== before) return;
     if (label.trim() !== owner.name) commit({ kind: 'rename', id: owner.id, name: label });
-  });
+  }
 
   let lastReceiver, lastContact;
   for (const { button, event } of actions) {
@@ -195,9 +205,10 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     scripts();
   });
 
-  function select(next) {
+  function select(next, keepScript = false) {
+    if (!keepScript) selectedBlock = undefined;
     item = next;
-    tree.select(item.id);
+    reflect(!keepScript);
     for (const button of list.children) {
       const selected = Number(button.dataset.spriteId) === item.id;
       button.setAttribute('aria-pressed', String(selected));
@@ -215,10 +226,12 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     coords(item);
     renderCostumes();
     scripts();
+    components.show(item, { scene: sceneFirst(), playing });
     stage.edit(item, colours);
   }
 
   function choices() {
+    components.translate();
     look.setAttribute('aria-label', t('spriteLook'));
     const records = assetsFor(workspace)?.records ?? [];
     first.show(blank, records);
@@ -248,8 +261,8 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     thumb.setAttribute('aria-hidden', 'true');
     const ctx = thumb.getContext('2d');
     ctx.translate(24, 24);
-    ctx.scale(40 / spriteSize(o.id), 40 / spriteSize(o.id));
-    paintSprite(ctx, { ...o, x: 0, y: 0 }, picture(o.asset)?.image);
+    ctx.scale(40 / spriteSize(), 40 / spriteSize());
+    paintSprite(ctx, { ...o, costume: o.costume ?? o.asset, x: 0, y: 0 }, picture(o.costume ?? o.asset)?.image);
     return thumb;
   }
 
@@ -295,12 +308,15 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     return button;
   }
 
-  function refresh(repaint = true, selected = item?.id, ifChanged = false) {
+  function refresh(repaint = true, selected = item?.id, ifChanged = false, reset = false) {
     queued = false;
+    if (reset || (selectedBlock && !workspace.getBlockById(selectedBlock))) selectedBlock = undefined;
     const model = spriteModel(B, workspace);
     if (ifChanged && plan && model?.plan &&
         JSON.stringify(model.plan) === JSON.stringify(plan)) {
       outline();
+      if (selectedBlock) markScript(workspace.getBlockById(selectedBlock));
+      else reflect();
       return scripts();
     }
     gesture.release();
@@ -309,10 +325,10 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     plan = model?.plan;
     item = undefined;
     showState();
-    outline(!ifChanged);
+    outline(reset);
     if (!model) {
       first.show(blank, assetsFor(workspace)?.records ?? []);
-      tree.select();
+      reflect();
       list.replaceChildren();
       renderCostumes();
       step.hidden = true;
@@ -325,23 +341,25 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     list.setAttribute('aria-label', t('spriteList'));
     list.replaceChildren(...(plan?.items.map(buttonFor) ?? []));
     choices();
-    add.disabled = !plan || plan.items.filter(o => o.id !== 0).length >= 16;
+    add.disabled = !plan || !nextSprite(plan);
     add.title = t('spriteAdd');
     if (!plan?.items.length) {
       coords(null);
-      tree.select();
+      reflect();
       scripts();
       return;
     }
     x.max = plan.level.world.width - 12;
     y.max = plan.level.world.height - 12;
-    const selectedItem = plan.items.find(o => o.id === selected) ?? plan.items[0];
-    if (!playing) select(selectedItem);
+    const id = selectedBlock ? context().owner : selected;
+    const selectedItem = plan.items.find(o => o.id === id) ?? plan.items.find(o => o.id === selected) ?? plan.items[0];
+    if (!playing) select(selectedItem, true);
   }
 
   function commit(change) {
     if (!active()) return;
     const changed = editSprite(B, workspace, plan, change);
+    if (changed && change.kind === 'add') selectedBlock = undefined;
     // Refresh from the actual blocks (including rejected/stale gestures).
     refresh(true, changed ? change.id : item?.id);
   }
@@ -349,7 +367,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   add.addEventListener('click', () => {
     if (blank && !playing) {
       if (!first.create()) return;
-      refresh(true, 0);
+      refresh(true, 1);
       showScene();
       element('sprite-click').focus({ preventScroll: true });
       if (matchMedia('(max-width: 960px)').matches) panel.scrollIntoView({ block: 'center' });
@@ -385,7 +403,8 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   window.addEventListener('keydown', event => {
     if (event.key === 'Escape') gesture.cancel();
     const local = event.target === canvas || event.target === element('first-sprite') ||
-      element('scene-tree').contains(event.target) || panel.contains(event.target);
+      element('scene-tree').contains(event.target) || panel.contains(event.target) ||
+      element('script-scope').contains(event.target);
     if (!local || playing || event.altKey || !(event.ctrlKey || event.metaKey) ||
         event.target.matches('input,textarea') || event.target.isContentEditable) return;
     const redoY = event.ctrlKey && !event.shiftKey && event.code === 'KeyY';
@@ -393,13 +412,21 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     event.preventDefault();
     event.stopPropagation();
     gesture.cancel();
-    workspace.undo(redoY || event.shiftKey);
+    const redo = redoY || event.shiftKey;
+    afterSceneRecorded(workspace, () => { if (!playing) workspace.undo(redo); });
   }, true);
 
   workspace.addChangeListener(event => {
     if (event.type === B.Events.SELECTED && !playing && !gesture.busy() && event.newElementId) {
-      const root = workspace.getBlockById(event.newElementId)?.getRootBlock();
-      if (root) markScript(root);
+      const block = workspace.getBlockById(event.newElementId);
+      if (block) markScript(block);
+    }
+    if (event.type === B.Events.CLICK && !playing && !gesture.busy()) {
+      if (event.targetType === 'workspace') markScript();
+      if (event.targetType === 'block' && event.blockId) {
+        const block = workspace.getBlockById(event.blockId);
+        if (block) markScript(block);
+      }
     }
     if (event.isUiEvent || event.type === B.Events.FINISHED_LOADING || queued || playing ||
         (event.type === B.Events.BLOCK_MOVE && !event.oldParentId && !event.newParentId)) return;
@@ -408,7 +435,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   });
   return {
     refresh, choices,
-    loaded() { lastContact = lastReceiver = null; refresh(false, 0); },
+    loaded() { lastContact = lastReceiver = null; refresh(false, 1, false, true); },
     running(on) {
       if (playing === on) return;
       gesture.cancel();
@@ -416,6 +443,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
       step.hidden = true;
       canvas.style.cursor = '';
       showState();
+      reflect();
     },
   };
 }

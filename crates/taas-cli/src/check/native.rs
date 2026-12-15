@@ -10,7 +10,9 @@ pub(super) fn globals() -> BTreeMap<String, Info> {
             let arity = match name.as_str() {
                 "аргуменнар" => Some(Arity::exact(0)),
                 "уһуна" | "ыл" => Some(Arity::exact(1)),
-                "эп" | "ыыт" | "мин" | "макс" => Some(Arity::exact(2)),
+                "эп" | "ыыт" | "мин" | "макс" | "түбэһиэх" => {
+                    Some(Arity::exact(2))
+                }
                 "нүөмэрдээ" => Some(Arity {
                     min: 1,
                     max: Some(2),

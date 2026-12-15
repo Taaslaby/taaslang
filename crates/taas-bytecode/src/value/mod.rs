@@ -260,6 +260,9 @@ pub enum Value {
     },
     /// Модуль / библиотека (`киллэр "..."`)
     Module(Arc<ModuleObj>),
+    /// Opaque reference owned by a host library (for example a game object).
+    /// The VM forwards `.field` reads and writes to that host.
+    Handle(u64),
 }
 
 impl Value {
@@ -367,6 +370,7 @@ impl Value {
                 },
             ) => Arc::ptr_eq(a, b) && x == y,
             (Value::Dict(a), Value::Dict(b)) => Arc::ptr_eq(a, b),
+            (Value::Handle(a), Value::Handle(b)) => a == b,
             _ => false,
         }
     }
@@ -458,6 +462,7 @@ impl fmt::Display for Value {
             Value::Native { name, .. } => write!(f, "<ис_үлэ {}>", name),
             Value::HostFn { name, .. } => write!(f, "<библ_үлэ {}>", name),
             Value::Module(m) => write!(f, "<модуль {}>", m.name),
+            Value::Handle(id) => write!(f, "<объект №{id}>"),
         }
     }
 }

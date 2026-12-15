@@ -1,16 +1,20 @@
-const KEY_BITS = { Left: 1, Right: 2, Up: 4, Down: 8 };
+// Same bit order as KEYS in the Rust runtime. Letters are their own keys,
+// so arrows and WASD can steer two different players on one keyboard.
+const KEY_BITS = { Left: 1, Right: 2, Up: 4, Down: 8, Space: 16, W: 32, A: 64, S: 128, D: 256 };
 const KEY_MAP = {
-  ArrowLeft: 'Left', KeyA: 'Left',
-  ArrowRight: 'Right', KeyD: 'Right',
-  ArrowUp: 'Up', KeyW: 'Up',
-  ArrowDown: 'Down', KeyS: 'Down',
+  ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down',
+  Space: 'Space', KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D',
 };
 
 // Several controls may hold the same direction. Releasing one should not
 // cancel the other. The mask belongs to a game, never to the next Run.
-export function mountStageInput(pick) {
+// `locate` maps a pointer event to world space through the current camera.
+export function mountStageInput(pick, locate) {
   const canvas = document.getElementById('stage-canvas');
-  let press, queued;
+  // Keep the last client position, not a world point: the camera may move
+  // under a still cursor, so it is projected again on every step.
+  let press, queued, client;
+  let down = false;
   const buttons = document.querySelectorAll('.pad-btn');
   const held = new Map();
   let active = false;
@@ -39,6 +43,8 @@ export function mountStageInput(pick) {
   function reset() {
     disarm();
     queued = undefined;
+    client = undefined;
+    down = false;
     canvas.style.cursor = '';
     held.clear();
     update();
@@ -46,13 +52,25 @@ export function mountStageInput(pick) {
 
   // Arm and release on the same actor in the same game. No click event
   // synthesized after pointercancel, scrolling, dragging, blur or Stop.
+  function track(event) {
+    if (event.isPrimary) client = { clientX: event.clientX, clientY: event.clientY };
+  }
   canvas.addEventListener('pointerdown', event => {
+    if (active && event.isPrimary && event.button === 0) {
+      track(event);
+      down = true;
+    }
     if (!active || !event.isPrimary || event.button !== 0 || press || queued != null) return;
     const id = pick(event);
     if (id == null) return;
     canvas.setPointerCapture(event.pointerId);
     press = { id, pointer: event.pointerId, x: event.clientX, y: event.clientY };
   });
+  window.addEventListener('pointerup', event => { if (event.isPrimary) down = false; });
+  // A cancelled touch or a lost capture never reports pointerup.
+  for (const name of ['pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(name, event => { if (event.isPrimary) down = false; });
+  }
   canvas.addEventListener('pointerup', event => {
     if (!press || press.pointer !== event.pointerId) return;
     const { id, x, y } = press;
@@ -66,6 +84,7 @@ export function mountStageInput(pick) {
   }
   canvas.addEventListener('pointermove', event => {
     if (!active) return;
+    track(event);
     if (press?.pointer === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6) {
       disarm();
     }
@@ -74,7 +93,10 @@ export function mountStageInput(pick) {
 
   window.addEventListener('keydown', event => {
     const field = document.activeElement;
-    if (!active || field?.matches('input, textarea, select') || field?.isContentEditable) return;
+    // Space activates the dock handle. Arrow keys there scroll generated
+    // text, not the player behind it. Keyup must still release held keys.
+    if (!active || field?.matches('input, textarea, select') || field?.isContentEditable ||
+        field?.closest?.('#workspace-dock')) return;
     const name = KEY_MAP[event.code];
     if (!name || (event.repeat && !held.has(event.code))) return;
     event.preventDefault();
@@ -100,6 +122,12 @@ export function mountStageInput(pick) {
 
   return {
     mask: () => mask,
+    // `p=x,y,down` in world space, or '' before the pointer visits the stage.
+    pointer() {
+      const point = client && locate?.(client);
+      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return '';
+      return 'p=' + point.x.toFixed(1) + ',' + point.y.toFixed(1) + ',' + (down ? 1 : 0);
+    },
     takeClick() {
       const id = queued;
       queued = undefined;

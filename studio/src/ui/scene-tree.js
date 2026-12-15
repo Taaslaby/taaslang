@@ -1,8 +1,10 @@
 // A view of the existing workspace, not a second store. Nested lists and
 // real buttons keep Tab/Enter, native focus and screen reader semantics.
-export function mountSceneTree({ t, icon, choose, reveal }) {
+export function mountSceneTree({ t, icon, choose, reveal, reparent }) {
   const root = document.getElementById('scene-tree');
   let signature, owner, script;
+  const collapsed = new Set(); // This project's view only. Never written to workspace.scene.
+  const panel = document.getElementById('panel-scene');
   function element(tag, name, text) {
     const node = document.createElement(tag);
     if (name) node.className = name;
@@ -22,15 +24,70 @@ export function mountSceneTree({ t, icon, choose, reveal }) {
     return row;
   }
 
+  function expand(button, open) {
+    document.getElementById(button.getAttribute('aria-controls')).hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+    if (open) collapsed.delete(button.dataset.group);
+    else collapsed.add(button.dataset.group);
+  }
+  function group(parent, key, title, rows, heading = parent) {
+    if (!rows.length) return;
+    const toggle = element('button', 'ui-btn ui-btn--panel ui-btn--compact tree-toggle');
+    toggle.type = 'button';
+    toggle.dataset.group = key;
+    toggle.textContent = title + ' · ' + rows.length;
+    const actor = heading.querySelector('[data-tree-owner]');
+    if (actor) toggle.setAttribute('aria-label', actor.title + ': ' + toggle.textContent);
+    const list = element('ul', actor ? 'tree-scripts' : 'tree-shared');
+    list.id = 'scripts-' + key;
+    list.hidden = collapsed.has(key);
+    toggle.setAttribute('aria-controls', list.id);
+    toggle.setAttribute('aria-expanded', String(!list.hidden));
+    heading.append(toggle);
+    for (const row of rows) {
+      const button = entry(list, row.label, 'treeBlock', row.id).firstElementChild;
+      if (!row.warning) continue;
+      button.dataset.orphan = 'true';
+      button.title = row.warning;
+      button.setAttribute('aria-label', row.label + '. ' + row.warning);
+    }
+    parent.append(list);
+  }
+
   root.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button || root.inert) return;
-    if (button.dataset.treeBlock) reveal(button.dataset.treeBlock);
+    if (button.dataset.group) expand(button, button.getAttribute('aria-expanded') !== 'true');
+    else if (button.dataset.treeBlock) reveal(button.dataset.treeBlock);
     else choose(Number(button.dataset.treeOwner));
   });
+  // Scene objects can be dragged onto another object (child) or onto the
+  // list heading (root). Blocks-only objects are not part of the tree data.
+  let dragged;
+  root.addEventListener('dragstart', event => {
+    const button = event.target.closest?.('[data-tree-owner][draggable="true"]');
+    if (!button || root.inert) return event.preventDefault();
+    dragged = Number(button.dataset.treeOwner);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(dragged));
+  });
+  const target = event => event.target.closest?.('[data-tree-owner][draggable="true"], .tree-heading');
+  root.addEventListener('dragover', event => {
+    if (dragged != null && target(event)) event.preventDefault();
+  });
+  root.addEventListener('drop', event => {
+    const into = target(event);
+    if (dragged == null || !into) return;
+    event.preventDefault();
+    const parent = into.dataset.treeOwner ? Number(into.dataset.treeOwner) : 0;
+    if (parent !== dragged) reparent?.(dragged, parent);
+    dragged = undefined;
+  });
+  root.addEventListener('dragend', () => { dragged = undefined; });
+
   root.addEventListener('keydown', event => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    const buttons = [...root.querySelectorAll('button')];
+    const buttons = [...root.querySelectorAll('button')].filter(b => !b.closest('[hidden]'));
     const index = buttons.indexOf(event.target);
     if (index < 0) return;
     event.preventDefault();
@@ -40,17 +97,27 @@ export function mountSceneTree({ t, icon, choose, reveal }) {
     buttons[next]?.focus();
   });
 
-  function select(id, blockId) {
+  function select(id, blockId, reveal = false) {
     owner = id;
     script = blockId;
-    for (const button of root.querySelectorAll('button')) {
+    let active;
+    for (const button of root.querySelectorAll('[data-tree-owner], [data-tree-block]')) {
       const actor = button.hasAttribute('data-tree-owner');
-      const active = actor ? Number(button.dataset.treeOwner) === id : button.dataset.treeBlock === blockId;
-      button.classList.toggle('is-active', active);
-      if (actor) button.setAttribute('aria-pressed', String(active));
-      else if (active) button.setAttribute('aria-current', 'true');
+      const current = actor ? Number(button.dataset.treeOwner) === id : button.dataset.treeBlock === blockId;
+      button.classList.toggle('is-active', current);
+      if (actor) button.setAttribute('aria-pressed', String(current));
+      else if (current) button.setAttribute('aria-current', 'true');
       else button.removeAttribute('aria-current');
+      if (current && (!actor || !blockId)) active = button;
     }
+    if (!active || !reveal) return;
+    // Only the script list folds. A child actor never disappears into a
+    // parent's scripts. Scroll this list, not the page or the Blockly field.
+    const list = blockId && active.closest('ul');
+    if (list?.hidden) expand(root.querySelector('[aria-controls="' + list.id + '"]'), true);
+    const bounds = panel.getBoundingClientRect(), rect = active.getBoundingClientRect();
+    if (rect.top < bounds.top) panel.scrollTop += rect.top - bounds.top;
+    else if (rect.bottom > bounds.bottom) panel.scrollTop += rect.bottom - bounds.bottom;
   }
 
   function update(items, scripts, reset = false) {
@@ -59,28 +126,43 @@ export function mountSceneTree({ t, icon, choose, reveal }) {
     const next = JSON.stringify([items, scripts, t('spriteList')]);
     if (signature === next && !reset) return;
     signature = next;
+    if (reset) collapsed.clear();
     root.setAttribute('aria-label', t('tabScene'));
     const children = document.createDocumentFragment();
-    const common = element('li', 'tree-common');
-    common.append(element('strong', 'tree-heading', t('spriteMain')));
-    const shared = element('ul');
-    common.append(shared);
-    for (const row of scripts.filter(s => s.owner == null)) {
-      entry(shared, row.label, 'treeBlock', row.id);
+    for (const key of ['scene', 'orphans']) {
+      const rows = scripts.filter(s => s.group === key);
+      if (!rows.length) continue;
+      const shared = element('li', 'tree-common');
+      group(shared, key, key === 'scene' ? t('spriteMain') : '⚠ ' + t('scopeMissing'), rows);
+      children.append(shared);
     }
-    if (shared.children.length) children.append(common);
     if (items.length) {
-      const group = element('li'), sprites = element('ul');
-      group.append(element('div', 'tree-heading', t('spriteList') + ' · ' + items.length), sprites);
-      for (const actor of items) {
-        const node = entry(sprites, actor.label, 'treeOwner', actor.id, actor);
-        const nested = element('ul', 'tree-scripts');
-        for (const row of scripts.filter(s => s.owner === actor.id)) {
-          entry(nested, row.label, 'treeBlock', row.id);
+      const actors = element('li'), sprites = element('ul');
+      actors.append(element('div', 'tree-heading', t('spriteList') + ' · ' + items.length), sprites);
+      const nodes = new Map();
+      // Children are listed under their parent; roots and blocks-only objects at the top.
+      const known = new Set(items.map(o => o.id));
+      const parentOf = o => known.has(o.parent) ? o.parent : 0;
+      const ordered = [], visit = p => items.filter(o => parentOf(o) === p)
+        .forEach(o => { ordered.push(o); visit(o.id); });
+      visit(0);
+      for (const actor of ordered) {
+        const parent = parentOf(actor) ? nodes.get(actor.parent)?.querySelector(':scope > .tree-children') : null;
+        const node = entry(parent ?? sprites, actor.label, 'treeOwner', actor.id, actor);
+        const button = node.querySelector('button');
+        const line = element('div', 'tree-line');
+        line.append(button);
+        node.append(line);
+        if (actor.scene) {
+          button.draggable = true;
+          button.dataset.scene = 'true';
         }
-        if (nested.children.length) node.append(nested);
+        group(node, String(actor.id), t('scopeScripts'), scripts.filter(s => s.owner === actor.id), line);
+        node.append(element('ul', 'tree-children'));
+        nodes.set(actor.id, node);
       }
-      children.append(group);
+      for (const list of sprites.querySelectorAll('.tree-children:empty')) list.remove();
+      children.append(actors);
     } else if (!scripts.length) {
       children.append(element('li', 'tree-empty', t('noSprites')));
     }

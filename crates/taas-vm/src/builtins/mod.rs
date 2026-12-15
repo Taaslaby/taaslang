@@ -1,12 +1,27 @@
 pub const ARGUMENTS_FN: &str = "аргуменнар";
+use crate::clock::unix_nanos;
 use std::collections::HashMap;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{self, Write};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use crate::clock::unix_nanos;
 
 use taas_bytecode::value::{ChannelObj, NativeFn, Value};
+
+// splitmix64 over a shared counter: no dependency, never blocks, and
+// worker threads draw distinct values. Not for cryptography.
+fn next_random() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    if STATE.load(Ordering::Relaxed) == 0 {
+        let _ = STATE.compare_exchange(0, unix_nanos() | 1, Ordering::Relaxed, Ordering::Relaxed);
+    }
+    let seed = STATE.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed);
+    let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
 
 fn reg(globals: &mut HashMap<String, Value>, name: &'static str, func: NativeFn) {
     globals.insert(name.to_string(), Value::Native { name, func });
@@ -120,6 +135,30 @@ pub fn register_builtins(globals: &mut HashMap<String, Value>) {
         Ok(Value::Int((unix_nanos() / 1_000_000) as i64))
     });
 
+    // Inclusive for integers (a dice roll), half-open for floats.
+    reg(globals, "түбэһиэх", |args| {
+        let [a, b] = args else {
+            return Err("түбэһиэх(a, b) 2 аргумент эрэйэр".to_string());
+        };
+        if let (Value::Int(a), Value::Int(b)) = (a, b) {
+            let (lo, hi) = (*a.min(b), *a.max(b));
+            let span = (hi as i128 - lo as i128 + 1) as u128;
+            return Ok(Value::Int(
+                (lo as i128 + (next_random() as u128 % span) as i128) as i64,
+            ));
+        }
+        let (a, b) = (
+            a.as_f64()
+                .filter(|n| n.is_finite())
+                .ok_or("түбэһиэх() чыыһыла эрэйэр")?,
+            b.as_f64()
+                .filter(|n| n.is_finite())
+                .ok_or("түбэһиэх() чыыһыла эрэйэр")?,
+        );
+        let unit = (next_random() >> 11) as f64 / (1u64 << 53) as f64;
+        Ok(Value::Float(a + (b - a) * unit))
+    });
+
     reg(globals, "синус", |args| {
         let v = args
             .first()
@@ -218,7 +257,8 @@ pub fn register_builtins(globals: &mut HashMap<String, Value>) {
     });
 
     #[cfg(target_arch = "wasm32")]
-    let read_line_fn: NativeFn = |_| Err("Ввод из терминала доступен только в нативной версии".into());
+    let read_line_fn: NativeFn =
+        |_| Err("Ввод из терминала доступен только в нативной версии".into());
     #[cfg(not(target_arch = "wasm32"))]
     let read_line_fn: NativeFn = |args| {
         if let Some(prompt) = args.first() {

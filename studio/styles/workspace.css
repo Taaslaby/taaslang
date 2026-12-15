@@ -1,0 +1,136 @@
+/* The context chip is in the existing editor toolbar. It never floats
+   above a draggable block or changes width when a different root is picked. */
+#script-scope {
+  display: flex;
+  align-items: center;
+  width: 14.5rem;
+  min-height: var(--size-control);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-6);
+  gap: var(--space-6);
+  border: var(--stroke-thin) solid var(--border);
+  border-radius: var(--size-compact);
+  background: var(--ui-paper);
+  font-size: var(--type-control);
+}
+#scope-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#scope-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--size-glyph);
+  height: var(--size-glyph);
+  color: var(--ui-ink);
+  font-size: var(--type-title);
+}
+#scope-icon canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+#scope-rename {
+  flex: none;
+  margin-left: auto;
+  border-radius: 50%;
+  font-size: var(--type-body);
+  padding: var(--space-2);
+}
+#script-scope[data-kind=orphan] {
+  background: var(--caution-surface);
+  border-color: var(--caution-border);
+  color: var(--selection-ink);
+}
+#script-scope[data-kind=orphan] #scope-icon { color: inherit; }
+
+/* These disclosures fold script lists only, never scene children. */
+#scene-tree .tree-line {
+  display: flex;
+  gap: var(--space-5);
+  align-items: center;
+}
+#scene-tree .tree-line [data-tree-owner] { min-width: 0; }
+#scene-tree .tree-toggle {
+  flex: none;
+  margin-left: auto;
+  color: var(--panel-muted);
+  font-size: var(--type-caption);
+}
+#scene-tree .tree-toggle:active { color: var(--selection-ink); }
+#scene-tree .tree-toggle::before, #workspace-dock .tab-btn::before {
+  content: '';
+  border: solid currentColor;
+  border-width: 0 var(--stroke-heavy) var(--stroke-heavy) 0;
+  width: var(--space-5);
+  height: var(--space-5);
+  transform: rotate(-45deg);
+}
+#scene-tree .tree-toggle[aria-expanded=true]::before { transform: rotate(45deg); }
+#scene-tree .tree-common ul[hidden], #scene-tree .tree-scripts[hidden] { display: none; }
+#scene-tree .tree-children {
+  padding-left: var(--space-8);
+  margin-left: var(--space-8);
+  border-left: var(--stroke-thin) dashed var(--panel-line);
+}
+#scene-tree .tree-children .tree-children .tree-children { padding-left: 0; margin-left: 0; }
+#scene-tree .tree-scripts button { padding-block: var(--space-2); }
+
+/* Blockly assigns high z-indices to its scrollbars and toolbox. Keep
+   those inside their own stacking context, below the open panel. */
+#blockly-div { isolation: isolate; }
+
+/* The rail is always the same height. Its panels use the editor as their
+   containing block and touch the rail, so the pointer never crosses a gap. */
+.editor-pane { --dock-height: calc(var(--size-control) + var(--space-6)); }
+#workspace-dock {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: var(--dock-height);
+  padding-inline: var(--space-7);
+  gap: var(--space-4);
+  border-top: var(--stroke-thin) solid var(--panel-line);
+  background: var(--panel-toolbar);
+  color: var(--panel-ink);
+}
+#workspace-dock .tab-btn::before { transform: rotate(225deg); margin-top: var(--space-4); }
+#workspace-dock .tab-btn[aria-expanded=true]::before { transform: rotate(45deg); margin-block: 0 var(--space-4); }
+#workspace-dock .tab-btn[aria-expanded=true][aria-pressed=false] { background: var(--panel-selected); }
+#dock-output { margin-right: auto; }
+#dock-close { padding: 0; font-size: var(--type-title); }
+#workspace-dock .inspect-panel {
+  position: absolute;
+  z-index: 15;
+  inset: auto 0 var(--dock-height);
+  height: min(32%, 14rem);
+  background: var(--panel-surface);
+  border-top: var(--stroke-thin) solid var(--panel-control);
+  overscroll-behavior: contain;
+}
+#workspace-dock .inspect-panel:focus-visible {
+  outline: var(--focus-ring-width) solid var(--panel-focus);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+#workspace-dock .output-view { overflow-wrap: anywhere; }
+#sakha-bar-toast { bottom: calc(var(--dock-height) + var(--space-8)); pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  #workspace-dock .inspect-panel.is-active { animation: dock-in var(--motion-notice) ease-out; }
+  @keyframes dock-in { from { opacity: var(--opacity-zoom); } }
+}
+@media (max-width: 700px), (pointer: coarse) {
+  .editor-pane { --dock-height: calc(var(--size-touch) + var(--space-3)); }
+  #workspace-dock button { min-height: var(--size-large); padding-inline: var(--space-6); }
+  #workspace-dock { padding-inline: var(--space-4); gap: var(--space-2); }
+  #scope-rename, #dock-close { width: var(--size-control); min-height: var(--size-control); }
+}
+@media (min-width: 390px) {
+  /* Do not trap the bottom categories behind a pinned panel. */
+  #workspace-dock { padding-inline-start: var(--rail); }
+  #workspace-dock .inspect-panel { inset-inline-start: var(--rail); }
+}
+@media (max-width: 510px) {
+  #script-scope { width: 100%; }
+}
+@media (max-width: 360px) {
+  #workspace-dock .tab-btn { font-size: var(--type-caption); }
+  #workspace-dock .tab-btn::before { display: none; }
+  #workspace-dock button { padding-inline: var(--space-4); }
+}

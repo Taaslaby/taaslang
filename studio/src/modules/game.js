@@ -1,3 +1,4 @@
+import { MAX_ITEMS } from '../game/sprites.js';
 import { pictureField } from '../blockly/asset-fields.js';
 
 // game.json is emitted by `taas module describe оонньуу`, not maintained by hand.
@@ -15,32 +16,39 @@ async function readCatalogue() {
 }
 const game = await readCatalogue();
 
-if (game.schema !== 1 || game.version !== 1) throw new Error('Unsupported game module catalogue');
+if (game.schema !== 1 || game.version !== 2) throw new Error('Unsupported game module catalogue');
 const commands = game.exports.filter(cmd => cmd.block);
 export const GAME_NAME = game.name;
+export const GAME_BUILTIN = game.name + '@' + game.version;
 const hats = new Set(commands.filter(c => c.args.some(a => a.type === 'callback')).map(c => c.block.id));
 export const isSpriteHat = block => hats.has(block?.type);
 export const GAME_BLOCKS = new Set(['taas_on_tick', ...commands.map(cmd => cmd.block.id)]);
 
 const keys = [
   ['← Хаҥас', 'Left'], ['→ Уҥа', 'Right'], ['↑ Үөһэ', 'Up'], ['↓ Аллараа', 'Down'],
+  ['␣ Пробел', 'Space'], ['W', 'W'], ['A', 'A'], ['S', 'S'], ['D', 'D'],
 ];
+const sides = [['← хаҥас', 'хаҥас'], ['→ уҥа', 'уҥа']];
 const sounds = [
   ['Монета', 'монета'], ['Ыстан', 'ыстан'], ['Кыайыы', 'кыайыы'],
   ['Охтуу', 'охтуу'], ['Баттаа', 'баттаа'],
 ];
 
 function input(arg) {
-  if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL') {
+  if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL' || arg.slot === 'TAG') {
     return { type: 'field_input', name: arg.slot, text: arg.default };
   }
-  if (arg.slot === 'OWNER' || arg.slot === 'TARGET') return { type: 'field_taas_actor', name: arg.slot };
+  if (arg.slot === 'PARENT') return { type: 'field_taas_actor', name: 'PARENT' };
+  if (arg.slot === 'OWNER' || arg.slot === 'TARGET' || arg.slot === 'OBJECT') {
+    return { type: 'field_taas_actor', name: arg.slot };
+  }
   if (arg.slot === 'INDEX') return {
     type: 'field_dropdown', name: arg.slot,
-    options: Array.from({ length: 16 }, (_, n) => [String(n + 1), String(n + 1)]),
+    options: Array.from({ length: MAX_ITEMS }, (_, n) => [String(n + 1), String(n + 1)]),
   };
   if (arg.slot === 'ASSET') return pictureField(arg.slot);
   if (arg.slot === 'KEY') return { type: 'field_dropdown', name: arg.slot, options: keys };
+  if (arg.slot === 'SIDE') return { type: 'field_dropdown', name: arg.slot, options: sides };
   if (arg.slot === 'SOUND') return { type: 'field_dropdown', name: arg.slot, options: sounds };
   // Text sockets historically allowed untyped variables. Do not disconnect old projects.
   const value = { type: 'input_value', name: arg.slot };
@@ -50,12 +58,14 @@ function input(arg) {
 
 export function gameBlocks(colors) {
   return commands.map(({ block, args, result, name, labels }) => {
+    const sig = ': о.' + name + '(' + args.map(a => a.type === 'text' ? JSON.stringify(a.default) : a.default).join(', ') + ')';
+    const format = text => text.replace(/%(\d+)/g, (_, i) => args[Number(i) - 1].slot) + sig;
     const definition = {
       type: block.id,
       message0: labels.sah,
       colour: colors[block.category],
-      tooltip: labels.ru.replace(/%(\d+)/g, (_, i) => args[Number(i) - 1].slot) +
-        ': о.' + name + '(' + args.map(a => a.type === 'text' ? JSON.stringify(a.default) : a.default).join(', ') + ')',
+      tooltip: () => format(typeof document !== 'undefined' && document.documentElement.lang === 'ru'
+        ? labels.ru : (labels.tip || labels.ru)),
     };
     if (args.some(arg => arg.type === 'callback')) {
       definition.args0 = args.filter(arg => arg.type !== 'callback').map(input);
@@ -65,12 +75,12 @@ export function gameBlocks(colors) {
       return definition;
     }
     if (args.length) definition.args0 = args.map(input);
-    if (result === 'void') {
+    if (result === 'void' || block.statement) {
       definition.inputsInline = true;
       definition.previousStatement = null;
       definition.nextStatement = null;
     } else {
-      definition.output = result === 'boolean' ? 'Boolean' : 'Number';
+      definition.output = result === 'boolean' ? 'Boolean' : result === 'handle' ? null : 'Number';
     }
     return definition;
   });
@@ -80,7 +90,7 @@ export function gameToolbox(category) {
   return commands.filter(cmd => cmd.block.category === category).map(({ block, args }) => {
     const inputs = {};
     for (const arg of args) {
-      if (['KEY', 'SOUND', 'ASSET', 'INDEX', 'OWNER', 'TARGET', 'SIGNAL', 'LABEL', 'BODY'].includes(arg.slot)) continue;
+      if (['KEY', 'SOUND', 'SIDE', 'ASSET', 'INDEX', 'OWNER', 'PARENT', 'TARGET', 'OBJECT', 'TAG', 'SIGNAL', 'LABEL', 'BODY'].includes(arg.slot)) continue;
       const shadow = arg.type === 'number'
         ? { type: 'taas_number', fields: { NUM: Number(arg.default) } }
         : { type: 'taas_text', fields: { TEXT: arg.default } };
@@ -101,20 +111,28 @@ export function installGameGenerator(generator, order) {
       // Different directed pairs share an owner. Changing a label must
       // not rename generated functions or alter a saved reference.
       if (handler && cmd.args.some(arg => arg.slot === 'TARGET')) {
-        suffix = '_' + Number(block.getFieldValue('TARGET'));
+        const target = block.getFieldValue('TARGET');
+        suffix = target.startsWith('tag:') ? '_' + target.slice(4).replace(/[^\p{L}\p{N}_]/gu, '_') : '_' + Number(target);
       }
       const name = handler ? 'спрайт_' + Number(block.getFieldValue('OWNER')) + '_' + cmd.name + suffix : '';
       const args = cmd.args.map(arg => {
         if (arg.type === 'callback') return name;
-        if (arg.slot === 'OWNER') return String(Number(block.getFieldValue(arg.slot)));
-        if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL') return JSON.stringify(block.getFieldValue(arg.slot) ?? arg.default);
-        if (arg.slot === 'INDEX' || arg.slot === 'TARGET') {
+        if (arg.slot === 'OWNER' || arg.slot === 'PARENT') return String(Number(block.getFieldValue(arg.slot)));
+        if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL' || arg.slot === 'TAG') {
+          return JSON.stringify(block.getFieldValue(arg.slot) ?? arg.default);
+        }
+        // "This object" is the owner of the running event, chosen at run time.
+        if (arg.slot === 'OBJECT') {
           const raw = block.getFieldValue(arg.slot);
-          return String(Number(raw ?? arg.default));
+          return raw === 'self' ? 'о.бу()' : raw === 'other' ? 'о.атына()' : String(Number(raw ?? arg.default));
+        }
+        if (arg.slot === 'INDEX' || arg.slot === 'TARGET') {
+          const raw = block.getFieldValue(arg.slot) ?? arg.default;
+          return raw.startsWith('tag:') ? JSON.stringify(raw.slice(4)) : String(Number(raw));
         }
         if (arg.slot === 'ASSET') return JSON.stringify(block.getFieldValue(arg.slot) || arg.default);
         if (arg.slot === 'KEY') return JSON.stringify(block.getFieldValue(arg.slot) || 'Right');
-        if (arg.slot === 'SOUND') return JSON.stringify(block.getFieldValue(arg.slot) || arg.default);
+        if (arg.slot === 'SOUND' || arg.slot === 'SIDE') return JSON.stringify(block.getFieldValue(arg.slot) || arg.default);
         return g.valueToCode(block, arg.slot, order.NONE) || (arg.type === 'number' ? '0' : '""');
       });
       const code = 'о.' + cmd.name + '(' + args.join(', ') + ')';
@@ -123,7 +141,7 @@ export function installGameGenerator(generator, order) {
         const params = cmd.args.some(a => a.type === 'callback' && a.arity === 1) ? 'dt' : '';
         return 'үлэ ' + name + '(' + params + ') {\n' + body + '}\n' + code + '\n';
       }
-      return cmd.result === 'void' ? code + '\n' : [code, order.ATOMIC];
+      return cmd.result === 'void' || cmd.block.statement ? code + '\n' : [code, order.ATOMIC];
     };
   }
 }

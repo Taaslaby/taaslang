@@ -99,8 +99,6 @@ export function extractBlockStem(block) {
       return String(block.getFieldValue('NUM') ?? '0');
     case 'taas_var_get':
       return String(block.getFieldValue('NAME') ?? '');
-    case 'taas_game_score':
-      return 'ахсаан';
     case 'taas_dt':
       return 'кэм';
     case 'taas_neg':

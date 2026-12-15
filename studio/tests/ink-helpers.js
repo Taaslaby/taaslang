@@ -59,8 +59,10 @@ export async function verifyInk(page, demo) {
   await page.waitForFunction(() => document.querySelector('#code-view').textContent.includes('о.баттаа(2,'));
   const original = await code();
   assert.ok(await page.locator('#btn-replace-draft').isHidden(), 'открытие не создаёт правку');
+  await page.evaluate(() => Blockly.renderManagement.finishQueuedRenders());
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const start = await metrics();
-  assert.equal(start.portraits, 1);
+  assert.equal(start.portraits, 2);
   assert.deepEqual(start.drawn, start.measured);
   assert.equal(start.hit, true, 'the tab is part of the block path');
   assert.deepEqual(start.socket, start.plug);
@@ -120,12 +122,10 @@ export async function verifyInk(page, demo) {
   await page.locator('.blocklyToolbox [role="treeitem"]').first().click();
   const flyout = page.locator('.blocklyToolboxFlyout');
   await flyout.locator('.taas_sprite_start > .taas-bookmark').waitFor();
-  for (const type of ['taas_sprite_start', 'taas_sprite_frame', 'taas_sprite_click', 'taas_sprite_contact', 'taas_sprite_receive']) {
+  for (const type of ['taas_sprite_start', 'taas_sprite_frame', 'taas_sprite_click', 'taas_sprite_contact', 'taas_sprite_receive', 'taas_sprite_clone']) {
     assert.equal(await flyout.locator('.' + type + ' > .taas-bookmark image').count(), 1);
   }
-  assert.equal(await flyout.locator('.taas-bookmark').count(), 5);
-  assert.equal(await flyout.locator('.taas_game_send').count(), 1);
-  assert.equal(await flyout.locator('.taas_game_send .taas-bookmark').count(), 0);
+  assert.equal(await flyout.locator('.taas-bookmark').count(), 6);
   await page.keyboard.press('Escape');
   await page.evaluate(() => {
     const ws = Blockly.getMainWorkspace();

@@ -160,6 +160,7 @@ export async function verifyFiles(browser, url, native = false) {
     const chooser = page.waitForEvent('filechooser');
     await click('#btn-open-project');
     await (await chooser).setFiles(file);
+    await page.waitForFunction(name => document.getElementById('project-name').textContent.includes(name), winter ? copy : original);
     await page.locator('[data-costume="' + (winter ? 2 : 1) + '"][aria-pressed=true]').waitFor();
     assert.equal(await title(), winter ? copy : original);
     assert.equal(await state(), '');

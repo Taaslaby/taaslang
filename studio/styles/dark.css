@@ -1,0 +1,151 @@
+/* The dark editor is a UI preference, not part of project data or stage art. */
+:root { color-scheme: light; }
+:root[data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: var(--dark-bg);
+  --border: var(--dark-border);
+  --caution-border: var(--dark-caution-border);
+  --caution-surface: var(--dark-caution-surface);
+  --control-hover: var(--dark-control-hover);
+  --control-shadow: var(--dark-control-shadow);
+  --expand-border: var(--dark-expand-border);
+  --expand-ink: var(--dark-expand-ink);
+  --expand-surface: var(--dark-expand-surface);
+  --extension-border: var(--dark-extension-border);
+  --extension-ink: var(--dark-extension-ink);
+  --extension-surface: var(--dark-extension-surface);
+  --file-border: var(--dark-file-border);
+  --file-ink: var(--dark-file-ink);
+  --file-surface: var(--dark-file-surface);
+  --focus: var(--dark-focus);
+  --ink: var(--dark-ink);
+  --key-hover: var(--dark-key-hover);
+  --key-pressed: var(--dark-key-pressed);
+  --line: var(--dark-line);
+  --muted: var(--dark-muted);
+  --negative-border: var(--dark-negative-border);
+  --negative-hover: var(--dark-negative-hover);
+  --negative-ink: var(--dark-negative-ink);
+  --negative-shadow: var(--dark-negative-shadow);
+  --negative-surface: var(--dark-negative-surface);
+  --palette-tint: var(--dark-palette-tint);
+  --palette-title: var(--dark-palette-title);
+  --panel-border: var(--dark-panel-border);
+  --panel-hover: var(--dark-panel-hover);
+  --panel-line: var(--dark-panel-line);
+  --panel-selected: var(--dark-panel-selected);
+  --panel-surface: var(--dark-panel-surface);
+  --panel-toolbar: var(--dark-panel-toolbar);
+  --paper: var(--dark-paper);
+  --preview-border: var(--dark-preview-border);
+  --preview-map-border: var(--dark-preview-map-border);
+  --restore-border: var(--dark-restore-border);
+  --restore-ink: var(--dark-restore-ink);
+  --restore-surface: var(--dark-restore-surface);
+  --selection-ink: var(--dark-selection-ink);
+  --status-error: var(--dark-status-error);
+  --status-running: var(--dark-status-running);
+  --status-saved: var(--dark-status-saved);
+  --status-success: var(--dark-status-success);
+  --status-warning: var(--dark-status-warning);
+  --surface: var(--dark-surface);
+  --syntax-comment: var(--dark-syntax-comment);
+  --syntax-punctuation: var(--dark-syntax-punctuation);
+  --ui-ink: var(--dark-ui-ink);
+  --ui-paper: var(--dark-ui-paper);
+  --ui-recess: var(--dark-ui-recess);
+  --ui-shadow: var(--dark-ui-shadow);
+  --ui-surface: var(--dark-ui-surface);
+  --ui-veil: var(--dark-ui-veil);
+  --workspace-flyout: var(--dark-workspace-flyout);
+  --workspace-grid: var(--dark-workspace-grid);
+  --workspace-ink: var(--dark-workspace-ink);
+  --workspace-paper: var(--dark-workspace-paper);
+  --workspace-scrollbar: var(--dark-workspace-scrollbar);
+  --workspace-tools: var(--dark-workspace-tools);
+  --component-button-edge: var(--border);
+  --component-stage-backdrop: var(--ui-recess);
+}
+
+#studio-appearance {
+  padding-inline: var(--space-7) var(--space-3);
+  min-height: var(--size-control);
+  font: var(--weight-emphasis) var(--type-control)/var(--leading-hint) var(--font-ui);
+  cursor: pointer;
+}
+
+[data-appearance="dark"] :is(.card, .topbar, .sheet, .sheet section, .topbar-drop, .ui-popup, .ui-field) {
+  border-color: var(--border);
+}
+[data-appearance="dark"] :is(.sheet, .topbar-drop, .ui-popup) {
+  box-shadow: var(--space-3) var(--space-4) var(--ui-shadow);
+}
+[data-appearance="dark"] :is(.ui-btn--primary, .ui-pill--selected, .ui-btn:is([aria-pressed=true], .is-active, .is-upper, [data-existing=true]),
+  .ui-btn:enabled:is(:active, .is-pressed), .disclosure > [aria-expanded=true]) {
+  color: var(--dark-accent-ink);
+}
+[data-appearance="dark"] .ui-btn--primary { --lift: var(--ui-shadow); }
+[data-appearance="dark"] .ui-field::placeholder { color: var(--muted); opacity: var(--opacity-trash); }
+[data-appearance="dark"] .ui-btn:disabled { opacity: var(--opacity-trash); }
+[data-appearance="dark"] #blockly-div .blocklyZoom > image { opacity: var(--opacity-trash); }
+[data-appearance="dark"] #blockly-div .blocklyZoom > image:hover { opacity: 1; }
+[data-appearance="dark"] .ui-pill--toast {
+  background: var(--panel-toolbar);
+  border-color: var(--panel-control);
+}
+[data-appearance="dark"] #blockly-div {
+  --panel: color-mix(in srgb, var(--selected-tab, var(--category-events-tab)) 19%, var(--palette-tint));
+}
+[data-appearance="dark"] #blockly-div .blocklyToolboxCategory {
+  color: var(--dark-palette-tab-ink) !important;
+}
+[data-appearance="dark"] #blockly-div [aria-selected="true"] > .blocklyToolboxCategory {
+  background: linear-gradient(90deg, var(--swatch) 44%, var(--panel)) !important;
+}
+[data-appearance="dark"] #blockly-div .blocklySvg,
+[data-appearance="dark"] #blockly-div .blocklyMainBackground {
+  background-color: var(--workspace-paper);
+}
+#blockly-div pattern[id^="blocklyGridPattern"] line { stroke: var(--workspace-grid); }
+
+[data-appearance="dark"] #blockly-div .blocklyEditableText:is(.blocklyTextField, .blocklyNumberField) .blocklyFieldRect {
+  fill: var(--dark-field-paper);
+}
+[data-appearance="dark"] .blocklyHtmlInput {
+  background: var(--dark-field-paper);
+  color: var(--dark-field-ink);
+  color-scheme: light;
+}
+[data-appearance="dark"] :is(.blocklyWidgetDiv .blocklyMenu, .blocklyDropDownDiv, .blocklyTooltipDiv,
+  .blocklyCommentTextarea, .blocklyCommentRect, .blocklyWidgetDiv .goog-menu) {
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  border-color: var(--border);
+}
+[data-appearance="dark"] :is(.blocklyMenuItem, .blocklyMenuItemContent, .goog-menuitem) { color: var(--ui-ink); }
+[data-appearance="dark"] :is(.blocklyMenuItem-highlight, .blocklyMenuItem:hover, .goog-menuitem-highlight) {
+  background-color: var(--panel-selected);
+}
+[data-appearance="dark"] :is(.blocklyMenuItem-disabled, .goog-menuitem-disabled) { opacity: var(--opacity-disabled); }
+[data-appearance="dark"] #blockly-div .blocklySelected > .blocklyPath.blocklyPathSelected {
+  stroke: var(--focus);
+  stroke-width: var(--focus-ring-width);
+  filter: none;
+  pointer-events: none;
+}
+
+#scene-tree button[aria-current]:not([aria-current="false"]) {
+  box-shadow: inset var(--stroke-accent) 0 var(--ui-accent);
+  font-weight: var(--weight-strong);
+}
+#scene-tree button[aria-current]:not([aria-current="false"]):focus-visible {
+  outline: var(--focus-ring-width) solid var(--panel-focus);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+@media (max-width: 700px) {
+  #studio-appearance { min-height: var(--size-control); font-size: var(--type-caption); }
+}
+@media (forced-colors: active) {
+  #scene-tree button[aria-current]:not([aria-current="false"]) { outline-color: Highlight; }
+}

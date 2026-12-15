@@ -1,10 +1,26 @@
+import { sceneOf } from '../game/scene-store.js';
+import { MAX_ITEMS } from '../game/sprites.js';
 // Blockly stores only numeric IDs in OWNER and TARGET. The display names
 // are derived from setup and never participate in serialization or code.
 const labels = new WeakMap();
 const namesFor = ws => labels.get(ws) ?? labels.get(ws?.targetWorkspace);
-const slots = Array.from({ length: 16 }, (_, n) => String(n + 1));
-const order = { OWNER: ['0', ...slots], TARGET: [...slots, '0'] };
-const fallback = id => id === '0' ? 'Таас' : '№ ' + id;
+// Object numbers 1…32 for Blockly; 0 is the stage (scripts only) and
+// "self" is the object whose event is running.
+const slots = Array.from({ length: MAX_ITEMS }, (_, n) => String(n + 1));
+// TARGET also offers every tag written in setup ("tag:монета"), so one
+// contact hat reacts to all objects with that tag, copies included.
+const VALUE = /^(?:\d+|self|other|tag:[\p{L}\p{N} _-]{1,32})$/u;
+const tagsOf = ws => {
+  const source = ws?.targetWorkspace ?? ws;
+  const tags = (source?.getBlocksByType?.('taas_game_tag', false) ?? [])
+    .map(b => b.getFieldValue('TAG')?.trim()).filter(Boolean);
+  tags.push(...sceneOf(source).nodes.flatMap(node => node.tags ?? []));
+  return [...new Set(tags)].map(tag => 'tag:' + tag);
+};
+const order = (name, ws) => name === 'OWNER' ? [...slots, '0'] : name === 'PARENT' ? ['0', ...slots]
+  : name === 'TARGET' ? [...slots, ...tagsOf(ws)] : ['self', 'other', ...slots];
+const fallback = id => id === '0' ? 'Сцена' : id === 'self' ? 'бу объект' : id === 'other' ? 'таарыйбыт'
+  : id.startsWith('tag:') ? '#' + id.slice(4) : '№ ' + id;
 const text = (ws, id) => {
   const name = namesFor(ws)?.get(id);
   return name ? '№ ' + id + ' · ' + name : fallback(id);
@@ -23,8 +39,15 @@ export function registerActorFields(B) {
     static fromJson({ name }) {
       return new ActorField(function () {
         const ws = this.getSourceBlock()?.workspace;
-        return order[name].map(id => [text(ws, id), id]);
+        const ids = order(name, ws);
+        const current = this.getValue?.();
+        if (current && !ids.includes(current)) ids.push(current);
+        return ids.map(id => [text(ws, id), id]);
       });
+    }
+    // A saved tag or number stays valid even before setup is read again.
+    doClassValidation_(value) {
+      return typeof value === 'string' && VALUE.test(value) ? value : null;
     }
     getText_() {
       const id = this.getValue();
@@ -43,7 +66,7 @@ export function refreshActorLabels(workspace, items) {
   labels.set(workspace, next);
   for (const ws of [workspace, workspace.getFlyout?.()?.getWorkspace()]) {
     for (const block of ws?.getAllBlocks(false) ?? []) {
-      for (const slot of ['OWNER', 'TARGET']) {
+      for (const slot of ['OWNER', 'PARENT', 'TARGET', 'OBJECT']) {
         const field = block.getField(slot);
         if (!field) continue;
         field.getOptions(false);

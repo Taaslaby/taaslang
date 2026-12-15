@@ -17,6 +17,8 @@ const controls = mountControls();
 const { t } = controls;
 let assets = new ProjectAssets();
 const stage = mountStagePanel(t, id => assets.get(id));
+// A read-only view of what the stage shows, for tests and debugging.
+window.taasStage = () => structuredClone(stage.state());
 const inspector = mountInspector({ closeStage: stage.close, t });
 const { output } = inspector;
 const editor = mountEditor({ B, runtime, t, display: inspector.source });
@@ -24,7 +26,7 @@ const { workspace, generator, toolbox } = editor;
 
 const sprites = mountSpriteInspector({ B, workspace, stage, t, showScene: inspector.showScene });
 const session = createRunSession({
-  runtime, input: mountStageInput(stage.pick), stage, output, t,
+  runtime, input: mountStageInput(stage.pick, stage.locate), stage, output, t,
   status(mode, stop) {
     controls.status(mode, stop);
     sprites.running(mode === 'running');
@@ -49,6 +51,7 @@ const project = mountProject({
       return;
     }
     const key = ['bundleVersion', 'bundleLarge', 'bundleExternal', 'assetInvalid',
+      'bundleLegacy', 'bundleLegacyCostume', 'bundleLegacyLimit', 'bundleLegacyTarget', 'bundleUnknownBlock',
       'assetLarge', 'assetFull', 'assetMissing'].includes(error.message)
       ? error.message : 'bundleInvalid';
     output.error(t(key));
@@ -56,11 +59,11 @@ const project = mountProject({
 });
 
 // Finish the workspace transaction before touching the draft or current run.
-function open(name, state = PRESETS[name], imported, opener, stem) {
-  return project.switchWhenSafe(() => apply(name, state, imported, stem), opener);
+function open(name, state = PRESETS[name], imported, opener, stem, draft) {
+  return project.switchWhenSafe(() => apply(name, state, imported, stem, draft), opener);
 }
 
-function apply(name, state, imported, stem) {
+function apply(name, state, imported, stem, draft) {
   // A built-in example replaces blocks only. New sheet, file, module
   // example and restored draft instead receive their own asset list.
   const next = imported ?? (name === 'empty' || name === 'module' ? new ProjectAssets() : assets);
@@ -71,7 +74,7 @@ function apply(name, state, imported, stem) {
     assets.dispose();
     assets = next;
   }
-  project.loaded(name, stem);
+  project.loaded(name, stem, draft);
   stage.preview(state);
   sprites.loaded();
   inspector.reset();

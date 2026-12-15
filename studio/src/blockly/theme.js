@@ -1,7 +1,7 @@
 import { defaults } from './theme.generated.js';
 
 // Blockly parses colours in JS, not CSS. Resolve the page's actual theme
-// once at boot; headless workspaces get the same generated defaults.
+// at boot or theme switch; headless workspaces use the generated defaults.
 const root = typeof document === 'undefined' ? null : getComputedStyle(document.documentElement);
 
 export function themeValue(name) {

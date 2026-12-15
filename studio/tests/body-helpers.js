@@ -41,8 +41,8 @@ export async function verifyBodies(browser, url, native = false) {
   const click = selector => p.locator(selector).click();
   const code = expected => p.waitForFunction(s => document.querySelector('#code-view').textContent === s, expected);
   const source = (await readFile(new URL('../../examples/game/two-bodies.taas', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
-  const off = source.replace('о.физика(1, 900)', 'о.физика(1, 0)');
-  const swapped = off.replace('о.физика(2, 0)', 'о.физика(2, 900)');
+  const off = source.replace('о.физика(1, 900)\n', '');
+  const swapped = off.replace('о.аат(2, "Маҥан саһыл")\n', 'о.аат(2, "Маҥан саһыл")\nо.физика(2, 900)\n');
   const at = (a, b) => p.waitForFunction(([a,b]) =>
     window.drawnBodies[116] === a && window.drawnBodies[300] === b, [a,b]);
   const toggle = () => p.locator('#sprite-physics');
@@ -52,7 +52,6 @@ export async function verifyBodies(browser, url, native = false) {
     await at(60, 60);
     assert.deepEqual(await p.locator('[data-tree-owner]').evaluateAll(nodes =>
       nodes.map(n => Number(n.dataset.treeOwner))), [1,2]);
-    assert.ok(await p.locator('#score-badge').isHidden());
     await select(1);
     assert.equal(await toggle().getAttribute('aria-pressed'), 'true');
     await select(2);
@@ -63,7 +62,6 @@ export async function verifyBodies(browser, url, native = false) {
     await click('#btn-run');
     await at(209, 60);
     assert.ok(await toggle().isDisabled());
-    assert.ok(await p.locator('#score-badge').isHidden());
     if (out) {
       await p.mouse.move(1, 1);
       await p.screenshot({path:join(out, 'Two-bodies.png'), animations:'disabled'});

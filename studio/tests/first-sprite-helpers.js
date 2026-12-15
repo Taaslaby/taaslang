@@ -38,7 +38,6 @@ export async function verifyFirstSprite(browser, url, native = false) {
     await chooseExample(page, 'empty');
     await page.locator('#first-sprite').waitFor();
     assert.equal(await page.evaluate(() => Blockly.getMainWorkspace().getAllBlocks(false).length), 0);
-    assert.ok(await page.locator('#score-badge').isHidden());
     assert.equal(await page.locator('#scene-tree [data-tree-owner]').count(), 0);
   };
   const go = async (x, y, drag = false) => {
@@ -76,7 +75,7 @@ export async function verifyFirstSprite(browser, url, native = false) {
   const x = Number(await page.locator('#sprite-x').inputValue());
   const y = Number(await page.locator('#sprite-y').inputValue());
   assert.ok(Math.abs(x - 258) <= 1 && Math.abs(y - 119) <= 1);
-  await ready('о.сцена(' + x + ', ' + y + ')');
+  await ready('о.спрайт(1, "fox", ' + x + ', ' + y + ')');
   await click('#sprite-click');
   await click('#sprite-next');
   await ready('о.кэлэр_ойуу()');
@@ -85,7 +84,7 @@ export async function verifyFirstSprite(browser, url, native = false) {
     return hats.length === 1 && hats[0].getInputTargetBlock('BODY')?.type === 'taas_sprite_next_costume';
   }));
   const source = await code();
-  assert.ok(!source.includes('саҕырат'));
+  assert.ok(!source.includes('саҕырат') && !source.includes('кадр'));
   await click('#btn-run');
   await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas');
   await colour(x, y, false);
@@ -99,18 +98,20 @@ export async function verifyFirstSprite(browser, url, native = false) {
   await colour(x, y, false);
 
   const saved = await draft();
-  await click('#sprite-main');
+  assert.equal(await page.evaluate(() => Blockly.getMainWorkspace().getBlocksByType('taas_on_start').length), 0);
+  assert.ok(await page.locator('#sprite-main').isHidden());
+  assert.ok(await page.locator('#scene-components').isVisible());
+  assert.ok(await page.locator('#scene-world').isVisible());
   const selected = () => page.evaluate(async () => {
     // Check after rendering, not only during the keyboard event itself.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return Blockly.common.getSelected()?.type;
   });
-  assert.equal(await selected(), 'taas_on_start');
   const script = page.locator('.tree-scripts [data-tree-block]').first();
   await script.focus();
   await page.keyboard.press('Enter');
   assert.equal(await selected(), 'taas_sprite_click');
-  assert.equal(await page.locator('[data-tree-owner="0"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('[data-tree-owner="1"]').getAttribute('aria-pressed'), 'true');
   await click('#sprite-click'); // revisit, not duplicate
   assert.equal(await code(), source);
   assert.equal(await draft(), saved);
@@ -136,15 +137,38 @@ export async function verifyFirstSprite(browser, url, native = false) {
     await writeFile(join(out, 'Fox.taas'), exported);
   }
   await click('#btn-add-sprite');
-  await ready('о.спрайт(1,');
-  await click('[data-tree-owner="0"]');
-  assert.equal(await page.locator('#sprite-x').inputValue(), String(x));
+  await ready('о.спрайт(2,');
   await click('[data-tree-owner="1"]');
-  assert.equal(await page.locator('[data-sprite-id="1"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#sprite-x').inputValue(), String(x));
+  await click('[data-tree-owner="2"]');
+  assert.equal(await page.locator('[data-sprite-id="2"]').getAttribute('aria-pressed'), 'true');
   await go(x, y);
-  await page.waitForSelector('[data-tree-owner="0"][aria-pressed=true]');
-  await click('[data-sprite-id="1"]');
   await page.waitForSelector('[data-tree-owner="1"][aria-pressed=true]');
+  await click('[data-sprite-id="2"]');
+  await page.waitForSelector('[data-tree-owner="2"][aria-pressed=true]');
+  // Edit components of the scene node and the world, then Undo back.
+  await page.locator('#node-angle').fill('30');
+  await page.locator('#node-angle').press('Enter');
+  await page.locator('#node-angle').dispatchEvent('change');
+  await ready('о.объект(2).эргиир = 30');
+  await page.locator('#node-scale').fill('150');
+  await page.locator('#node-scale').dispatchEvent('change');
+  await ready('о.объект(2).кээмэй = 150');
+  await page.locator('#node-tags').fill('враг, лед');
+  await page.locator('#node-tags').dispatchEvent('change');
+  await ready('о.бэлиэ(2, "лед")');
+  await click('#node-solid');
+  await ready('о.кытаанах(2)');
+  await page.locator('#world-w').fill('800');
+  await page.locator('#world-w').dispatchEvent('change');
+  await ready('о.эйгэ(800, 300)');
+  await page.locator('#camera-follow').selectOption('1');
+  await ready('о.камера_батыс(1)');
+  await click('#node-delete');
+  await page.waitForFunction(() => !document.getElementById('code-view').textContent.includes('о.спрайт(2,'));
+  await page.locator('#sprite-click').focus();
+  await page.keyboard.press('Control+z');
+  await ready('о.спрайт(2,');
   await page.close();
 
   page = await fresh(390);
@@ -166,14 +190,14 @@ export async function verifyFirstSprite(browser, url, native = false) {
   await colour(x, y, false);
   await blank();
   await click('#first-sprite');
-  await ready('о.ойуу("fox")');
+  await ready('о.спрайт(1, "fox"');
   await page.locator('#sprite-click').focus();
   await page.keyboard.press('Control+z');
   await page.locator('#first-sprite').waitFor();
   assert.equal(await page.evaluate(() => Blockly.getMainWorkspace().getAllBlocks(false).length), 0);
   await page.locator('#first-sprite').focus();
   await page.keyboard.press('Control+Shift+z');
-  await ready('о.ойуу("fox")');
+  await ready('о.спрайт(1, "fox"');
   await page.close();
   assert.deepEqual(errors, []);
 }

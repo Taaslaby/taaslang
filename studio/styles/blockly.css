@@ -1,6 +1,6 @@
 /* A fixed-width rail; selection never moves the Blockly workspace. */
+.editor-pane { --rail: var(--component-palette-rail); }
 #blockly-div {
-  --rail: var(--component-palette-rail);
   --tab: var(--component-palette-height);
   --gap: var(--component-palette-gap);
   --panel: color-mix(in srgb, var(--selected-tab, var(--category-events-tab)) 50%, var(--palette-tint));
@@ -113,10 +113,12 @@
 #blockly-div .blocklyTrash { opacity: var(--opacity-trash); }
 
 @media (max-width: 760px), (max-height: 800px) {
-  #blockly-div { --rail: var(--component-palette-rail-medium); --tab: var(--component-palette-height-medium); --gap: var(--component-palette-gap-medium); }
+  .editor-pane { --rail: var(--component-palette-rail-medium); }
+  #blockly-div { --tab: var(--component-palette-height-medium); --gap: var(--component-palette-gap-medium); }
 }
 @media (max-width: 620px), (max-height: 600px) {
-  #blockly-div { --rail: var(--component-palette-rail-small); --tab: var(--component-palette-height-small); --gap: var(--component-palette-gap-small); }
+  .editor-pane { --rail: var(--component-palette-rail-small); }
+  #blockly-div { --tab: var(--component-palette-height-small); --gap: var(--component-palette-gap-small); }
   #blockly-div .blocklyToolbox { padding: var(--space-6) 0 var(--space-6) var(--space-4); }
   #blockly-div :is(.taas-icon-sensing, .taas-icon-variables, .taas-icon-output, .taas-icon-module) {
     transform: scale(.85);

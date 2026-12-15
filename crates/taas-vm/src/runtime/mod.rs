@@ -49,6 +49,8 @@ pub struct Vm {
     /// строка -> (последнее значение, сколько раз записано)
     trace: Option<HashMap<usize, (Value, u64)>>,
     host_fns: Vec<HostCallback>,
+    // `handle.field` read and `handle.field = value` write, if a host owns handles.
+    handle_access: Option<(HostCallback, HostCallback)>,
     modules: HashMap<String, Value>,
     packaged_modules: Option<Arc<BTreeMap<String, FunctionObj>>>,
     base_dir: Option<PathBuf>,
@@ -80,6 +82,7 @@ impl Vm {
             steps: 0,
             trace: None,
             host_fns: Vec::new(),
+            handle_access: None,
             modules: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
             packaged_modules: None,
@@ -115,6 +118,28 @@ impl Vm {
         Value::HostFn {
             name: name.to_string(),
             id,
+        }
+    }
+
+    /// Lets a host resolve `handle.field`: `get(handle, name)` and
+    /// `set(handle, name, value)`. Only one host may own handles per VM.
+    pub fn set_handle_access<G, S>(&mut self, get: G, set: S)
+    where
+        G: Fn(&mut Vm, &[Value]) -> Result<Value, String> + Send + Sync + 'static,
+        S: Fn(&mut Vm, &[Value]) -> Result<Value, String> + Send + Sync + 'static,
+    {
+        self.handle_access = Some((Arc::new(get), Arc::new(set)));
+    }
+
+    fn handle_field(&mut self, write: bool, args: &[Value]) -> Result<Value, String> {
+        let (get, set) = self
+            .handle_access
+            .clone()
+            .ok_or("Объект больше не доступен")?;
+        if write {
+            set(self, args)
+        } else {
+            get(self, args)
         }
     }
 
@@ -1127,6 +1152,11 @@ impl Vm {
                                 ));
                             }
                         }
+                        Value::Handle(id) => {
+                            let name = Value::Str(Arc::new(name.clone()));
+                            let value = self.handle_field(false, &[Value::Handle(id), name])?;
+                            self.stack.push(value);
+                        }
                         Value::Module(m) => {
                             if let Some(v) = m.exports.lock().unwrap().get(name).cloned() {
                                 self.stack.push(v);
@@ -1179,6 +1209,11 @@ impl Vm {
                                 .lock()
                                 .unwrap()
                                 .insert(name.clone(), val.clone());
+                            self.stack.push(val);
+                        }
+                        Value::Handle(id) => {
+                            let name = Value::Str(Arc::new(name.clone()));
+                            self.handle_field(true, &[Value::Handle(id), name, val.clone()])?;
                             self.stack.push(val);
                         }
                         other => {

@@ -80,7 +80,10 @@ export async function verifyMenus(browser, url, native = false) {
   const input = page.locator('#sprite-x');
   await input.focus();
   await input.press('Control+a');
-  await input.pressSequentially('123');
+  // One browser edit: separate keystrokes may form several native undo
+  // entries (e.g. "3" + "80") when Blockly redraws between key events.
+  await page.keyboard.insertText('123');
+  assert.equal(await input.inputValue(), '123');
   await input.press('Control+z');
   assert.equal(await input.inputValue(), '50');
   assert.equal(await source(), initial);
@@ -88,7 +91,8 @@ export async function verifyMenus(browser, url, native = false) {
   await page.locator('.blocklyBlockCanvas').getByText('170', { exact: true }).first().click();
   const field = page.locator('input.blocklyHtmlInput');
   await field.press('Control+a');
-  await field.pressSequentially('380');
+  await page.keyboard.insertText('380');
+  assert.equal(await field.inputValue(), '380');
   // Require both preview revisions instead of reading during Blockly's
   // queued change event. The field's native undo must restore the program.
   const draft = () => page.evaluate(key => localStorage.getItem(key), DRAFT_KEY);

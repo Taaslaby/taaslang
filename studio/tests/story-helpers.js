@@ -58,7 +58,7 @@ export async function verifyStory(page, url, native = false) {
   await click('save-project');
   const saved = await readFile(await (await download).path());
   const file = JSON.parse(saved);
-  assert.deepEqual(file.manifest.builtins, ['оонньуу@1', 'кэпсээн@1']);
+  assert.deepEqual(file.manifest.builtins, ['оонньуу@2', 'кэпсээн@1']);
   assert.deepEqual(file.workspace, sample);
   await preset('empty');
   await page.locator('.stage-card.is-story').waitFor({ state: 'detached' });
@@ -129,7 +129,7 @@ export async function verifyStory(page, url, native = false) {
   await preset('coins');
   await ready('түргэн = 170');
   assert.ok(await page.locator('#story-line').isHidden());
-  assert.equal(await page.locator('#score-badge').textContent(), '0 / 5');
+  assert.equal(await page.evaluate(() => taasStage().objects.filter(o => o.tags?.includes('монета')).length), 5);
   assert.equal(await page.locator('#output-view .output-err').count(), 0);
   if (native) {
     assert.equal(calls.filter(path => path === '/api/story/start').length, 4);

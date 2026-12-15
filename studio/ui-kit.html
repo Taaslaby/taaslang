@@ -5,14 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Элементы Studio</title>
   <link rel="icon" href="assets/taas.svg" type="image/svg+xml">
+  <script src="src/ui/appearance.js"></script>
   <link rel="stylesheet" href="styles/tokens.css">
   <link rel="stylesheet" href="styles/ui-kit.css">
   <link rel="stylesheet" href="styles/ui-preview.css">
+  <link rel="stylesheet" href="styles/dark.css">
 </head>
 <body>
   <main>
     <header>
       <h1>Элементы Studio</h1>
+      <select id="studio-appearance" class="ui-field" aria-label="Тема оформления">
+        <option value="light">Светлая</option>
+        <option value="dark">Тёмная</option>
+      </select>
       <a class="ui-btn ui-btn--secondary" href="./">В редактор →</a>
     </header>
     <div class="sheet">
@@ -86,7 +92,7 @@
         </div>
       </section>
     </div>
-    <footer>Локальный стенд · Действия на этой странице не сохраняются.</footer>
+    <footer>Локальный стенд · Сохраняется только тема оформления.</footer>
   </main>
   <script type="module" src="src/ui/preview.js"></script>
 </body>
