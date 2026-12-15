@@ -344,8 +344,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
       return;
     }
     if (repaint && !playing) stage.preview(model.state, plan?.level);
-    list.setAttribute('aria-label', t('spriteList'));
-    list.replaceChildren(...(plan?.items.map(buttonFor) ?? []));
+    list.replaceChildren();
     choices();
     add.disabled = !plan || !nextSprite(plan);
     add.title = t('spriteAdd');
@@ -437,7 +436,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     const next = nextSprite(plan);
     if (!next) return;
     commit({ ...next, kind: 'add', asset: element('asset-select').value || 'default' });
-    list.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
+    element('scene-tree').querySelector('[data-sprite-id][aria-pressed="true"]')?.focus({ preventScroll: true });
   });
   look.addEventListener('change', () => {
     if (editable() && item) commit({ kind: 'look', id: item.id, asset: look.value });

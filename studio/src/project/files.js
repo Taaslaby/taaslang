@@ -9,7 +9,7 @@ import { download } from '../ui/download.js';
 export { download }; // Compatibility for callers of the old project API.
 
 export function mountProject({ B, workspace, open, onError, onApply, onAssets, t, toast, sprites, isBusy,
-  mediaAudio, onMediaUse }) {
+  mediaAudio, onMediaUse, onExportHtml }) {
   const session = createSession(() => window.localStorage);
   const openButton = document.getElementById('btn-open-project');
   const fileMenu = document.getElementById('btn-file');
@@ -163,6 +163,7 @@ export function mountProject({ B, workspace, open, onError, onApply, onAssets, t
     if (action === 'open' && !openButton.disabled) return input.click();
     if (action === 'save') return save(name());
     if (action === 'copy') return askName(true);
+    if (action === 'html') return onExportHtml?.(name());
   }
 
   async function load(kind, readText, filename) {

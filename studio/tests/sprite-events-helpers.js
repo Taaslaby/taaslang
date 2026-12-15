@@ -134,17 +134,17 @@ export async function verifySpriteEvents(browser, url, native = false) {
   await field('x', 480);
   await codeHas('о.спрайт(1, "fox", 480, 240)');
   await click('#btn-add-sprite');
-  await codeHas('о.спрайт(6,');
+  await codeHas('о.спрайт(9,');
   if (await page.locator('#sprite-look').isEnabled()) {
     await page.locator('#sprite-look').selectOption('default');
   }
   await field('x', 620);
   await field('y', 200);
-  await codeHas('о.спрайт(6, "default", 620, 200)');
+  await codeHas('о.спрайт(9, "default", 620, 200)');
   await click('#sprite-start');
-  await codeHas('о.саҕалаа(6, спрайт_6_саҕалаа)');
+  await codeHas('о.саҕалаа(9, спрайт_9_саҕалаа)');
   await click('#sprite-click');
-  await codeHas('о.баттаа(6, спрайт_6_баттаа)');
+  await codeHas('о.баттаа(9, спрайт_9_баттаа)');
   await play();
   assert.equal(await page.locator('#camera-position').textContent(), '270, 90');
   const sprite = await page.evaluate(pixel, [350, 110]);

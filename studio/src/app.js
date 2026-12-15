@@ -6,6 +6,7 @@ import { mountSpriteInspector } from './game/sprite-inspector.js';
 import { mountModulePicker } from './modules/compiled.js';
 import { ProjectAssets } from './project/assets.js';
 import { createMediaAudio } from './project/media-audio.js';
+import { exportStandaloneHtml } from './project/export-html.js';
 import { mountProject } from './project/files.js';
 import { createRuntime } from './runtime/client.js';
 import { mountDebugger } from './ui/debugger.js';
@@ -59,6 +60,13 @@ const modules = mountModulePicker({
 const project = mountProject({
   B, workspace, open, t, toast: controls.toast, sprites, isBusy: session.busy,
   mediaAudio, onMediaUse: sprites.useMedia,
+  onExportHtml(title) {
+    return exportStandaloneHtml({
+      title, program: editor.read(), assets,
+      lang: document.documentElement.lang, t, toast: controls.toast,
+      onError(err) { output.error(t(['exportHtmlNoWasm', 'exportHtmlEmpty'].includes(err.message) ? err.message : 'exportHtmlNoWasm')); },
+    });
+  },
   onAssets() { sprites.choices(); editor.read(); },
   onApply(state) {
     session.stop();

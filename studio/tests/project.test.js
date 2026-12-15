@@ -162,3 +162,28 @@ test('Черновик: недоступное хранилище, превыш�
   assert.equal(session.state().dirty, true);
   assert.equal(contents(), 'ok');
 });
+
+test('HTML-экспорт: автономный файл экранирует заголовок и безопасно встраивает код, WASM и ассеты', async () => {
+  const { buildStandaloneHtml } = await import('../src/project/export-html.js');
+  const html = buildStandaloneHtml({
+    title: 'Саһыл <script>',
+    code: 'суруй("</script>Сайылык")',
+    usesGame: true,
+    usesStory: false,
+    wasmBase64: 'AGFzbQEAAAA=',
+    images: { img_1: 'iVBORw0KGgo=' },
+    sounds: { wav_1: 'UklGRg==' },
+    lang: 'sah',
+  });
+  assert.ok(html.startsWith('<!DOCTYPE html>'));
+  assert.ok(html.includes('<title>Саһыл &lt;script&gt; — TaasLang</title>'));
+  assert.ok(html.includes('▶ Ыыт'));
+  assert.ok(!html.includes('</script>Сайылык'));
+  const match = html.match(/<script id="taas-game-data" type="application\/json">([\s\S]*?)<\/script>/);
+  assert.ok(match, 'JSON data block must exist');
+  const parsed = JSON.parse(match[1]);
+  assert.equal(parsed.code, 'суруй("</script>Сайылык")');
+  assert.equal(parsed.wasmBase64, 'AGFzbQEAAAA=');
+  assert.equal(parsed.images.img_1, 'iVBORw0KGgo=');
+  assert.equal(parsed.sounds.wav_1, 'UklGRg==');
+});

@@ -1,0 +1,383 @@
+import { download } from '../ui/download.js';
+import { WAV_ID } from './media-registry.js';
+
+function escapeHtml(text) {
+  return String(text ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function safeJson(value) {
+  return JSON.stringify(value)
+    .replaceAll('</', '<\\/')
+    .replaceAll('\u2028', '\\u2028')
+    .replaceAll('\u2029', '\\u2029');
+}
+
+function bytesToBase64(bytes) {
+  let out = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    out += String.fromCharCode(...bytes.subarray(i, i + step));
+  }
+  return btoa(out);
+}
+
+let cachedWasmBase64 = null;
+
+async function fetchWasmBase64() {
+  if (cachedWasmBase64) return cachedWasmBase64;
+  const res = await fetch(new URL('../../wasm/taas_studio_runtime.wasm', import.meta.url));
+  if (!res.ok) throw new Error('exportHtmlNoWasm');
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length < 4 || bytes[0] !== 0x00 || bytes[1] !== 0x61 || bytes[2] !== 0x73 || bytes[3] !== 0x6d) {
+    throw new Error('exportHtmlNoWasm');
+  }
+  cachedWasmBase64 = bytesToBase64(bytes);
+  return cachedWasmBase64;
+}
+
+export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase64, images = {}, sounds = {}, lang = 'sah' }) {
+  const isRu = lang === 'ru';
+  const safeTitle = escapeHtml(title || 'TaasLang');
+  const labels = isRu
+    ? { run: '▶ Пуск', stop: '■ Стоп', hint: 'Стрелки, WASD, пробел или мышь', restart: 'Сначала', badge: 'Сделано в TaasLang Studio', loading: 'Загрузка…' }
+    : { run: '▶ Ыыт', stop: '■ Тохтот', hint: 'Стрелкалар, WASD, пробел эбэтэр мышка', restart: 'Саҥаттан', badge: 'TaasLang Studio оҥоһуга', loading: 'Хачайданар…' };
+  const payload = safeJson({ title: title || 'TaasLang', code, usesGame: !!usesGame, usesStory: !!usesStory, images, sounds, wasmBase64, labels });
+  return `<!DOCTYPE html>
+<html lang="${isRu ? 'ru' : 'sah'}">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${safeTitle} — TaasLang</title>
+<style>
+  :root { color-scheme: light; --paper: #faf7f0; --card: #fffdf8; --ink: #1c2430; --muted: #5a6675; --line: #dfd7c7; --accent: #2c6f65; --danger: #b5453c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--paper); color: var(--ink); font: 15px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  .shell { width: min(760px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 30px rgba(28, 36, 48, 0.08); overflow: hidden; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 17px; font-weight: 700; }
+  .actions { display: flex; gap: 8px; }
+  button { font: inherit; font-weight: 600; border-radius: 8px; padding: 7px 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  .btn-run { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-stop { color: var(--danger); }
+  main { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .stage-wrap { position: relative; width: 100%; aspect-ratio: 420 / 300; background: #e1f3f5; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; }
+  .pad { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .pad-keys { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pad-btn { min-width: 42px; min-height: 40px; padding: 6px 10px; user-select: none; touch-action: none; }
+  .pad-btn.is-pressed { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .story { display: flex; flex-direction: column; gap: 10px; min-height: 240px; padding: 16px; border-radius: 10px; background: #f4efe4; border: 1px solid var(--line); background-size: cover; background-position: center; }
+  .story-card { margin-top: auto; background: rgba(255, 253, 248, 0.94); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .story-speaker { font-weight: 700; color: var(--accent); }
+  .story-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .console { margin: 0; padding: 12px 14px; border-radius: 10px; background: #18212d; color: #edf3f8; font: 13px/1.5 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; max-height: 220px; overflow: auto; }
+  .console.is-error { color: #ff9c94; }
+  footer { padding: 8px 16px 12px; color: var(--muted); font-size: 12px; text-align: right; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <h1>${safeTitle}</h1>
+    <div class="actions">
+      <button type="button" class="btn-run" id="btn-run">${labels.run}</button>
+      <button type="button" class="btn-stop" id="btn-stop" disabled>${labels.stop}</button>
+    </div>
+  </header>
+  <main>
+    <div class="stage-wrap" id="stage-wrap" hidden><canvas id="stage" width="420" height="300"></canvas></div>
+    <div class="pad" id="pad-wrap" hidden>
+      <div class="pad-keys">
+        <button type="button" class="pad-btn" data-key="Left">←</button>
+        <button type="button" class="pad-btn" data-key="Up">↑</button>
+        <button type="button" class="pad-btn" data-key="Down">↓</button>
+        <button type="button" class="pad-btn" data-key="Right">→</button>
+        <button type="button" class="pad-btn" data-key="Space">␣</button>
+      </div>
+      <span class="hint">${labels.hint}</span>
+    </div>
+    <section class="story" id="story-wrap" hidden>
+      <div class="story-card">
+        <div class="story-speaker" id="story-speaker"></div>
+        <div id="story-lines"></div>
+        <div class="story-choices" id="story-choices"></div>
+      </div>
+    </section>
+    <pre class="console" id="console" hidden>${labels.loading}</pre>
+  </main>
+  <footer>${labels.badge}</footer>
+</div>
+<script id="taas-game-data" type="application/json">${payload}</script>
+<script>
+(() => {
+  const DATA = JSON.parse(document.getElementById('taas-game-data').textContent);
+  const OPS = { run: 1, start: 2, step: 3, stop: 4, storyStart: 7, storyNext: 8 };
+  const KEY_BITS = { Left: 1, Right: 2, Up: 4, Down: 8, Space: 16, W: 32, A: 64, S: 128, D: 256 };
+  const KEY_MAP = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Space: 'Space', KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D' };
+  const enc = new TextEncoder(), dec = new TextDecoder('utf-8', { fatal: true });
+  const btnRun = document.getElementById('btn-run'), btnStop = document.getElementById('btn-stop');
+  const stageWrap = document.getElementById('stage-wrap'), padWrap = document.getElementById('pad-wrap');
+  const storyWrap = document.getElementById('story-wrap'), outEl = document.getElementById('console');
+  const canvas = document.getElementById('stage'), ctx = canvas.getContext('2d');
+  const FOX_PIX = ['..AA........AA..','.ABBA......ABBA.','.ABCBAAAAAABCBA.','.ABDBBBBBBBBDBA.','.ABBBCCCBBBBBBA.','..ABBBCCCBBBBA..','.ABBBABBBBABBBA.','.ADDBABBBBABDDA.','..ADDDDAADDDDA..','...AADDDDDDAA..A','...AEAAAAAAAEAAD','...AEEEEEEEEADCA','...ABBDDDDBBABA.','...ABBDDDDABBA..','...AAABBBBAAA...','....AA....AA....'];
+  const sprites = new Map();
+  function makeFox(id) {
+    const pal = id === 'fox' ? { A: '#272243', B: '#ef6a38', C: '#ffb346', D: '#ffedd7', E: '#d6504c' } : { A: '#262456', B: '#9bcdff', C: '#eafcff', D: '#ffffff', E: '#6554cc' };
+    const c = document.createElement('canvas'); c.width = c.height = 16;
+    const g = c.getContext('2d');
+    FOX_PIX.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] !== '.') { g.fillStyle = pal[row[x]]; g.fillRect(x, y, 1, 1); } });
+    return c;
+  }
+  sprites.set('fox', makeFox('fox'));
+  sprites.set('snowfox', makeFox('snowfox'));
+  function b64Bytes(b64) { const bin = atob(b64), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+  const imgReady = Promise.all(Object.entries(DATA.images || {}).map(([id, b64]) => new Promise(res => {
+    const img = new Image(); img.onload = () => { sprites.set(id, img); res(); }; img.onerror = res; img.src = 'data:image/png;base64,' + b64;
+  })));
+  let audioCtx = null;
+  const wavBuffers = new Map();
+  function getAudio() {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return null;
+    if (!audioCtx) try { audioCtx = new Ctor(); } catch { return null; }
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return audioCtx;
+  }
+  function tone(c, t, d, f0, f1, type, peak) {
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + d);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + Math.min(0.012, d * 0.25)); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + d + 0.01);
+  }
+  async function playSound(name) {
+    const c = getAudio(); if (!c) return;
+    if (DATA.sounds && DATA.sounds[name]) {
+      let buf = wavBuffers.get(name);
+      if (!buf) { buf = await c.decodeAudioData(b64Bytes(DATA.sounds[name]).buffer.slice(0)); wavBuffers.set(name, buf); }
+      const s = c.createBufferSource(); s.buffer = buf; s.connect(c.destination); s.start(); return;
+    }
+    const t = c.currentTime;
+    if (name === 'монета') { tone(c, t, 0.09, 987.77, 987.77, 'sine', 0.13); tone(c, t + 0.07, 0.16, 1318.51, 1318.51, 'sine', 0.13); }
+    else if (name === 'ыстан') tone(c, t, 0.14, 240, 560, 'triangle', 0.14);
+    else if (name === 'кыайыы') { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(c, t + i * 0.09, i === 3 ? 0.24 : 0.1, f, f, 'triangle', 0.14)); }
+    else if (name === 'охтуу') tone(c, t, 0.18, 190, 75, 'sawtooth', 0.11);
+    else if (name === 'баттаа') tone(c, t, 0.045, 720, 460, 'sine', 0.1);
+  }
+  let vm = null;
+  async function bootVm() {
+    if (vm) return vm;
+    const { instance } = await WebAssembly.instantiate(b64Bytes(DATA.wasmBase64), { taas_host: { now_millis: Date.now } });
+    vm = instance.exports; return vm;
+  }
+  function callVm(op, payload) {
+    const input = enc.encode(payload);
+    const ptr = vm.taas_input(input.length);
+    new Uint8Array(vm.memory.buffer, ptr >>> 0, input.length).set(input);
+    vm.taas_dispatch(OPS[op]);
+    const out = new Uint8Array(vm.memory.buffer, vm.taas_output() >>> 0, vm.taas_output_len());
+    return JSON.parse(dec.decode(out));
+  }
+  const backdrop = (() => {
+    const bg = document.createElement('canvas'); bg.width = 420; bg.height = 300; const g = bg.getContext('2d');
+    g.fillStyle = '#e1f3f5'; g.fillRect(0, 0, 420, 300);
+    g.fillStyle = '#ffdb81'; g.fillRect(343, 21, 28, 36); g.fillRect(339, 25, 36, 28);
+    g.fillStyle = '#fffdf1'; for (const [x, y] of [[256, 39], [327, 56], [42, 87]]) { g.fillRect(x, y, 53, 5); g.fillRect(x + 8, y - 5, 29, 5); }
+    const ridge = (pts, col) => { g.fillStyle = col; for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; for (let x = x0; x < x1; x += 4) g.fillRect(x, Math.round((y0 + (y1 - y0) * (x - x0) / (x1 - x0)) / 4) * 4, 4, 300); } };
+    ridge([[0,205],[88,171],[194,193],[344,174],[420,218]], '#c1dfe5');
+    ridge([[0,236],[184,236],[360,244],[420,226]], '#89bdb8');
+    ridge([[0,270],[228,268],[420,253]], '#6eaba1');
+    return bg;
+  })();
+  function drawFrame(f) {
+    const world = f.world || { width: 420, height: 300 }, cam = f.camera || { x: 0, y: 0, width: 420, height: 300 };
+    const bgImg = f.background && sprites.get(f.background);
+    if (bgImg) {
+      const s = Math.max(420 / bgImg.width, 300 / bgImg.height);
+      const dw = bgImg.width * s, dh = bgImg.height * s;
+      ctx.drawImage(bgImg, (420 - dw) / 2, (300 - dh) / 2, dw, dh);
+    } else if (world.width > 420 || world.height > 300) {
+      ctx.fillStyle = '#d7eff3'; ctx.fillRect(0, 0, 420, 300);
+      const horizon = 177 - cam.y * 0.13;
+      for (const [sp, off, col] of [[0.19, 0, '#a5ceda'], [0.36, 37, '#7bb8bf'], [0.62, 78, '#509e9a']]) {
+        ctx.fillStyle = col;
+        for (let x = 0; x < 420; x += 4) { const u = x + cam.x * sp + off; ctx.fillRect(x, Math.round((horizon + off + Math.sin(u / 51) * 23) / 4) * 4, 4, 400); }
+      }
+    } else ctx.drawImage(backdrop, 0, 0);
+    ctx.save();
+    ctx.scale(420 / cam.width, 300 / cam.height);
+    ctx.translate(-cam.x, -cam.y);
+    const objs = f.objects || [];
+    if (objs.some(o => o.gravity > 0)) {
+      ctx.fillStyle = '#295853'; ctx.fillRect(cam.x, world.height - 4, cam.width, 4);
+      ctx.fillStyle = '#a4ce69'; ctx.fillRect(cam.x, world.height - 5, cam.width, 2);
+    }
+    for (const o of objs) {
+      if (o.visible === false || o.blink) continue;
+      if (o.shape === 'rect') {
+        const x = o.x - o.w / 2, y = o.y - o.h / 2;
+        ctx.fillStyle = '#3f6e68'; ctx.fillRect(x, y, o.w, o.h);
+        ctx.fillStyle = '#295853'; ctx.fillRect(x, y + o.h - Math.min(4, o.h), o.w, Math.min(4, o.h));
+        ctx.fillStyle = '#a4ce69'; ctx.fillRect(x, y, o.w, Math.min(3, o.h));
+      } else {
+        ctx.save();
+        if (o.angle || (o.scale && o.scale !== 1)) { ctx.translate(o.x, o.y); ctx.rotate((o.angle || 0) * Math.PI / 180); ctx.scale(o.scale || 1, o.scale || 1); ctx.translate(-o.x, -o.y); }
+        if (o.flip) { ctx.translate(2 * o.x, 0); ctx.scale(-1, 1); }
+        const img = sprites.get(o.costume);
+        if (img) {
+          const s = 40 / Math.max(img.width, img.height), w = img.width * s, h = img.height * s;
+          ctx.imageSmoothingEnabled = s < 1; ctx.drawImage(img, o.x - w / 2, o.y - h / 2, w, h);
+        } else if (o.costume === 'coin') {
+          ctx.beginPath(); ctx.arc(o.x, o.y, 11, 0, Math.PI * 2); ctx.fillStyle = '#ffc943'; ctx.fill();
+          ctx.lineWidth = 2; ctx.strokeStyle = '#875128'; ctx.stroke();
+        } else {
+          ctx.fillStyle = '#533940'; ctx.fillRect(o.x - 3, o.y + 5, 6, 14);
+          ctx.fillStyle = '#237359'; ctx.fillRect(o.x - 12, o.y - 12, 24, 18);
+        }
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+    if (f.text) {
+      ctx.save(); ctx.font = '600 12.5px "Segoe UI", system-ui, sans-serif';
+      const w = Math.min(384, ctx.measureText(f.text).width) + 24;
+      ctx.fillStyle = 'rgba(23, 33, 43, 0.88)'; ctx.beginPath(); ctx.roundRect(12, 10, w, 28, 5); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(f.text, 24, 24.5, 384); ctx.restore();
+    }
+    if (Array.isArray(f.sounds)) f.sounds.forEach(s => playSound(s).catch(() => {}));
+  }
+  const held = new Map();
+  let mask = 0, timer = null, lastFrame = null, lastTick = 0, queuedClick = null, pointerClient = null, pointerDown = false;
+  function syncKeys() {
+    mask = 0; for (const k of held.values()) mask |= KEY_BITS[k];
+    document.querySelectorAll('.pad-btn').forEach(b => b.classList.toggle('is-pressed', !!(mask & KEY_BITS[b.dataset.key])));
+  }
+  window.addEventListener('keydown', e => { const k = KEY_MAP[e.code]; if (k && timer) { e.preventDefault(); held.set(e.code, k); syncKeys(); } });
+  window.addEventListener('keyup', e => { if (held.delete(e.code)) syncKeys(); });
+  window.addEventListener('blur', () => { held.clear(); syncKeys(); pointerDown = false; });
+  document.querySelectorAll('.pad-btn').forEach(b => {
+    const id = 'pad:' + b.dataset.key;
+    b.addEventListener('pointerdown', e => { e.preventDefault(); getAudio(); held.set(id, b.dataset.key); syncKeys(); });
+    const up = () => { if (held.delete(id)) syncKeys(); };
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
+  });
+  function toWorld(ev) {
+    const r = canvas.getBoundingClientRect(), cam = (lastFrame && lastFrame.camera) || { x: 0, y: 0, width: 420, height: 300 };
+    return { x: cam.x + (ev.clientX - r.left) / r.width * cam.width, y: cam.y + (ev.clientY - r.top) / r.height * cam.height };
+  }
+  canvas.addEventListener('pointermove', e => { pointerClient = e; });
+  canvas.addEventListener('pointerdown', e => {
+    getAudio(); pointerClient = e; pointerDown = true;
+    if (!lastFrame || !lastFrame.objects) return;
+    const p = toWorld(e);
+    for (let i = lastFrame.objects.length - 1; i >= 0; i--) {
+      const o = lastFrame.objects[i]; if (o.visible === false) continue;
+      const hw = o.shape === 'rect' ? o.w / 2 : 20 * (o.scale || 1), hh = o.shape === 'rect' ? o.h / 2 : 20 * (o.scale || 1);
+      if (Math.abs(p.x - o.x) <= hw && Math.abs(p.y - o.y) <= hh) { if (o.click) queuedClick = o.id; break; }
+    }
+  });
+  window.addEventListener('pointerup', () => { pointerDown = false; });
+  function appendOut(res) {
+    const lines = [...(res.output || []), ...(res.error_output || [])];
+    if (lines.length) { outEl.hidden = false; outEl.textContent = (outEl.textContent ? outEl.textContent + '\\n' : '') + lines.join('\\n'); }
+  }
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; }
+    held.clear(); syncKeys(); btnStop.disabled = true;
+    if (vm && DATA.usesGame) try { callVm('stop', ''); } catch {}
+  }
+  function showStory(page) {
+    storyWrap.hidden = false;
+    storyWrap.style.backgroundImage = page.background && DATA.images[page.background] ? 'url(data:image/png;base64,' + DATA.images[page.background] + ')' : '';
+    document.getElementById('story-speaker').textContent = page.speaker || '';
+    document.getElementById('story-lines').textContent = (page.lines || []).join('\\n');
+    const box = document.getElementById('story-choices'); box.innerHTML = '';
+    if (page.done) {
+      const b = document.createElement('button'); b.className = 'btn-run'; b.textContent = DATA.labels.restart; b.onclick = start; box.append(b);
+      btnStop.disabled = true; return;
+    }
+    btnStop.disabled = false;
+    (page.choices || []).forEach((ch, idx) => {
+      const b = document.createElement('button'); b.textContent = ch;
+      b.onclick = () => { const next = callVm('storyNext', page.turn + ' ' + idx); appendOut(next); if (next.ok) showStory(next); };
+      box.append(b);
+    });
+  }
+  async function start() {
+    stop();
+    outEl.textContent = ''; outEl.classList.remove('is-error'); outEl.hidden = true;
+    await Promise.all([bootVm(), imgReady]);
+    const op = DATA.usesStory ? 'storyStart' : DATA.usesGame ? 'start' : 'run';
+    const res = callVm(op, DATA.code);
+    appendOut(res);
+    if (!res.ok) { outEl.hidden = false; outEl.classList.add('is-error'); outEl.textContent = res.error || 'Error'; return; }
+    if (DATA.usesStory) { stageWrap.hidden = padWrap.hidden = true; showStory(res); return; }
+    if (DATA.usesGame) {
+      stageWrap.hidden = padWrap.hidden = false; storyWrap.hidden = true;
+      lastFrame = res; drawFrame(res);
+      if (res.has_loop) {
+        btnStop.disabled = false; lastTick = performance.now();
+        timer = setInterval(() => {
+          const now = performance.now(), dt = Math.min(0.1, Math.max(0.016, (now - lastTick) / 1000)); lastTick = now;
+          const id = queuedClick; queuedClick = null;
+          let pt = '';
+          if (pointerClient) { const w = toWorld(pointerClient); pt = ' p=' + w.x.toFixed(1) + ',' + w.y.toFixed(1) + ',' + (pointerDown ? 1 : 0); }
+          const payload = mask + ' ' + dt.toFixed(4) + (id == null ? '' : ' ' + id) + pt;
+          const fr = callVm('step', payload); appendOut(fr);
+          if (!fr.ok) { stop(); outEl.hidden = false; outEl.classList.add('is-error'); outEl.textContent = fr.error || 'Error'; return; }
+          lastFrame = fr; drawFrame(fr);
+        }, 40);
+      }
+      return;
+    }
+    stageWrap.hidden = padWrap.hidden = storyWrap.hidden = true; outEl.hidden = false;
+  }
+  btnRun.addEventListener('click', () => { getAudio(); start(); });
+  btnStop.addEventListener('click', stop);
+  start().catch(e => { outEl.hidden = false; outEl.classList.add('is-error'); outEl.textContent = String(e); });
+})();
+</script>
+</body>
+</html>`;
+}
+
+export async function exportStandaloneHtml({ title, program, assets, lang, t, toast, onError }) {
+  if (!program?.code?.trim()) {
+    onError(new Error('exportHtmlEmpty'));
+    return false;
+  }
+  try {
+    const wasmBase64 = await fetchWasmBase64();
+    const images = {};
+    for (const item of assets?.list ?? []) {
+      if (item.id && item.data) images[item.id] = item.data;
+    }
+    const sounds = {};
+    for (const item of assets?.media ?? []) {
+      if (WAV_ID.test(item.id) && item.data) sounds[item.id] = item.data;
+    }
+    const html = buildStandaloneHtml({
+      title,
+      code: program.code,
+      usesGame: program.usesGame,
+      usesStory: program.usesStory,
+      wasmBase64,
+      images,
+      sounds,
+      lang,
+    });
+    const safe = (title || 'taas_game').replace(/[\\/:*?"<>|]/g, '_');
+    download(safe + '.html', html, 'text/html;charset=utf-8');
+    toast(t('exportHtmlDone'));
+    return true;
+  } catch (error) {
+    onError(error);
+    return false;
+  }
+}

@@ -150,6 +150,8 @@ export function mountSceneTree({ t, icon, choose, reveal, reparent }) {
         const parent = parentOf(actor) ? nodes.get(actor.parent)?.querySelector(':scope > .tree-children') : null;
         const node = entry(parent ?? sprites, actor.label, 'treeOwner', actor.id, actor);
         const button = node.querySelector('button');
+        button.dataset.spriteId = String(actor.id);
+        button.setAttribute('aria-label', actor.label);
         const line = element('div', 'tree-line');
         line.append(button);
         node.append(line);
