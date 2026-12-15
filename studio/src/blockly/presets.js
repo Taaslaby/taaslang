@@ -135,15 +135,24 @@ function jumpPreset() {
 }
 
 function worldPreset() {
+  const tree = (id, LABEL, x, y) => [
+    sprite(id, 'default', x, y),
+    { type: 'taas_game_name', fields: { OWNER: String(id), LABEL } },
+  ];
   const start = stack(
     block('taas_game_world', size({ width: 1280, height: 480 })),
     block('taas_game_camera', size({ width: 420, height: 300 })),
     sprite(1, 'fox', 60, 240),
     { type: 'taas_game_follow', fields: { OWNER: '1' } },
     ...coinLevel([185, 425, 720, 1170].map(x => ({ x, y: 240 }))),
-    sprite(6, 'default', 300, 130),
-    sprite(7, 'default', 580, 350),
-    sprite(8, 'default', 930, 150),
+    ...tree(6, 'Харыйа 1', 260, 120),
+    ...tree(7, 'Харыйа 2', 490, 360),
+    ...tree(8, 'Харыйа 3', 650, 115),
+    ...tree(9, 'Харыйа 4', 870, 355),
+    ...tree(10, 'Харыйа 5', 1020, 125),
+    ...tree(11, 'Харыйа 6', 1150, 370),
+    block('taas_game_platform', { ...point({ x: 290, y: 165 }), ...size({ width: 130, height: 16 }) }),
+    block('taas_game_platform', { ...point({ x: 760, y: 300 }), ...size({ width: 160, height: 16 }) }),
     { type: 'taas_var_decl', fields: { NAME: 'хомуллубут' }, inputs: { VAL: num(0) } },
     block('taas_game_say', { TEXT: txt('Түөрт монетаны хомуй! →') }),
     hudText('очко', 'Монета: 0 / 4', 286, 8),

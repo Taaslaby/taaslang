@@ -79,6 +79,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     canvas, picture, select,
     current: () => active() ? plan : null,
     selected: () => item,
+    camera: () => stage.state().camera,
     preview(ghost) {
       if (ghost?.hud) {
         selectedHudId = ghost.hud.block;
@@ -290,6 +291,14 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     renderCostumes();
     scripts();
     components.show(item, { scene: sceneFirst(), playing });
+    if (!keepScript && !playing) {
+      const { world, camera } = stage.state();
+      if ((world.width > camera.width || world.height > camera.height) &&
+          (item.x < camera.x + 24 || item.x > camera.x + camera.width - 24 ||
+           item.y < camera.y + 24 || item.y > camera.y + camera.height - 24)) {
+        stage.pan?.(item.x - camera.width / 2, item.y - camera.height / 2);
+      }
+    }
     stage.edit(item, colours);
   }
 
@@ -456,6 +465,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     gesture.release();
     blank = !model && !workspace.getTopBlocks(false).length;
     panel.hidden = !model && !blank;
+    const prevLevelCam = plan?.level?.camera;
     plan = model?.plan;
     if (plan?.activeScene) activeScene = plan.activeScene;
     item = undefined;
@@ -473,7 +483,17 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
       if (blank && repaint && !playing) stage.preview({ blocks: { blocks: [] } });
       return;
     }
-    if (repaint && !playing) stage.preview(model.state, plan?.level);
+    if (repaint && !playing) {
+      const prev = stage.state();
+      const followUnchanged = prevLevelCam && plan?.level?.camera &&
+        prevLevelCam.x === plan.level.camera.x && prevLevelCam.y === plan.level.camera.y;
+      const sameWorld = !reset && stage.panned?.() && followUnchanged && plan?.level &&
+        prev.world.width === plan.level.world.width && prev.world.height === plan.level.world.height &&
+        prev.camera.width === plan.level.camera.width && prev.camera.height === plan.level.camera.height;
+      const keepCam = sameWorld ? { x: prev.camera.x, y: prev.camera.y } : null;
+      stage.preview(model.state, plan?.level);
+      if (keepCam) stage.pan?.(keepCam.x, keepCam.y);
+    }
     list.replaceChildren();
     choices();
     add.disabled = !plan || !nextSprite(plan);

@@ -95,9 +95,16 @@ export async function checkWorldAndProject(page, { screenshot, bundlePath } = {}
   await page.waitForFunction(() => document.querySelector('#code-view').textContent.includes('о.эйгэ('));
   assert.equal(await coinsLeft(page), 4);
   assert.equal(await page.locator('#camera-position').textContent(), '0, 90');
+  // Minimap pans the editor camera across the world without running the game.
+  const mapBox = await page.locator('#world-map').boundingBox();
+  await page.mouse.click(mapBox.x + mapBox.width * 0.85, mapBox.y + mapBox.height * 0.5);
+  assert.ok((await camera())[0] > 500, 'клик по мини-карте сдвигает камеру редактора');
+  await page.mouse.click(mapBox.x + 4, mapBox.y + mapBox.height * 0.5);
+  assert.equal((await camera())[0], 0);
   // Change a coin position and the layout: opening the preset instead of the
   // saved project would produce different code, IDs and coordinates.
   await page.locator('[data-sprite-id="5"]').click();
+  assert.ok((await camera())[0] >= 750, 'выбор дальнего объекта переводит на него камеру редактора');
   await page.locator('#sprite-x').fill('1185');
   await page.locator('#sprite-x').press('Enter');
   await page.evaluate(() => Blockly.getMainWorkspace().getTopBlocks(true)[0].moveBy(48, 0));

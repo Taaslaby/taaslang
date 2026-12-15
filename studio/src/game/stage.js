@@ -51,7 +51,7 @@ function makeBackdrop(w, h) {
 }
 
 // Only the visible strip is drawn, never a bitmap the size of the whole world.
-// Distant hills move slowly; trees, trail markers and coins use world pixels.
+// Distant hills move with parallax; every foreground object comes from the scene.
 function panorama(ctx, view, world) {
   const { width: w, height: h } = view;
   ctx.fillStyle = '#d7eff3';
@@ -81,36 +81,6 @@ function panorama(ctx, view, world) {
       ctx.fillRect(x, Math.round(y / 4) * 4, 4, h + 150);
     }
   }
-  ctx.save();
-  ctx.translate(-view.x, -view.y);
-  const first = Math.floor(view.x / 200) * 200;
-  const bottom = Math.round(world.height * 0.5 + 103);
-  ctx.fillStyle = '#397e76';
-  ctx.fillRect(view.x, bottom + 12, w, h);
-  for (let marker = first; marker < view.x + w + 200; marker += 200) {
-    if (marker > world.width) break;
-    for (const [dx, height] of [[-67, 39], [-46, 61], [-18, 33]]) {
-      const x = marker + dx, y = bottom + 16;
-      ctx.fillStyle = '#654a43';
-      ctx.fillRect(x, y - height, 5, height);
-      for (let row = 0; row < 5; row++) {
-        const span = (row + 1) * 3;
-        ctx.fillStyle = row < 2 ? '#347565' : '#255e59';
-        ctx.fillRect(x + 2 - span, y - height + row * 7, span * 2, 8);
-      }
-    }
-    if (marker === 0) continue;
-    ctx.fillStyle = '#5b4339';
-    ctx.fillRect(marker - 2, bottom - 14, 5, 33);
-    ctx.fillRect(marker - 21, bottom - 22, 43, 21);
-    ctx.fillStyle = '#ffe4a3';
-    ctx.fillRect(marker - 19, bottom - 20, 39, 17);
-    ctx.font = 'bold 12px Consolas, monospace';
-    ctx.fillStyle = '#4d3827';
-    ctx.textAlign = 'center';
-    ctx.fillText(String(marker), marker, bottom - 7);
-  }
-  ctx.restore();
 }
 
 export function drawOverview(canvas, { world, camera, objects }) {
@@ -247,8 +217,22 @@ export class StageView {
 
   reset(idleText, level = this.preview) {
     this.preview = level;
+    this.panned = false;
     this.state = gameFrame({ ...level, text: idleText });
     this.viewport.present(this.state);
+  }
+
+  pan(x, y) {
+    const { world, camera } = this.state;
+    const maxX = Math.max(0, world.width - camera.width);
+    const maxY = Math.max(0, world.height - camera.height);
+    const nx = Math.round(Math.max(0, Math.min(maxX, x)));
+    const ny = Math.round(Math.max(0, Math.min(maxY, y)));
+    this.panned = true;
+    if (nx === camera.x && ny === camera.y) return false;
+    this.state = { ...this.state, camera: { ...camera, x: nx, y: ny } };
+    this.viewport.present(this.state);
+    return true;
   }
 
   // Paint drag feedback against a fixed camera without changing the level or
@@ -271,6 +255,7 @@ export class StageView {
   }
 
   update(frame) {
+    this.panned = false;
     this.state = gameFrame(frame);
     this.viewport.present(this.state);
   }

@@ -89,10 +89,10 @@ function dragHud(item, mode, from, to) {
 
 // Pointer capture owns a preview, not a Blockly edit. Only pointerup on the
 // very same edit plan can publish a move; cancellation restores the selection.
-export function mountSpriteGesture({ canvas, picture, current, selected, select, preview, move, resizeSprite, movePlatform, moveHud }) {
+export function mountSpriteGesture({ canvas, picture, current, selected, select, preview, move, resizeSprite, movePlatform, moveHud, camera }) {
   let drag;
   const point = (event, plan) =>
-    worldPoint(event, canvas.getBoundingClientRect(), canvas, SCREEN, plan.level.camera);
+    worldPoint(event, canvas.getBoundingClientRect(), canvas, SCREEN, camera?.() ?? plan.level.camera);
   const hudPoint = event =>
     screenPoint(event, canvas.getBoundingClientRect(), canvas, SCREEN);
 

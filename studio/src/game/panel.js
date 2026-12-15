@@ -47,6 +47,33 @@ export function mountStagePanel(t, picture, mediaAudio) {
     }
   }
 
+  function panToMapEvent(event) {
+    if (!btnStop.disabled) return;
+    const rect = worldMap.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const { world, camera } = stage.state;
+    const wx = ((event.clientX - rect.left) / rect.width) * world.width;
+    const wy = ((event.clientY - rect.top) / rect.height) * world.height;
+    if (stage.pan(wx - camera.width / 2, wy - camera.height / 2)) updateSceneLabels();
+  }
+  let panning = false;
+  worldMap?.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !btnStop.disabled) return;
+    panning = true;
+    worldMap.setPointerCapture?.(event.pointerId);
+    panToMapEvent(event);
+  });
+  worldMap?.addEventListener('pointermove', event => {
+    if (panning) panToMapEvent(event);
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    worldMap?.addEventListener(type, event => {
+      if (!panning) return;
+      panning = false;
+      if (worldMap.hasPointerCapture?.(event.pointerId)) worldMap.releasePointerCapture(event.pointerId);
+    });
+  }
+
   return {
     story,
     leaveStory() {
@@ -58,6 +85,10 @@ export function mountStagePanel(t, picture, mediaAudio) {
     close: stageSize.close,
     // The presented render model (world, camera, objects). Read-only.
     state: () => stage.state,
+    panned: () => !!stage.panned,
+    pan(x, y) {
+      if (stage.pan(x, y)) updateSceneLabels();
+    },
     focus() { canvas.focus(); },
     edit: (item, colours) => stage.edit(item, colours),
     pick(event) {
