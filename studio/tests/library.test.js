@@ -24,7 +24,7 @@ test('Библиотека: library.json совпадает с папкой /mod
   assert.deepEqual(JSON.parse(await readLibrary()).modules, LIBRARY);
   const synth = LIBRARY.find(module => module.id === 'synth');
   assert.equal(synth.name, 'синтез');
-  assert.ok(synth.icon.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">'));
+  assert.ok(synth.icon.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'));
   assert.equal(LIBRARY_TYPES.size, LIBRARY_SHADOWS.size + LIBRARY.reduce((n, module) => n + module.blocks.length, 0));
   for (const type of LIBRARY_TYPES) {
     assert.ok(Object.hasOwn(Blockly.Blocks, type), type);
@@ -55,8 +55,8 @@ test('Библиотека: блоки синтеза генерируют вы�
   const workspace = new Blockly.Workspace();
   t.after(() => workspace.dispose());
   Blockly.serialization.workspaces.load(PRESETS.music, workspace);
-  const { code, usesGame, usesStory } = generateTaasProgram(workspace, createTaasGenerator());
-  assert.equal(usesGame || usesStory, false);
+  const { code, usesGame } = generateTaasProgram(workspace, createTaasGenerator());
+  assert.equal(usesGame, false);
   for (const line of [
     'киллэр "синтез" синт курдук',
     'синт.долгун("квадрат")',

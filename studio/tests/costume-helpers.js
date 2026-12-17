@@ -73,6 +73,7 @@ export async function verifyCostumes(browser, url, native = false) {
   };
   await load(original);
   assert.equal(await code(), expected);
+  await page.locator('#btn-file').click();
   assert.equal((await download('#btn-download')).toString(), expected);
   await sprite(2);
   await click('#sidebar-properties > summary');

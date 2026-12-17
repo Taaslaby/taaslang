@@ -24,11 +24,11 @@ function checked(text, limit) {
   return text;
 }
 
-function manifestFor({ story, modules, game = 'оонньуу@2' }, assets, media) {
+function manifestFor({ modules, game = 'оонньуу@2' }, assets, media) {
   return {
     format: FORMAT, version: media.length ? 3 : assets.length || modules.length ? 2 : 1, profile: PROFILE,
     entry: 'workspace', sourceOfTruth: 'blockly',
-    builtins: story ? [game, 'кэпсээн@1'] : [game],
+    builtins: [game],
     modules, assets, ...(media.length && { media }),
   };
 }

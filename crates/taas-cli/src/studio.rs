@@ -154,23 +154,7 @@ fn handle_client(mut stream: TcpStream, state: &StudioState) -> std::io::Result<
                 json.as_bytes(),
             )
         }
-        ("POST", "/api/story/start" | "/api/story/next") => {
-            let payload = String::from_utf8_lossy(&body);
-            let json = with_runtime(state, |rt| {
-                if raw_path == "/api/story/start" {
-                    rt.story_start(&payload)
-                } else {
-                    rt.story_next(&payload)
-                }
-            });
-            send_response(
-                &mut stream,
-                200,
-                "application/json; charset=utf-8",
-                json.as_bytes(),
-            )
-        }
-        ("POST", "/api/game/stop" | "/api/story/stop") => {
+        ("POST", "/api/game/stop") => {
             let json = with_runtime(state, StudioRuntime::stop);
             send_response(
                 &mut stream,

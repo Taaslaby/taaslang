@@ -55,6 +55,7 @@ export async function verifyTouch(browser, url, native = false) {
   await ready();
   assert.ok(await page.locator('#diagnostics').isHidden());
   const original = await code();
+  await page.locator('#btn-file').click();
   assert.equal((await download('#btn-download')).toString(), original);
   await page.locator('#btn-file').click();
   assert.deepEqual(JSON.parse(await download('#btn-save-project')), currentGameFixture(await readFile(demo)));

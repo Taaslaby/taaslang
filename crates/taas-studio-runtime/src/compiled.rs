@@ -452,23 +452,6 @@ mod tests {
     }
 
     #[test]
-    fn story_name_is_reserved_by_studio_not_the_legacy_codec() {
-        let bytes = compile("кэпсээн", SOURCE).unwrap();
-        let module = Module::decode(&bytes).unwrap();
-        assert_eq!(module.name, "кэпсээн");
-        let mut vm = Vm::new(true);
-        module.install(&mut vm);
-        let source = DEMO.replace("икки\"", "кэпсээн\"");
-        vm.run(taas_bytecode::compile_source(&source).unwrap())
-            .unwrap();
-        assert_eq!(vm.take_output(), ["42"]);
-        assert!(crate::inspect_module(&bytes).contains(r#""ok":false"#));
-        assert!(StudioRuntime::default()
-            .install_module(&bytes)
-            .contains(r#""ok":false"#));
-    }
-
-    #[test]
     fn no_host_capability_or_top_level_effects() {
         assert!(compile("оонньуу", SOURCE).is_err());
         assert!(compile("файл", SOURCE).is_err());

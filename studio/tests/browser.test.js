@@ -29,7 +29,6 @@ import { verifyDebugSound } from './debug-sound-helpers.js';
 import { verifyTextTools } from './text-tools-helpers.js';
 import { verifyPixelEditor } from './pixel-editor-helpers.js';
 import { verifyAssets } from './assets-helpers.js';
-import { verifyStory } from './story-helpers.js';
 import { verifyDiagnostics } from './diagnostics-helpers.js';
 import { checkGravity, checkWorldAndProject } from './game-helpers.js';
 
@@ -84,6 +83,7 @@ test('Studio: подсветка, правка в Blockly, файл, игра и
   await waitForCode('түргэн = 240');
 
   const download = page.waitForEvent('download');
+  await page.locator('#btn-file').click();
   await page.locator('#btn-download').click();
   const file = await download;
   assert.equal(await readFile(await file.path(), 'utf8'), await page.locator('#code-view').textContent());
@@ -130,23 +130,7 @@ test('Studio HTTP: диагностика до запуска, переход к
   assert.deepEqual(external, []);
 });
 
-test('Studio HTTP: Кэпсээн, две ветки, клавиши и переносимый проект', { timeout: 50000 }, async t => {
-  const url = await startStudio(t);
-  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
-  const browser = await chromium.launch(channel ? { channel } : {});
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' });
-  const external = [];
-  await page.route('http*/**', route => {
-    if (new URL(route.request().url()).origin === url) return route.continue();
-    external.push(route.request().url());
-    return route.abort();
-  });
-  await verifyStory(page, url, true);
-  assert.deepEqual(external, []);
-});
-
-test('Studio HTTP: PNG для игры и истории, настоящий Canvas и открытие v2 в чистом профиле', { timeout: 50000 }, async t => {
+test('Studio HTTP: PNG для игры, настоящий Canvas и открытие v2 в чистом профиле', { timeout: 50000 }, async t => {
   const url = await startStudio(t);
   const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
   const browser = await chromium.launch(channel ? { channel } : {});

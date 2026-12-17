@@ -126,6 +126,17 @@ test('Поля-пикеры: тени в сокетах, код, примеры 
   assert.equal(swatch.getFieldValue('TEXT'), '#ef4444');
   swatch.setFieldValue('#00FF7F', 'TEXT');
   assert.equal(swatch.getFieldValue('TEXT'), '#00ff7f');
+
+  // A game module example (like «Бөрүө / Перо») creates a sprite and runs inside its sprite start event.
+  const pen = loaded(t, libraryExample(LIBRARY.find(module => module.id === 'pen')));
+  const penOut = code(pen);
+  for (const line of [
+    'о.спрайт(1, "fox", 165, 140)',
+    'бөрүө.өҥ("#0f766e")',
+    'бөрүө.халыҥ(4)',
+    'бөрүө.сулус(90)',
+    'о.саҕалаа(1, ',
+  ]) assert.ok(penOut.includes(line), line + '\n' + penOut);
 });
 
 test('«Фон өҥө»: сокет с любым цветом, радуга по кадрам и перенос старого поля', t => {

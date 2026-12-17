@@ -142,6 +142,7 @@ export async function verifyFiles(browser, url, native = false) {
   await unchanged();
   assert.equal(count, 2);
   assert.notDeepEqual(JSON.parse(first.buffer).workspace, JSON.parse(second.buffer).workspace);
+  await click('#btn-file');
   const source = await capture(() => click('#btn-download'), original + '.taas', 'text/plain');
   assert.equal(source.buffer.toString(), await page.locator('#code-view').textContent());
   await unchanged();

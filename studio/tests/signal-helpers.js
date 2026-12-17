@@ -90,6 +90,7 @@ export async function verifySignals(browser, url, native = false) {
   await receive(1, true);
   await receive(2, true);
   assert.equal(await code(), source);
+  await page.locator('#btn-file').click();
   assert.equal((await download('#btn-download')).toString(), source);
   await page.locator('#btn-file').click();
   saved = await download('#btn-save-project');

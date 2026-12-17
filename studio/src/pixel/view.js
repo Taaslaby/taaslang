@@ -5,6 +5,9 @@ const paths = {
   fill: 'M3 13 13 3l7 7-10 10Z M6 3l7 7 M4 13h12 M20 15q-4 5 0 6 4-1 0-6Z',
   line: 'M4 17h3v3H4Z M17 4h3v3h-3Z M7 17 17 7',
   rect: 'M3 5h18v14H3Z M7 9h10v6H7Z',
+  circle: 'M12 4a8 8 0 1 0 0 16 8 8 0 1 0 0-16Z',
+  outline: 'M4 4h16v16H4Z M9 9h6v6H9Z',
+  mirror: 'M12 3v18 M5 7l4 5-4 5 M19 7l-4 5 4 5',
   pick: 'm4 20 1-5L16 4q2-2 4 0t0 4L9 19Z M11 6l7 7 M7 14l3 3',
   select: 'M4 8V4h4 M11 4h2 M16 4h4v4 M20 11v2 M20 16v4h-4 M13 20h-2 M8 20H4v-4 M4 13v-2',
   move: 'M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3',
@@ -24,7 +27,7 @@ const paths = {
   full: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
   resize: 'M6 20l14-14 M12 20l8-8 M18 20l2-2',
 };
-export const toolKeys = { pencil: 'P', eraser: 'E', fill: 'F', line: 'L', rect: 'R', pick: 'I',
+export const toolKeys = { pencil: 'P', eraser: 'E', fill: 'F', line: 'L', rect: 'R', circle: 'O', pick: 'I',
   select: 'S', move: 'V', pan: 'H' };
 
 export function el(tag, className = '', text = '') {
@@ -81,23 +84,37 @@ export function buildView(panel, t, source, uses) {
   };
   const header = group('header');
   const title = add('title', el('h2', '', t('pixelTitle')));
+  const modes = group('modes');
+  modes.setAttribute('role', 'tablist');
+  const modePixel = add('modePixel', el('button', 'ui-btn ui-btn--compact ui-btn--toggle', t('editorModePixel')));
+  modePixel.type = 'button'; modePixel.role = 'tab'; modePixel.setAttribute('aria-selected', 'true'); modePixel.setAttribute('aria-pressed', 'true');
+  const modeVector = add('modeVector', el('button', 'ui-btn ui-btn--compact ui-btn--toggle', t('editorModeVector')));
+  modeVector.type = 'button'; modeVector.role = 'tab'; modeVector.setAttribute('aria-selected', 'false'); modeVector.setAttribute('aria-pressed', 'false');
+  modes.append(modePixel, modeVector);
   const name = field('name', 'text', 'pixelName', source?.name ?? t('pixelDefault'));
   name.autocomplete = 'off';
   name.spellcheck = false;
   name.setAttribute('aria-describedby', 'px-status');
   const file = add('file', el('input'));
   file.type = 'file';
-  file.accept = '.png,.taaspixel';
+  file.accept = '.png,.taaspixel,.taasvec,.svg';
   file.hidden = true;
-  header.append(title, name, file, button('open', 'pixelOpen', 'open', t('pixelOpenShort')),
+  header.append(title, modes, name, file, button('open', 'pixelOpen', 'open', t('pixelOpenShort')),
     button('png', 'pixelExport', 'save', 'PNG'), button('source', 'pixelSource', 'layers', '↓ .taaspixel'),
     button('max', 'pixelMax', 'full'), action('close', 'popupClose'));
   v.close.textContent = '×';
   v.close.classList.add('ui-btn--quiet');
   const commands = group('commands');
+  const brush = add('brush', el('select', 'ui-field px-brush-sel'));
+  brush.setAttribute('aria-label', t('pixelBrush'));
+  brush.title = t('pixelBrush');
+  for (const s of [1, 2, 3, 4]) brush.append(new Option(s + ' px', String(s)));
+  const mirrorBtn = button('mirror', 'pixelMirror', 'mirror');
+  mirrorBtn.classList.add('ui-btn--toggle');
+  mirrorBtn.setAttribute('aria-pressed', 'false');
   commands.append(button('undo', 'pixelUndo', 'left'), button('redo', 'pixelRedo', 'right'),
-    button('size', 'pixelSize', null, '32 × 32'), button('flipX', 'pixelFlipX', 'flipX'),
-    button('flipY', 'pixelFlipY', 'flipY'), button('clear', 'pixelClear', 'trash'),
+    button('size', 'pixelSize', null, '32 × 32'), brush, mirrorBtn, button('flipX', 'pixelFlipX', 'flipX'),
+    button('flipY', 'pixelFlipY', 'flipY'), button('outline', 'pixelOutline', 'outline'), button('clear', 'pixelClear', 'trash'),
     button('deselect', 'pixelDeselect', null, '⌧'), el('span', 'px-space'),
     button('grid', 'pixelGrid', 'grid'), button('out', 'pixelZoomOut', null, '−'),
     button('fit', 'pixelFit', null, '1×'), button('in', 'pixelZoomIn', null, '+'));
@@ -124,13 +141,15 @@ export function buildView(panel, t, source, uses) {
   }
 
   const centre = group('centre'), viewport = group('viewport'), mat = group('mat'), board = group('board');
+  const onion = add('onionCanvas', el('canvas', 'px-onion-canvas'));
+  onion.setAttribute('aria-hidden', 'true');
   const canvas = v.canvas = el('canvas');
   canvas.id = 'pixel-canvas';
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', t('pixelCanvas'));
   const outline = group('selection'), cursor = group('cursor');
   outline.hidden = true;
-  board.append(canvas, outline, cursor);
+  board.append(onion, canvas, outline, cursor);
   mat.append(board);
   viewport.append(mat);
   const coords = group('coords');
@@ -139,7 +158,8 @@ export function buildView(panel, t, source, uses) {
   fill.hidden = true;
   v.solid = fill;
   coords.append(add('pos', el('span')), add('area', el('span')), fill);
-  centre.append(viewport, coords);
+  const timeline = group('timeline');
+  centre.append(viewport, coords, timeline);
 
   const side = group('side'), tabs = group('tabs');
   tabs.append(button('coloursTab', 'pixelColour', null, t('pixelColour')),
@@ -189,6 +209,8 @@ export function buildView(panel, t, source, uses) {
   confirm.append(add('question', el('strong')), button('back', 'popupCancel', null, t('popupCancel')),
     button('yes', 'pixelConfirm', null, t('pixelConfirm')));
   v.yes.classList.add('ui-btn--danger');
-  panel.append(header, commands, sizing, body, footer, confirm);
+  const vectorHost = group('vectorHost');
+  vectorHost.hidden = true;
+  panel.append(header, commands, sizing, body, vectorHost, footer, confirm);
   return v;
 }

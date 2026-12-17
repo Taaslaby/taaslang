@@ -241,7 +241,7 @@ test('Спрайты: сохраняются старые X/Y и ID, новая 
 });
 
 test('Спрайты: связанное выражение, устаревшие координаты и неигровые программы не перезаписываются', t => {
-  for (const name of ['story', 'sakha_loop']) assert.equal(spriteModel(B, load(t, PRESETS[name])), null);
+  for (const name of ['sakha_loop']) assert.equal(spriteModel(B, load(t, PRESETS[name])), null);
   const ws = load(t, BLOCK_PRESETS.jump);
   const current = model(ws);
   assert.ok(move(ws, 240, 192));

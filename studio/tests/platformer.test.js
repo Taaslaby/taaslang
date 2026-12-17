@@ -224,4 +224,26 @@ test('HUD и сцены: превью переключает сцены, drag/re
   const added = appendHud(Blockly, ws, 'text', 'Таһым 1');
   assert.ok(added && added.type === 'taas_game_hud_text');
   assert.ok(spriteModel(Blockly, ws, 'Таһым 1').plan.hud.some(h => h.block === added.id));
+
+  // New GUI panel + custom style + corner resize handle
+  const { hitHud } = await import('../src/game/hud.js');
+  const panel = appendHud(Blockly, ws, 'panel', 'Меню');
+  assert.ok(panel && panel.type === 'taas_game_hud_panel');
+  const withPanel = spriteModel(Blockly, ws, 'Меню').plan;
+  const pItem = withPanel.hud.find(h => h.block === panel.id);
+  assert.ok(pItem && pItem.kind === 'panel');
+  assert.equal(hitHud(withPanel.hud, { x: pItem.x + pItem.w, y: pItem.y + pItem.h, inside: true }, true)?.mode, 'se');
+  assert.ok(editSprite(Blockly, ws, withPanel, {
+    kind: 'hud', block: pItem.block,
+    next: { bg: '#eab64d', fg: '#141419', radius: 14, font: 16, border: 3, alpha: 90, style: 'glass' },
+  }));
+  const styledPlan = spriteModel(Blockly, ws, 'Меню').plan;
+  const pStyled = styledPlan.hud.find(h => h.block === panel.id);
+  assert.equal(pStyled.style, 'glass');
+  assert.equal(pStyled.bg, '#eab64d');
+  assert.equal(pStyled.radius, 14);
+  const styledCode = generateTaasProgram(ws, createTaasGenerator(), ws.getAllBlocks(false)).code;
+  assert.ok(styledCode.includes('о.худ_панель('), styledCode);
+  assert.ok(styledCode.includes('о.худ_стиль('), styledCode);
+  assert.ok(styledCode.includes('"glass"'), styledCode);
 });

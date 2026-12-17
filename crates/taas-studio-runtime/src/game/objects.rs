@@ -43,13 +43,27 @@ pub(crate) struct Handlers {
     pub(crate) click: Option<Value>,
     pub(crate) clone_start: Option<Value>,
     pub(crate) receive: Vec<(String, Value)>,
+    pub(crate) key_press: Vec<(String, Value)>,
     pub(crate) contacts: Vec<Contact>,
 }
 
 impl Handlers {
     pub(crate) fn needs_frames(&self) -> bool {
-        self.frame.is_some() || self.click.is_some() || !self.contacts.is_empty()
+        self.frame.is_some()
+            || self.click.is_some()
+            || !self.key_press.is_empty()
+            || !self.contacts.is_empty()
     }
+}
+
+#[derive(Clone)]
+pub(crate) struct Glide {
+    pub(crate) start_x: f64,
+    pub(crate) start_y: f64,
+    pub(crate) target_x: f64,
+    pub(crate) target_y: f64,
+    pub(crate) elapsed: f64,
+    pub(crate) duration: f64,
 }
 
 #[derive(Clone)]
@@ -60,6 +74,7 @@ pub(crate) struct Object {
     pub(crate) shape: Shape,
     pub(crate) costume: String,
     pub(crate) animation: Option<super::animation::Playback>,
+    pub(crate) anim_speed: f64,
     pub(crate) costumes: Vec<String>,
     pub(crate) body: Body,
     pub(crate) visible: bool,
@@ -78,6 +93,16 @@ pub(crate) struct Object {
     /// Degrees, clockwise. Render and children only; the touch box is axis-aligned.
     pub(crate) angle: f64,
     pub(crate) scale: f64,
+    /// Ghost transparency in percent: 0 (opaque) to 100 (invisible).
+    pub(crate) ghost: f64,
+    /// Drawing z-layer: higher values are drawn in front.
+    pub(crate) layer: i32,
+    /// Active smooth glide tween, if any.
+    pub(crate) glide: Option<Glide>,
+    /// Pen trail state (Scratch-style drawing behind sprite movement).
+    pub(crate) pen_down: bool,
+    pub(crate) pen_color: String,
+    pub(crate) pen_size: f64,
     /// A prefab: never drawn, moved, touched or run; its copies are live objects.
     pub(crate) template: bool,
     /// Optional speech bubble displayed above the object in world coordinates.
@@ -273,6 +298,8 @@ impl Store {
             let mut copy = self.require(*old)?.clone();
             copy.id = renumber[old];
             copy.blink_us = 0;
+            copy.glide = None;
+            copy.pen_down = false;
             copy.template = false;
             copy.children = copy.children.iter().map(|c| renumber[c]).collect();
             if *old != id {
@@ -408,6 +435,7 @@ fn new_object(id: u32, shape: Shape, costume: String, body: Body) -> Object {
         costumes: vec![costume.clone()],
         costume,
         animation: None,
+        anim_speed: 100.0,
         body,
         visible: true,
         blink_us: 0,
@@ -422,6 +450,12 @@ fn new_object(id: u32, shape: Shape, costume: String, body: Body) -> Object {
         local: (0.0, 0.0),
         angle: 0.0,
         scale: 1.0,
+        ghost: 0.0,
+        layer: 0,
+        glide: None,
+        pen_down: false,
+        pen_color: "#2459b5".into(),
+        pen_size: 3.0,
         template: false,
         speech: String::new(),
     }

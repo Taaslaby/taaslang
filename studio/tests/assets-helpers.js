@@ -88,19 +88,10 @@ export async function verifyAssets(browser, url, native = false) {
   assert.equal(await fields(page).inputValue(), id);
   await pixels(page);
 
-  await chooseExample(page, 'story');
-  await ready(page, 'к.талыы');
-  assert.equal(await fields(page).inputValue(), id);
-  await click(page, 'asset-apply');
-  await ready(page, id);
-  const storySource = await code(page);
-  assert.ok(storySource.includes('к.сир("' + id + '")'));
-  const storyFile = await save(page);
-  const saved = JSON.parse(storyFile);
+  const saved = JSON.parse(gameFile);
   assert.equal(saved.manifest.version, 2);
-  assert.deepEqual(saved.manifest.assets, JSON.parse(gameFile).manifest.assets);
   await run(page);
-  await page.locator('[data-story-action="1"]').waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'stage-canvas');
   await pixels(page);
   const previous = await snapshot(page);
   let count = 0;
@@ -108,7 +99,6 @@ export async function verifyAssets(browser, url, native = false) {
     await control.setInputFiles(file);
     await page.locator('#output-view .output-err').nth(count++).waitFor();
     assert.deepEqual(await snapshot(page), previous);
-    assert.ok(await page.locator('[data-story-action="1"]').isEnabled());
     await pixels(page);
   }
   for (const buffer of [Buffer.from('not PNG'), Buffer.alloc(1024 * 1024 + 1), Buffer.from(broken, 'base64')]) {
@@ -125,29 +115,25 @@ export async function verifyAssets(browser, url, native = false) {
     change(bad);
     await reject(page.locator('#project-file'), project(Buffer.from(JSON.stringify(bad))));
   }
-  await page.locator('[data-story-action="1"]').click();
-  await page.locator('#story-end').waitFor();
+  await click(page, 'stop');
   await page.close();
 
-  for (const [file, text, story] of [[gameFile, gameSource, false], [storyFile, storySource, true]]) {
-    const reopened = await fresh();
-    await reopened.locator('#project-file').setInputFiles(project(file));
-    await ready(reopened, id);
-    assert.equal(await code(reopened), text);
-    assert.equal(await fields(reopened).inputValue(), id);
-    assert.ok(await reopened.locator('#btn-stop').isDisabled());
-    await pixels(reopened);
-    assert.deepEqual(JSON.parse(await save(reopened)), JSON.parse(file));
-    await run(reopened);
-    if (story) await reopened.locator('[data-story-action="2"]').waitFor();
-    else await reopened.waitForFunction(() => document.activeElement?.id === 'stage-canvas');
-    await pixels(reopened);
-    await click(reopened, 'stop');
-    await chooseExample(reopened, 'empty');
-    assert.ok(await fields(reopened).isHidden());
-    assert.equal(JSON.parse(await save(reopened)).manifest.version, 1);
-    await reopened.close();
-  }
+  const reopened = await fresh();
+  await reopened.locator('#project-file').setInputFiles(project(gameFile));
+  await ready(reopened, id);
+  assert.equal(await code(reopened), gameSource);
+  assert.equal(await fields(reopened).inputValue(), id);
+  assert.ok(await reopened.locator('#btn-stop').isDisabled());
+  await pixels(reopened);
+  assert.deepEqual(JSON.parse(await save(reopened)), JSON.parse(gameFile));
+  await run(reopened);
+  await reopened.waitForFunction(() => document.activeElement?.id === 'stage-canvas');
+  await pixels(reopened);
+  await click(reopened, 'stop');
+  await chooseExample(reopened, 'empty');
+  assert.ok(await fields(reopened).isHidden());
+  assert.equal(JSON.parse(await save(reopened)).manifest.version, 1);
+  await reopened.close();
   assert.deepEqual(errors, []);
   assert.ok(!sent.some(body => body.includes(data) || body.includes('Үтүө күн')));
 }

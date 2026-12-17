@@ -88,6 +88,14 @@ export async function verifySpriteEvents(browser, url, native = false) {
   assert.deepEqual(JSON.parse(await readFile(await (await download).path())), currentGameFixture(await readFile(demo)));
   assert.equal(await code(), original);
   await play();
+  // Two initial getImageData reads can trigger Chromium's GPU->CPU canvas
+  // fallback; let one repaint settle so fractional-DPR edge rounding is stable.
+  await canvas.evaluate(async c => {
+    const ctx = c.getContext('2d');
+    ctx.getImageData(0, 0, 1, 1);
+    ctx.getImageData(0, 0, 1, 1);
+    await new Promise(resolve => setTimeout(resolve, 80));
+  });
   const lamp = await page.evaluate(pixel, [315, 113]);
   const fox = await page.evaluate(pixel, [129, 229]);
   const tree = await page.evaluate(pixel, [66, 231]);

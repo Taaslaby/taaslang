@@ -3,8 +3,8 @@ import { GAME_BUILTIN } from '../modules/game.js';
 import { ProjectAssets } from '../project/assets.js';
 import { PREFIX, connectModules, isModuleShadow, moduleData, moduleForBlock, stageModules } from '../modules/registry.js';
 import { assetsFor, checkPicture, useAssets } from './asset-fields.js';
-import { STORY_BLOCKS } from '../story/blocks.js';
 import { checkScene } from '../game/scene.js';
+import { checkFolders } from './folders.js';
 import { TOOLBOX } from './blocks.js';
 import { LIBRARY_SHADOWS, LIBRARY_TYPES } from '../modules/library.js';
 import { createTaasGenerator, generateTaasProgram } from './generator.js';
@@ -21,7 +21,7 @@ const boundedText = value => typeof value === 'string' && value.length <= 8192;
 const coordinate = value => Number.isFinite(value) && Math.abs(value) <= 1_000_000;
 
 function checkWorkspace(state, assets, legacy = false) {
-  only(state, ['blocks', 'scene']);
+  only(state, ['blocks', 'scene', 'folders']);
   only(state.blocks, ['languageVersion', 'blocks']);
   if ('scene' in state) {
     try { checkScene(state.scene); } catch { invalid(); }
@@ -31,7 +31,6 @@ function checkWorkspace(state, assets, legacy = false) {
   if (state.blocks.languageVersion !== 0 || !Array.isArray(state.blocks.blocks)) invalid();
   const ids = new Set();
   const required = new Map();
-  let story = false;
 
   function connection(conn, depth, isNext) {
     only(conn, isNext ? ['block'] : ['block', 'shadow']);
@@ -69,7 +68,6 @@ function checkWorkspace(state, assets, legacy = false) {
     } else if (!(legacy && type === 'taas_sprite_wear' && block.inputs?.COSTUME)) {
       checkPicture(block, assets);
     }
-    if (STORY_BLOCKS.includes(type)) story = true;
     if (depth === 1) {
       if (!coordinate(block.x) || !coordinate(block.y)) invalid();
     } else if ('x' in block || 'y' in block) invalid();
@@ -97,8 +95,12 @@ function checkWorkspace(state, assets, legacy = false) {
     if ('next' in block) connection(block.next, depth, true);
   }
   for (const block of state.blocks.blocks) visit(block, 1);
+  if ('folders' in state) {
+    const topIds = new Set(state.blocks.blocks.map(b => b.id));
+    try { checkFolders(state.folders, topIds); } catch { invalid(); }
+  }
   const modules = [...required.values()].sort((a, b) => a.name < b.name ? -1 : a.name === b.name ? 0 : 1);
-  return { story, modules, game: legacy ? LEGACY_GAME : GAME_BUILTIN };
+  return { modules, game: legacy ? LEGACY_GAME : GAME_BUILTIN };
 }
 
 function snapshot(B, workspace) {
@@ -122,7 +124,7 @@ function validate(B, file, assets) {
   const workspace = legacy ? migrateGame(file.workspace) : file.workspace;
   if (legacy) {
     const requirements = checkWorkspace(workspace, assets);
-    if (!sameData(source.modules, requirements.modules) || source.story !== requirements.story) invalid();
+    if (!sameData(source.modules, requirements.modules)) invalid();
     encodeProject(workspace, requirements, assets?.records, assets?.media);
   }
   // Load into a separate Blockly instance before changing the current project.

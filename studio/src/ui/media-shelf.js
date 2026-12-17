@@ -23,6 +23,7 @@ export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, audio 
   const file = make('input');
   file.type = 'file';
   file.accept = 'audio/wav,audio/x-wav,.wav';
+  file.multiple = true;
   file.id = 'media-wav-file';
   file.hidden = true;
 
@@ -49,9 +50,13 @@ export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, audio 
   toolbar.append(wave, sfx, animation);
   root.append(toolbar, file, list);
   file.addEventListener('change', () => {
-    const wav = file.files[0];
+    const wavs = [...file.files];
     file.value = '';
-    if (wav) transaction((project, signal) => project.importSound(wav, signal));
+    if (wavs.length) {
+      transaction(async (project, signal) => {
+        for (const wav of wavs) await project.importSound(wav, signal);
+      });
+    }
   });
   const visibility = new MutationObserver(() => { if (root.closest('[hidden]')) cancel(); });
   const panel = root.closest('#panel-assets');

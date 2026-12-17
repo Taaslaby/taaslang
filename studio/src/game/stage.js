@@ -117,7 +117,7 @@ function drawGrid(ctx, camera, world, step) {
   ctx.restore();
 }
 
-function drawWorld(ctx, { camera, world, objects, selection }, picture, grid = 0) {
+function drawWorld(ctx, { camera, world, objects, pen, selection }, picture, grid = 0) {
   if (grid) drawGrid(ctx, camera, world, grid);
   if (objects.some(o => o.gravity > 0)) {
     ctx.fillStyle = '#295853';
@@ -129,13 +129,30 @@ function drawWorld(ctx, { camera, world, objects, selection }, picture, grid = 0
       ctx.fillRect(x, world.height - 7, 3, 2);
     }
   }
+  if (Array.isArray(pen) && pen.length) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const s of pen) {
+      if (!Array.isArray(s) || s.length < 6) continue;
+      ctx.strokeStyle = s[4] || '#2459b5';
+      ctx.lineWidth = s[5] > 0 ? s[5] : 2;
+      ctx.beginPath();
+      ctx.moveTo(s[0], s[1]);
+      ctx.lineTo(s[2], s[3]);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   for (const o of objects) {
     if (!o.visible || o.blink) continue;
     // Editor only: a template is drawn as a ghost; the running frame hides it.
-    if (o.template) { ctx.save(); ctx.globalAlpha = 0.4; }
+    const alpha = (o.template ? 0.4 : 1) * Math.max(0, Math.min(1, 1 - (o.ghost ?? 0) / 100));
+    if (alpha <= 0) continue;
+    if (alpha < 1) { ctx.save(); ctx.globalAlpha *= alpha; }
     if (o.shape === 'rect') paintRect(ctx, o);
     else paintSprite(ctx, o, picture(o.costume)?.image);
-    if (o.template) ctx.restore();
+    if (alpha < 1) ctx.restore();
   }
   for (const o of objects) {
     if (o.visible && !o.blink && o.say) paintSpriteSpeech(ctx, o);

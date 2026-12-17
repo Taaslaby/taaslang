@@ -108,7 +108,7 @@ export async function verifyDecor(browser, url, native = false) {
   await rail().first().click();
   await drag('taas_on_start', 620, 172);
   await p.locator('#sprite-inspector[data-empty]').waitFor();
-  await rail().nth(1).click();
+  await rail().nth(2).click();
   await scrollFlyout('taas_game_sprite');
   const [x, y] = await p.evaluate(() => {
     const ws = Blockly.getMainWorkspace();
@@ -130,6 +130,7 @@ export async function verifyDecor(browser, url, native = false) {
     await p.mouse.move(1, 1);
     await p.screenshot({ path: join(out, 'Decor-after.png'), animations: 'disabled' });
   }
+  await click('btn-file');
   const text = await download('btn-download');
   assert.equal(text.toString(), expected);
   await playStatic();
@@ -171,7 +172,7 @@ export async function verifyDecor(browser, url, native = false) {
   await drag('taas_on_tick', 490, 386);
   await p.waitForFunction(() => document.getElementById('code-view').textContent.includes('сцена_кадр'));
   await treeOnly();
-  if (out) await writeFile(join(out, 'Decor-tick.taas'), await download('btn-download'));
+  if (out) { await click('btn-file'); await writeFile(join(out, 'Decor-tick.taas'), await download('btn-download')); }
   await click('btn-run');
   await p.waitForFunction(() => document.activeElement?.id === 'stage-canvas');
   await treeOnly();

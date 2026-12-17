@@ -12,6 +12,8 @@ export function mountAssetShelf({ workspace, t, canPlace, canEdit, place, setBac
   const menu = document.getElementById('asset-object-menu');
   const pick = document.getElementById('asset-object-pick');
   const draw = document.getElementById('asset-object-draw');
+  const shelfPick = document.getElementById('shelf-pick-png');
+  const shelfDraw = document.getElementById('shelf-draw-png');
   const list = document.getElementById('asset-shelf-list');
   const empty = document.getElementById('asset-shelf-empty');
   let signature;
@@ -23,6 +25,8 @@ export function mountAssetShelf({ workspace, t, canPlace, canEdit, place, setBac
   }
   pick.addEventListener('click', () => choose(onPick, menu.firstElementChild));
   draw.addEventListener('click', () => choose(onDraw, menu.firstElementChild));
+  shelfPick?.addEventListener('click', () => choose(onPick, shelfPick));
+  shelfDraw?.addEventListener('click', () => choose(onDraw, shelfDraw));
   menu.addEventListener('keydown', event => {
     if (event.key === 'Escape' && menu.open) {
       event.preventDefault();
@@ -37,6 +41,8 @@ export function mountAssetShelf({ workspace, t, canPlace, canEdit, place, setBac
   function refresh() {
     const allowed = canPlace();
     pick.disabled = draw.disabled = !allowed;
+    if (shelfPick) shelfPick.disabled = !allowed;
+    if (shelfDraw) shelfDraw.disabled = !allowed;
     menu.title = allowed ? '' : t('assetObjectLocked');
     const assets = assetsFor(workspace);
     const scene = sceneOf(workspace);

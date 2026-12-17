@@ -74,7 +74,7 @@ test('Studio dark and light: real workspace, controls, draft, small viewports an
   const bitmap = await scene();
   if (process.env.TAAS_APPEARANCE_LIGHT) {
     await page.locator('#blockly-div .blocklyToolbox').getByRole('treeitem').first().click();
-    await page.locator('#blockly-div .blocklyToolboxFlyout .blocklyFlyoutLabel').waitFor();
+    await page.locator('#blockly-div .blocklyToolboxFlyout .blocklyFlyoutLabel').first().waitFor();
     await page.screenshot({ path: process.env.TAAS_APPEARANCE_LIGHT, animations: 'disabled' });
     await page.keyboard.press('Escape');
   }
@@ -85,11 +85,11 @@ test('Studio dark and light: real workspace, controls, draft, small viewports an
   assert.deepEqual(dark.blocks, before.blocks);
   assert.notEqual(dark.theme, before.theme);
   assert.equal(await scene(), bitmap);
-  assert.equal(await page.locator('#blockly-div .blocklyMainBackground').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(28, 37, 49)');
+  assert.equal(await page.locator('#blockly-div .blocklyMainBackground').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(16, 16, 20)');
   assert.equal(await page.locator('#blockly-div pattern[id^="blocklyGridPattern"] line').first()
-    .evaluate(el => getComputedStyle(el).stroke), 'rgb(82, 99, 118)');
+    .evaluate(el => getComputedStyle(el).stroke), 'rgb(36, 36, 46)');
   assert.equal(await page.locator('html').evaluate(el => getComputedStyle(el).colorScheme), 'dark');
-  await page.waitForFunction(() => getComputedStyle(document.getElementById('btn-file')).backgroundColor === 'rgb(32, 39, 53)');
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('btn-file')).backgroundColor === 'rgb(20, 20, 25)');
   const firstItem = page.locator('#blockly-div .blocklyToolbox').getByRole('treeitem').first();
   const toolbar = page.locator('#blockly-div .blocklyToolboxFlyout');
   const label = toolbar.locator('.blocklyFlyoutLabel text').first();
@@ -97,7 +97,7 @@ test('Studio dark and light: real workspace, controls, draft, small viewports an
     await firstItem.click();
     await label.waitFor();
     assert.equal(await firstItem.getAttribute('aria-selected'), 'true');
-    assert.equal(await label.evaluate(el => getComputedStyle(el).fill), 'rgb(243, 237, 221)');
+    assert.equal(await label.evaluate(el => getComputedStyle(el).fill), 'rgb(239, 235, 225)');
   };
   await palette();
   if (process.env.TAAS_APPEARANCE_DARK) await page.screenshot({ path: process.env.TAAS_APPEARANCE_DARK, animations: 'disabled' });
@@ -136,7 +136,7 @@ test('Studio dark and light: real workspace, controls, draft, small viewports an
   assert.equal(await control.inputValue(), 'dark');
   await page.locator('#show').click();
   await page.getByRole('dialog').waitFor();
-  assert.equal(await page.locator('.ui-popup').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(39, 48, 62)');
+  assert.equal(await page.locator('.ui-popup').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(25, 25, 32)');
   await page.keyboard.press('Escape');
   await control.selectOption('light');
   await page.goto(origin);

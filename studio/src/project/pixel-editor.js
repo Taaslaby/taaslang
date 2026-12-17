@@ -4,50 +4,119 @@ import { buildView, toolKeys } from '../pixel/view.js';
 import { mountBoard } from '../pixel/board.js';
 import { mountWindow } from '../pixel/window.js';
 import { mountInk, mountLayers } from '../pixel/panels.js';
+import { FrameTimeline, mountAnimator } from '../pixel/animator.js';
 import { PixelDocument, newArt, flatten } from '../pixel/document.js';
 import { encodeArt, openArt, importPng, exportPng } from '../pixel/codec.js';
 import { fromBase64 } from './png.js';
 
 const knownErrors = new Set(['pixelSizeError', 'pixelEmpty', 'pixelFileError', 'pixelDuplicateImage',
-  'assetNameInvalid', 'assetInvalid', 'assetLarge', 'assetFull', 'assetObjectLocked']);
+  'assetNameInvalid', 'assetInvalid', 'assetLarge', 'assetFull', 'assetObjectLocked',
+  'mediaNameInvalid', 'mediaNameTaken', 'mediaAnimationInvalid', 'mediaFull']);
 
 // All edits, imports and history are private to this surface. Only an
 // explicit final action crosses the async project/registry boundary.
-export async function drawAsset({ t, opener, signal, source, uses, save }) {
+export async function drawAsset({ t, opener, signal, source, uses, assets, save, saveAnimation, mountVector }) {
   const layer = t('pixelLayer') + ' 1';
   const original = source ? await importPng(fromBase64(source.data), layer) : newArt(32, 32, null, layer);
-  const doc = new PixelDocument(original);
+  const timeline = new FrameTimeline(new PixelDocument(original), 120);
+  const getDoc = () => timeline.doc;
   return popupSurface({ opener, signal }, (panel, finish) => {
     const v = buildView(panel, t, source, uses);
     const geometry = mountWindow(panel, v, t);
-    let disposed = false, busy = false, confirm, returnTo;
+    let disposed = false, busy = false, confirm, returnTo, editorMode = 'pixel', vectorCtrl = null;
     const locked = () => busy || !!confirm || disposed;
-    const base = [v.header, v.commands, v.sizing, v.body, v.footer];
+    const base = [v.header, v.commands, v.sizing, v.body, v.vectorHost, v.footer];
     const error = key => {
-      v.status.textContent = t(key || (doc.art.layers.length > 1 ? 'pixelFlat' : 'pixelHint'));
+      const d = getDoc();
+      const fallback = editorMode === 'vector' ? 'vecFooterHint' : (d.art.layers.length > 1 ? 'pixelFlat' : 'pixelHint');
+      v.status.textContent = t(key || fallback);
       v.status.toggleAttribute('data-error', !!key);
     };
-    const board = mountBoard(v, doc, { ...mountInk(v, t), changed, error, locked });
-    const layers = mountLayers(v, doc, { t, operate });
+    const updateTitle = () => {
+      const isVec = editorMode === 'vector';
+      v.title.textContent = (isVec ? t('editorModeVector') : t('pixelTitle')) + (timeline.dirty || vectorCtrl?.dirty ? ' *' : '');
+    };
+    const board = mountBoard(v, getDoc, {
+      ...mountInk(v, t),
+      changed,
+      error,
+      locked: () => locked() || animator.playing,
+      onion: () => timeline.onionPixels(),
+    });
+    const layers = mountLayers(v, getDoc, { t, operate });
+    const animator = mountAnimator(v, timeline, {
+      t, assets, changed, board, run, stem, saveAnimation, error, finish,
+    });
+    function setMode(next) {
+      if (next === editorMode) return;
+      if (next === 'vector' && !mountVector) return;
+      animator.stop();
+      board.cancel();
+      editorMode = next;
+      const isVec = next === 'vector';
+      v.modePixel.setAttribute('aria-selected', String(!isVec));
+      v.modePixel.setAttribute('aria-pressed', String(!isVec));
+      v.modeVector.setAttribute('aria-selected', String(isVec));
+      v.modeVector.setAttribute('aria-pressed', String(isVec));
+      v.commands.hidden = isVec;
+      v.sizing.hidden = true;
+      v.body.hidden = isVec;
+      v.vectorHost.hidden = !isVec;
+      v.source.hidden = isVec;
+      v.png.hidden = isVec;
+      v.accept.hidden = isVec;
+      if (v.replace) v.replace.hidden = isVec;
+      panel.toggleAttribute('data-vector', isVec);
+      updateTitle();
+      if (isVec) {
+        if (!vectorCtrl) {
+          vectorCtrl = mountVector(v.vectorHost, {
+            t, stem, run, error, save, saveAnimation, finish,
+            onDirty: updateTitle,
+            sendToPixel(artFrames, clipName) {
+              if (!artFrames?.length) return;
+              const items = artFrames.map(f => ({ doc: new PixelDocument(f.art), ms: f.ms }));
+              timeline.replaceAll(items, null, true);
+              if (clipName) v.name.value = clipName;
+              setMode('pixel');
+              changed(true);
+            },
+          });
+        }
+        error('');
+        vectorCtrl?.show?.();
+      } else {
+        vectorCtrl?.hide?.();
+        changed(false);
+      }
+    }
+    v.modePixel.onclick = () => setMode('pixel');
+    v.modeVector.onclick = () => setMode('vector');
+    v.modeVector.hidden = !mountVector;
+
     function changed(reset) {
-      v.undo.disabled = !doc.canUndo;
-      v.redo.disabled = !doc.canRedo;
-      v.size.textContent = doc.art.width + ' × ' + doc.art.height;
+      const d = getDoc();
+      v.undo.disabled = !d.canUndo;
+      v.redo.disabled = !d.canRedo;
+      v.size.textContent = d.art.width + ' × ' + d.art.height;
       v.canvas.setAttribute('aria-label', t('pixelCanvas') + ', ' + v.size.textContent);
-      v.title.textContent = t('pixelTitle') + (doc.dirty ? ' *' : '');
+      v.title.textContent = t('pixelTitle') + (timeline.dirty ? ' *' : '');
       error('');
       layers();
       board.refresh(reset);
+      animator.refresh();
     }
     function operate(callback, reset = false) {
       if (locked() || board.active) return;
+      animator.stop();
       if (callback()) changed(reset);
     }
     function history(redo) {
       if (board.cancel()) return;
       operate(() => {
         board.deselect();
-        return redo ? doc.redo() : doc.undo();
+        const d = getDoc();
+        return redo ? d.redo() : d.undo();
       });
     }
     v.undo.onclick = () => history(false);
@@ -57,14 +126,15 @@ export async function drawAsset({ t, opener, signal, source, uses, save }) {
       v.sizing.hidden = !visible;
       v.size.setAttribute('aria-expanded', String(visible));
       if (visible) {
-        v.w.value = doc.art.width; v.h.value = doc.art.height;
+        const d = getDoc();
+        v.w.value = d.art.width; v.h.value = d.art.height;
         v.w.focus(); v.w.select();
       } else v.size.focus();
     }
     v.size.onclick = () => sizing(v.sizing.hidden);
     v.resize.onclick = () => {
       try {
-        operate(() => doc.resize(v.w.valueAsNumber, v.h.valueAsNumber, v.scale.checked), true);
+        operate(() => timeline.resizeAll(v.w.valueAsNumber, v.h.valueAsNumber, v.scale.checked), true);
         sizing(false);
       } catch {
         error('pixelSizeError');
@@ -101,8 +171,10 @@ export async function drawAsset({ t, opener, signal, source, uses, save }) {
     v.yes.onclick = () => answer(true);
     function close() {
       if (locked()) return;
+      animator.stop();
+      vectorCtrl?.stop?.();
       board.cancel();
-      if (!doc.dirty) finish(false);
+      if (!timeline.dirty && !vectorCtrl?.dirty) finish(false);
       else ask(t('pixelDiscard'), t('pixelLeave'), () => finish(false));
     }
     v.close.onclick = v.cancel.onclick = close;
@@ -129,10 +201,15 @@ export async function drawAsset({ t, opener, signal, source, uses, save }) {
       const file = v.file.files[0];
       v.file.value = '';
       if (!file) return;
+      if (/\.(taasvec|svg)$/i.test(file.name) && mountVector) {
+        setMode('vector');
+        run(async () => { await vectorCtrl?.openFile?.(file); });
+        return;
+      }
       run(async () => {
         const next = await openArt(file, layer);
         if (disposed) return;
-        doc.replace(next);
+        getDoc().replace(next);
         changed(true);
       });
     };
@@ -147,21 +224,23 @@ export async function drawAsset({ t, opener, signal, source, uses, save }) {
     }
     v.png.onclick = () => run(async () => {
       const filename = stem() + '.png';
-      const blob = await exportPng(doc.art);
+      const blob = await exportPng(getDoc().art);
       if (!disposed) download(blob, filename, 'image/png');
     });
-    v.source.onclick = () => run(async () => download(encodeArt(doc.art), stem() + '.taaspixel', 'application/json'));
+    v.source.onclick = () => run(async () => download(encodeArt(getDoc().art), stem() + '.taaspixel', 'application/json'));
 
     function commit(mode) {
+      animator.stop();
       run(async () => {
+        const d = getDoc();
         const name = mode === 'replace' ? source.name : stem();
-        const pixels = flatten(doc.art);
+        const pixels = flatten(d.art);
         if (!pixels.some(c => c & 255)) throw new Error('pixelEmpty');
-        if (source && original.width === doc.art.width && original.height === doc.art.height) {
+        if (source && original.width === d.art.width && original.height === d.art.height) {
           const prior = flatten(original);
           if (pixels.every((c, i) => c === prior[i])) throw new Error('pixelDuplicateImage');
         }
-        const blob = await exportPng(doc.art);
+        const blob = await exportPng(d.art);
         if (disposed || signal?.aborted) return;
         const result = await save(new File([blob], name + '.png', { type: 'image/png' }), mode);
         if (!disposed) finish(result);
@@ -175,14 +254,14 @@ export async function drawAsset({ t, opener, signal, source, uses, save }) {
 
     return {
       initial: () => confirm ? v.back : v.canvas,
-      order: () => Array.from(panel.querySelectorAll('button:enabled,input:enabled,[tabindex="0"]'))
+      order: () => Array.from(panel.querySelectorAll('button:enabled,input:enabled,select:enabled,[tabindex="0"]'))
         .filter(el => !el.closest('[inert]') && el.getClientRects().length > 0),
       start() {
         geometry.start();
         board.start();
         changed();
       },
-      destroy() { disposed = true; board.destroy(); geometry.destroy(); },
+      destroy() { disposed = true; animator.destroy(); vectorCtrl?.destroy?.(); board.destroy(); geometry.destroy(); },
       key(e) {
         if (busy) return true;
         if (confirm) {
@@ -190,12 +269,17 @@ export async function drawAsset({ t, opener, signal, source, uses, save }) {
           return (e.ctrlKey || e.metaKey) && e.code === 'KeyS';
         }
         if (geometry.key(e)) return true;
+        if (editorMode === 'vector') {
+          if (vectorCtrl?.key?.(e)) return true;
+          if (e.key === 'Escape') { close(); return true; }
+          return false;
+        }
         if (e.key === 'Escape') {
           if (!v.sizing.hidden) sizing(false);
           else if (!board.cancel() && !board.deselect()) close();
           return true;
         }
-        const text = e.target.matches('input[type=text],input[type=search],input[type=number]');
+        const text = e.target.matches('input[type=text],input[type=search],input[type=number],select');
         if (e.ctrlKey || e.metaKey) {
           if (e.code === 'KeyS') { if (!e.repeat) v.source.click(); return true; }
           if (!text && ['KeyZ', 'KeyY'].includes(e.code)) {
@@ -212,7 +296,14 @@ export async function drawAsset({ t, opener, signal, source, uses, save }) {
           return true;
         }
         if (board.key(e)) return true;
-        if (e.altKey || e.target.matches('input')) return false;
+        if (e.altKey || e.target.matches('input,select')) return false;
+        if (timeline.length > 1 && (e.code === 'Comma' || e.code === 'Period')) {
+          animator.stop();
+          const step = e.code === 'Comma' ? -1 : 1;
+          const next = (timeline.active + step + timeline.length) % timeline.length;
+          if (timeline.select(next)) changed(false);
+          return true;
+        }
         const key = Object.keys(toolKeys).find(k => 'Key' + toolKeys[k] === e.code);
         if (key) { board.tool(key); v.canvas.focus({ preventScroll: true }); return true; }
         return false;

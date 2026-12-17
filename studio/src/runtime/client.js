@@ -6,9 +6,6 @@ const HTTP_PATHS = Object.freeze({
   debugStart: '/api/game/start?trace=1',
   step: '/api/game/step',
   stop: '/api/game/stop',
-  storyStart: '/api/story/start',
-  storyNext: '/api/story/next',
-  storyStop: '/api/story/stop',
 });
 
 function canceled(signal) {
@@ -83,7 +80,7 @@ function workerRuntime() {
   };
 }
 
-// The native HTTP server owns one active game or story. Fetch abort cannot undo a
+// The native HTTP server owns one active game. Fetch abort cannot undo a
 // mutation already sent to it: serialize all session requests in this tab, skipping
 // abandoned requests before dispatch. Highlight/check never join this queue.
 export function httpRuntime(send = fetch) {

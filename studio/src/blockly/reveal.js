@@ -1,6 +1,9 @@
+import { ensureBlockVisible } from './folders.js';
+
 // Tree, inspector and diagnostics share one Blockly navigation path.
 export function revealBlock(B, workspace, block) {
   if (!block) return;
+  ensureBlockVisible(workspace, block);
   workspace.getToolbox()?.clearSelection();
   B.renderManagement.triggerQueuedRenders(workspace);
   const { viewLeft, viewTop, viewWidth, viewHeight } = workspace.getMetrics();

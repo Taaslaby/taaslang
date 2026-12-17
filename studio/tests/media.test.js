@@ -58,7 +58,7 @@ test('Media registry: one WAV reused, immutable exact frames, stale edits reject
 test('Media v3 envelope preserves old v1/v2 and reopens validated PNG references', async () => {
   const assets = new ProjectAssets(decoder);
   const workspace = { blocks: { languageVersion: 0, blocks: [] } };
-  const needs = { story: false, modules: [] };
+  const needs = { modules: [] };
   assert.equal(parseProject(encodeProject(workspace, needs)).manifest.version, 1);
   const pic = await assets.importFile(image(PNG_GREEN, 'Кадр'));
   const legacy = parseProject(encodeProject(workspace, needs, assets.records));

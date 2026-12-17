@@ -209,10 +209,9 @@ test('Отладчик: пауза нулевого кадра, точное в�
   session.stop();
 });
 
-test('Отладчик: статичная сцена остаётся доступной без мнимого шага, текст и история не исполняются', async () => {
+test('Отладчик: статичная сцена остаётся доступной без мнимого шага, текст не исполняется', async () => {
   const { session, requests, intervals, events } = setup();
   await session.run(consoleProgram, null, true);
-  await session.run({ code: 'story', usesStory: true }, null, true);
   assert.equal(requests.length, 0);
   assert.equal(events.at(-1), 'error:debugGameOnly');
   const pending = session.run(game, null, true);

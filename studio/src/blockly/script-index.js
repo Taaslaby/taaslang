@@ -1,10 +1,12 @@
 import { actorReferences } from './actor-refs.js';
 import { isSpriteHat } from '../modules/game.js';
+import { foldersOf } from './folders.js';
 
 const labels = {
   taas_on_start: 'spriteStart', taas_on_tick: 'everyFrame', taas_sprite_start: 'spriteStart',
   taas_sprite_click: 'clickEvent', taas_sprite_receive: 'spriteReceive',
   taas_sprite_frame: 'everyFrame', taas_sprite_contact: 'contactEvent',
+  taas_sprite_key: 'keyEvent',
 };
 
 // Read the actual root of the selected block; a command may have moved
@@ -12,11 +14,14 @@ const labels = {
 export function scriptOutline(workspace, items, t) {
   const { orphans } = actorReferences(workspace);
   const known = new Set(items.map(item => item.id));
+  const folderData = foldersOf(workspace);
+  const byFolder = new Map(folderData.items.map(f => [f.id, f]));
   return workspace.getTopBlocks(true).map(block => {
     const owner = isSpriteHat(block) ? Number(block.getFieldValue('OWNER')) : 0;
     const kind = labels[block.type];
     let label = kind ? t(kind) : block.getFieldValue('NAME') || block.toString(44);
     if (block.type === 'taas_sprite_receive') label += ' · ' + block.getFieldValue('SIGNAL');
+    if (block.type === 'taas_sprite_key') label += ' · ' + (block.getFieldValue('KEY') || 'Space');
     if (block.type === 'taas_sprite_contact') {
       const raw = String(block.getFieldValue('TARGET') ?? '').trim();
       const id = /^\d+$/.test(raw) ? Number(raw) : NaN;
@@ -35,7 +40,12 @@ export function scriptOutline(workspace, items, t) {
     if (owner && group === 'scene') label = '№ ' + owner + ' · ' + label;
     const warning = missing ? t('orphanScript').replace('{id}', missing) : '';
     if (missing) label = '⚠ № ' + missing + ' · ' + label;
-    return { id: block.id, owner, group, label, warning };
+    const fid = folderData.map[block.id];
+    const folderObj = fid ? byFolder.get(fid) : null;
+    return {
+      id: block.id, owner, group, label, warning,
+      ...(folderObj && { folder: folderObj.id, folderName: folderObj.name, folderColor: folderObj.color }),
+    };
   });
 }
 

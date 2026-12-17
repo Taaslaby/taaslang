@@ -16,6 +16,7 @@ export const defaults = {
   "--category-control-block": "#b34626",
   "--category-events-block": "#ffd329",
   "--category-functions-block": "#a53c65",
+  "--category-looks-block": "#7951a8",
   "--category-module-block": "#7951a8",
   "--category-motion-block": "#3263b7",
   "--category-operators-block": "#267452",

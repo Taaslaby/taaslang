@@ -6,7 +6,7 @@ import { assetsFor } from './asset-fields.js';
 const types = {
   start: 'taas_sprite_start', frame: 'taas_sprite_frame',
   click: 'taas_sprite_click', contact: 'taas_sprite_contact', receive: 'taas_sprite_receive',
-  clone: 'taas_sprite_clone',
+  clone: 'taas_sprite_clone', key: 'taas_sprite_key',
 };
 
 export function findScript(workspace, owner, event, afterId) {

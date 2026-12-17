@@ -49,13 +49,13 @@ async function fetchWasmBase64() {
   return cachedWasmBase64;
 }
 
-export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase64, images = {}, sounds = {}, modules = [], lang = 'sah' }) {
+export function buildStandaloneHtml({ title, code, usesGame, wasmBase64, images = {}, sounds = {}, modules = [], lang = 'sah' }) {
   const isRu = lang === 'ru';
   const safeTitle = escapeHtml(title || 'TaasLang');
   const labels = isRu
-    ? { run: '▶ Пуск', stop: '■ Стоп', hint: 'Стрелки, WASD, пробел или мышь', restart: 'Сначала', badge: 'Сделано в TaasLang Studio', loading: 'Загрузка…' }
-    : { run: '▶ Ыыт', stop: '■ Тохтот', hint: 'Стрелкалар, WASD, пробел эбэтэр мышка', restart: 'Саҥаттан', badge: 'TaasLang Studio оҥоһуга', loading: 'Хачайданар…' };
-  const payload = safeJson({ title: title || 'TaasLang', code, usesGame: !!usesGame, usesStory: !!usesStory, images, sounds, modules, wasmBase64, labels });
+    ? { run: '▶ Пуск', stop: '■ Стоп', hint: 'Стрелки, WASD, пробел или мышь', restart: 'Сначала', badge: 'Сделано в TaasLang Studio', loading: 'Загрузка…', askPlaceholder: 'Введи ответ…' }
+    : { run: '▶ Ыыт', stop: '■ Тохтот', hint: 'Стрелкалар, WASD, пробел эбэтэр кутуйах', restart: 'Саҥаттан', badge: 'TaasLang Studio оҥоһуга', loading: 'Арылла турар…', askPlaceholder: 'Хоруйу суруй…' };
+  const payload = safeJson({ title: title || 'TaasLang', code, usesGame: !!usesGame, images, sounds, modules, wasmBase64, labels });
   return `<!DOCTYPE html>
 <html lang="${isRu ? 'ru' : 'sah'}">
 <head>
@@ -76,6 +76,11 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   .btn-stop { color: var(--danger); }
   main { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
   .stage-wrap { position: relative; width: 100%; aspect-ratio: 420 / 300; background: #e1f3f5; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+  .ask-bar { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 10px; border: 2px solid var(--accent); background: rgba(255, 253, 248, 0.96); box-shadow: 0 6px 18px rgba(28, 36, 48, 0.16); }
+  .ask-bar[hidden] { display: none; }
+  .ask-prompt { font-size: 13px; font-weight: 700; color: var(--ink); }
+  .ask-row { display: flex; gap: 6px; }
+  .ask-row input { flex: 1; min-width: 0; font: inherit; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
   canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; }
   canvas.scope { height: 56px; border-radius: 10px; image-rendering: auto; background: #0d1321; }
   canvas.scope[hidden] { display: none; }
@@ -84,10 +89,6 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   .pad-btn { min-width: 42px; min-height: 40px; padding: 6px 10px; user-select: none; touch-action: none; }
   .pad-btn.is-pressed { background: var(--accent); border-color: var(--accent); color: #fff; }
   .hint { color: var(--muted); font-size: 13px; }
-  .story { display: flex; flex-direction: column; gap: 10px; min-height: 240px; padding: 16px; border-radius: 10px; background: #f4efe4; border: 1px solid var(--line); background-size: cover; background-position: center; }
-  .story-card { margin-top: auto; background: rgba(255, 253, 248, 0.94); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
-  .story-speaker { font-weight: 700; color: var(--accent); }
-  .story-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
   .console { margin: 0; padding: 12px 14px; border-radius: 10px; background: #18212d; color: #edf3f8; font: 13px/1.5 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; max-height: 220px; overflow: auto; }
   .console.is-error { color: #ff9c94; }
   footer { padding: 8px 16px 12px; color: var(--muted); font-size: 12px; text-align: right; }
@@ -103,7 +104,7 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     </div>
   </header>
   <main>
-    <div class="stage-wrap" id="stage-wrap" hidden><canvas id="stage" width="420" height="300"></canvas></div>
+    <div class="stage-wrap" id="stage-wrap" hidden><canvas id="stage" width="420" height="300"></canvas><form id="ask-bar" class="ask-bar" hidden><label id="ask-prompt" class="ask-prompt" for="ask-input"></label><div class="ask-row"><input id="ask-input" type="text" autocomplete="off" maxlength="200" placeholder="${escapeHtml(labels.askPlaceholder)}" /><button type="submit" class="btn-run">↵</button></div></form></div>
     <canvas id="scope" class="scope" width="420" height="56" hidden></canvas>
     <div class="pad" id="pad-wrap" hidden>
       <div class="pad-keys">
@@ -115,13 +116,6 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
       </div>
       <span class="hint">${labels.hint}</span>
     </div>
-    <section class="story" id="story-wrap" hidden>
-      <div class="story-card">
-        <div class="story-speaker" id="story-speaker"></div>
-        <div id="story-lines"></div>
-        <div class="story-choices" id="story-choices"></div>
-      </div>
-    </section>
     <pre class="console" id="console" hidden>${labels.loading}</pre>
   </main>
   <footer>${labels.badge}</footer>
@@ -130,13 +124,14 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
 <script>
 (() => {
   const DATA = JSON.parse(document.getElementById('taas-game-data').textContent);
-  const OPS = { run: 1, start: 2, step: 3, stop: 4, installModule: 5, storyStart: 7, storyNext: 8 };
-  const KEY_BITS = { Left: 1, Right: 2, Up: 4, Down: 8, Space: 16, W: 32, A: 64, S: 128, D: 256 };
-  const KEY_MAP = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Space: 'Space', KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D' };
+  const OPS = { run: 1, start: 2, step: 3, stop: 4, installModule: 5 };
+  const KEY_LIST = ['Left','Right','Up','Down','Space','W','A','S','D','E','Q','R','F','Z','X','C','Enter','Shift','0','1','2','3','4','5','6','7','8','9'];
+  const KEY_BITS = Object.fromEntries(KEY_LIST.map((k, i) => [k, 1 << i]));
+  const KEY_MAP = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Space: 'Space', KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D', KeyE: 'E', KeyQ: 'Q', KeyR: 'R', KeyF: 'F', KeyZ: 'Z', KeyX: 'X', KeyC: 'C', Enter: 'Enter', NumpadEnter: 'Enter', ShiftLeft: 'Shift', ShiftRight: 'Shift', Digit0: '0', Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4', Digit5: '5', Digit6: '6', Digit7: '7', Digit8: '8', Digit9: '9', Numpad0: '0', Numpad1: '1', Numpad2: '2', Numpad3: '3', Numpad4: '4', Numpad5: '5', Numpad6: '6', Numpad7: '7', Numpad8: '8', Numpad9: '9' };
   const enc = new TextEncoder(), dec = new TextDecoder('utf-8', { fatal: true });
   const btnRun = document.getElementById('btn-run'), btnStop = document.getElementById('btn-stop');
   const stageWrap = document.getElementById('stage-wrap'), padWrap = document.getElementById('pad-wrap');
-  const storyWrap = document.getElementById('story-wrap'), outEl = document.getElementById('console');
+  const outEl = document.getElementById('console');
   const canvas = document.getElementById('stage'), ctx = canvas.getContext('2d');
   const SCREEN = ${safeJson(SCREEN)};
   ${projection}
@@ -157,15 +152,58 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   })));
   let audioCtx = null, master = null, analyser = null;
   const wavBuffers = new Map();
+  let fxBus = null;
+  function makeReverb(c) {
+    const len = Math.max(1, Math.floor(c.sampleRate * 2.0)), buf = c.createBuffer(2, len, c.sampleRate);
+    let seed = 0x51a7c3d1;
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch); let lp = 0;
+      for (let i = 0; i < len; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const env = Math.min(1, i / (c.sampleRate * 0.015)) * Math.pow(1 - i / len, 2.7);
+        lp = lp * 0.35 + ((seed / 0xffffffff) * 2 - 1) * 0.65;
+        d[i] = lp * env * 0.7;
+      }
+    }
+    return buf;
+  }
   function getAudio() {
     const Ctor = window.AudioContext || window.webkitAudioContext;
     if (!Ctor) return null;
     if (!audioCtx) try {
       audioCtx = new Ctor(); master = audioCtx.createGain(); analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 2048; master.connect(analyser); analyser.connect(audioCtx.destination);
-    } catch { audioCtx = null; return null; }
+      analyser.fftSize = 2048;
+      let lim = analyser;
+      if (typeof audioCtx.createDynamicsCompressor === 'function') {
+        const cp = audioCtx.createDynamicsCompressor();
+        cp.threshold.value = -6; cp.knee.value = 12; cp.ratio.value = 8; cp.attack.value = 0.003; cp.release.value = 0.15;
+        cp.connect(analyser); lim = cp;
+      }
+      master.connect(lim);
+      if (typeof audioCtx.createDelay === 'function' && typeof audioCtx.createBiquadFilter === 'function') {
+        const ds = audioCtx.createGain(), dn = audioCtx.createDelay(1.5), dd = audioCtx.createBiquadFilter(), df = audioCtx.createGain(), rs = audioCtx.createGain();
+        ds.gain.value = 0; dn.delayTime.value = 0.25; dd.type = 'lowpass'; dd.frequency.value = 4200; df.gain.value = 0; rs.gain.value = 0;
+        master.connect(ds); ds.connect(dn); dn.connect(dd); dd.connect(lim); dd.connect(df); df.connect(dn);
+        if (typeof audioCtx.createConvolver === 'function') {
+          const cv = audioCtx.createConvolver(), rt = audioCtx.createBiquadFilter();
+          cv.buffer = makeReverb(audioCtx); rt.type = 'lowpass'; rt.frequency.value = 5800;
+          master.connect(rs); rs.connect(cv); cv.connect(rt); rt.connect(lim);
+        }
+        fxBus = { ds, dn, df, rs };
+      }
+      analyser.connect(audioCtx.destination);
+    } catch { audioCtx = null; fxBus = null; return null; }
     if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     return audioCtx;
+  }
+  function applyFx(c, fx) {
+    if (!fxBus || !c || !fx) return;
+    const t = c.currentTime, dt = Math.max(0.02, Math.min(1, Number(fx.dt) || 0.25));
+    const fb = Math.max(0, Math.min(0.85, Number(fx.fb) || 0)), dm = Math.max(0, Math.min(1, Number(fx.dm) || 0)), rm = Math.max(0, Math.min(1, Number(fx.rm) || 0));
+    fxBus.dn.delayTime.setTargetAtTime(dt, t, 0.02);
+    fxBus.df.gain.setTargetAtTime(dm > 0.001 ? fb : 0, t, 0.02);
+    fxBus.ds.gain.setTargetAtTime(dm * 0.72, t, 0.02);
+    fxBus.rs.gain.setTargetAtTime(rm * 0.85, t, 0.02);
   }
   function tone(c, t, d, f0, f1, type, peak) {
     const o = c.createOscillator(), g = c.createGain();
@@ -177,29 +215,39 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   const live = new Set(), loops = new Set();
   let loopTimer = 0;
   const KINDS = { sine: 'sine', square: 'square', saw: 'sawtooth', triangle: 'triangle' };
+  const FLTS = { lowpass: 'lowpass', highpass: 'highpass', bandpass: 'bandpass' };
   function playTone(c, now, n) {
-    const peak = 0.35 * n.v, t0 = now + n.t, t1 = t0 + n.d;
-    if (!(peak > 0) || !(n.d > 0) || !(n.f >= 20)) return;
-    const g = c.createGain(); let s;
-    if (n.w === 'noise') {
-      s = c.createBufferSource();
-      const buf = c.createBuffer(1, Math.max(1, Math.ceil(c.sampleRate * n.d)), c.sampleRate), d = buf.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      s.buffer = buf;
-      const flt = c.createBiquadFilter(); flt.type = 'bandpass'; flt.frequency.value = n.f; flt.Q.value = 0.8;
-      s.connect(flt); flt.connect(g);
-    } else {
-      s = c.createOscillator(); s.type = KINDS[n.w] || 'square'; s.frequency.setValueAtTime(n.f, t0);
-      if (n.g >= 20) s.frequency.exponentialRampToValueAtTime(n.g, t1);
-      s.connect(g);
+    const raw = 0.35 * n.v, t0 = now + n.t, t1 = t0 + n.d;
+    if (!(raw > 0) || !(n.d > 0) || !(n.f >= 20)) return;
+    const g = c.createGain(); let sink = g;
+    const ft = FLTS[n.ft];
+    if (n.w === 'noise' || (ft && typeof c.createBiquadFilter === 'function')) {
+      const flt = c.createBiquadFilter(); flt.type = ft || 'bandpass';
+      flt.frequency.setValueAtTime(Math.max(20, Math.min(20000, typeof n.fc === 'number' ? n.fc : n.f)), t0);
+      flt.Q.setValueAtTime(Math.max(0.1, Math.min(20, typeof n.fq === 'number' ? n.fq : 0.8)), t0);
+      if (typeof n.fe === 'number' && n.fe >= 20) flt.frequency.exponentialRampToValueAtTime(Math.max(20, Math.min(20000, n.fe)), t1);
+      flt.connect(g); sink = flt;
     }
+    const vn = n.w === 'noise' ? 1 : Math.max(1, Math.min(3, Math.round(n.vn || 1))), dt = Math.max(0, Math.min(120, Number(n.dt) || 0));
+    const peak = raw / Math.sqrt(vn);
     const att = Math.min(typeof n.a === 'number' ? n.a : 0.008, n.d * 0.45);
     const rel = Math.min(typeof n.r === 'number' ? n.r : Math.min(0.05, n.d * 0.3), n.d - att);
     g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(peak, t0 + Math.max(0.001, att));
     if (t1 - rel > t0 + att) g.gain.setValueAtTime(peak, t1 - rel);
     g.gain.exponentialRampToValueAtTime(0.0001, t1);
-    g.connect(master); live.add(s); s.onended = () => live.delete(s);
-    s.start(t0); s.stop(t1 + 0.01);
+    g.connect(master);
+    if (n.w === 'noise') {
+      const s = c.createBufferSource(), buf = c.createBuffer(1, Math.max(1, Math.ceil(c.sampleRate * n.d)), c.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      s.buffer = buf; s.connect(sink); live.add(s); s.onended = () => live.delete(s); s.start(t0); s.stop(t1 + 0.01); return;
+    }
+    const offs = vn === 1 ? [dt] : vn === 2 ? [-dt, dt] : [-dt, 0, dt];
+    for (const cents of offs) {
+      const s = c.createOscillator(); s.type = KINDS[n.w] || 'square'; s.frequency.setValueAtTime(n.f, t0);
+      if (cents && s.detune) s.detune.setValueAtTime(cents, t0);
+      if (n.g >= 20) s.frequency.exponentialRampToValueAtTime(n.g, t1);
+      s.connect(sink); live.add(s); s.onended = () => live.delete(s); s.start(t0); s.stop(t1 + 0.01);
+    }
   }
   function playClip(c, now, clip) {
     const peak = 0.5 * (clip.v ?? 1);
@@ -230,6 +278,7 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   function silence() {
     loops.clear(); if (loopTimer) { clearInterval(loopTimer); loopTimer = 0; }
     for (const s of live) { try { s.stop(); } catch {} } live.clear();
+    if (fxBus && audioCtx) { const t = audioCtx.currentTime; fxBus.ds.gain.setTargetAtTime(0, t, 0.015); fxBus.df.gain.setTargetAtTime(0, t, 0.015); fxBus.rs.gain.setTargetAtTime(0, t, 0.015); }
   }
   const scopeEl = document.getElementById('scope'), scopeCtx = scopeEl.getContext('2d');
   let scopeFrame = 0, scopeBuf = null;
@@ -262,16 +311,41 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     scopeEl.hidden = !show;
     if (show && !scopeFrame) scopeFrame = requestAnimationFrame(drawScope);
   }
+  function playSample(c, now, hit) {
+    const peak = 0.65 * (hit.v ?? 1);
+    if (!(peak > 0) || !hit.id || !DATA.sounds || !DATA.sounds[hit.id]) return;
+    const fire = buf => {
+      const s = c.createBufferSource(), g = c.createGain(), when = Math.max(c.currentTime, now + (hit.t || 0));
+      s.buffer = buf;
+      if (typeof hit.rt === 'number' && hit.rt >= 0.25 && hit.rt <= 4 && s.playbackRate) s.playbackRate.setValueAtTime(hit.rt, when);
+      g.gain.value = peak; s.connect(g); g.connect(master);
+      live.add(s); s.onended = () => live.delete(s); s.start(when);
+    };
+    const cached = wavBuffers.get(hit.id);
+    if (cached) { fire(cached); return; }
+    c.decodeAudioData(b64Bytes(DATA.sounds[hit.id]).buffer.slice(0)).then(buf => { wavBuffers.set(hit.id, buf); fire(buf); }).catch(() => {});
+  }
+  function warmSounds() {
+    if (!DATA.sounds) return Promise.resolve();
+    const ids = Object.keys(DATA.sounds);
+    if (!ids.length) return Promise.resolve();
+    const c = getAudio(); if (!c) return Promise.resolve();
+    return Promise.all(ids.map(id => wavBuffers.has(id) ? null
+      : c.decodeAudioData(b64Bytes(DATA.sounds[id]).buffer.slice(0)).then(buf => wavBuffers.set(id, buf)).catch(() => {})));
+  }
   function playTones(res) {
     if (res && typeof res.scope === 'boolean') showScope(res.scope);
     if (res && res.tones_stop) silence();
+    if (res && res.fx) { const c = getAudio(); if (c) applyFx(c, res.fx); }
     const list = res && Array.isArray(res.tones) ? res.tones : [];
     const pcm = res && Array.isArray(res.pcm) ? res.pcm : [];
-    if (!list.length && !pcm.length) return;
+    const samples = res && Array.isArray(res.samples) ? res.samples : [];
+    if (!list.length && !pcm.length && !samples.length) return;
     const c = getAudio(); if (!c) return;
     const now = c.currentTime + 0.01;
     for (const n of list.slice(0, 256)) { playTone(c, now, n); if (n.p > 0) addLoop(n.p, now, when => playTone(c, when, n)); }
     for (const clip of pcm.slice(0, 32)) { playClip(c, now, clip); if (clip.p > 0) addLoop(clip.p, now, when => playClip(c, when, clip)); }
+    for (const hit of samples.slice(0, 512)) { playSample(c, now, hit); if (hit.p > 0) addLoop(hit.p, now, when => playSample(c, when, hit)); }
     if (loops.size) btnStop.disabled = false;
   }
   async function playSound(name) {
@@ -358,15 +432,27 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
       ctx.fillStyle = '#295853'; ctx.fillRect(cam.x, world.height - 4, cam.width, 4);
       ctx.fillStyle = '#a4ce69'; ctx.fillRect(cam.x, world.height - 5, cam.width, 2);
     }
+    if (Array.isArray(f.pen) && f.pen.length) {
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (const s of f.pen) {
+        if (!Array.isArray(s) || s.length < 6) continue;
+        ctx.strokeStyle = s[4] || '#2459b5'; ctx.lineWidth = s[5] > 0 ? s[5] : 2;
+        ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(s[2], s[3]); ctx.stroke();
+      }
+      ctx.restore();
+    }
     for (const o of objs) {
       if (o.visible === false || o.blink) continue;
+      const alpha = Math.max(0, Math.min(1, 1 - (o.ghost || 0) / 100));
+      if (alpha <= 0) continue;
+      ctx.save();
+      if (alpha < 1) ctx.globalAlpha *= alpha;
       if (o.shape === 'rect') {
         const x = o.x - o.w / 2, y = o.y - o.h / 2;
         ctx.fillStyle = '#3f6e68'; ctx.fillRect(x, y, o.w, o.h);
         ctx.fillStyle = '#295853'; ctx.fillRect(x, y + o.h - Math.min(4, o.h), o.w, Math.min(4, o.h));
         ctx.fillStyle = '#a4ce69'; ctx.fillRect(x, y, o.w, Math.min(3, o.h));
       } else {
-        ctx.save();
         if (o.angle || (o.scale && o.scale !== 1)) { ctx.translate(o.x, o.y); ctx.rotate((o.angle || 0) * Math.PI / 180); ctx.scale(o.scale || 1, o.scale || 1); ctx.translate(-o.x, -o.y); }
         if (o.flip) { ctx.translate(2 * o.x, 0); ctx.scale(-1, 1); }
         const img = sprites.get(o.costume);
@@ -388,44 +474,77 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
           ctx.fillStyle = '#533940'; ctx.fillRect(o.x - 3, o.y + 5, 6, 14);
           ctx.fillStyle = '#237359'; ctx.fillRect(o.x - 12, o.y - 12, 24, 18);
         }
-        ctx.restore();
       }
+      ctx.restore();
     }
     for (const o of objs) {
-      if (o.visible === false || o.blink || !o.say) continue;
+      const say = o.say || o.speech;
+      if (o.visible === false || o.blink || !say) continue;
       ctx.save(); ctx.font = '600 11.5px "Segoe UI", system-ui, sans-serif';
-      const tw = Math.min(180, ctx.measureText(o.say).width), bw = Math.max(28, tw + 16), bh = 22;
+      const tw = Math.min(180, ctx.measureText(say).width), bw = Math.max(28, tw + 16), bh = 22;
       const ty = o.y - Math.max(22, (o.h || 32) / 2) - bh - 8, bx = o.x - bw / 2;
       ctx.fillStyle = 'rgba(255,253,248,0.96)'; ctx.strokeStyle = '#1c2430'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.roundRect(bx, ty, bw, bh, 7); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#1c2430'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(o.say, o.x, ty + bh / 2 + 0.5, 180); ctx.restore();
+      ctx.fillText(say, o.x, ty + bh / 2 + 0.5, 180); ctx.restore();
     }
   }
   function hudLayer(ctx, f) {
     const isLight = hex => typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex) && (parseInt(hex.slice(1, 3), 16) * 299 + parseInt(hex.slice(3, 5), 16) * 587 + parseInt(hex.slice(5, 7), 16) * 114) / 1000 > 186;
+    const rgba = (hex, a) => typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex)
+      ? 'rgba(' + parseInt(hex.slice(1, 3), 16) + ',' + parseInt(hex.slice(3, 5), 16) + ',' + parseInt(hex.slice(5, 7), 16) + ',' + a + ')'
+      : 'rgba(28,36,48,' + a + ')';
+    const box = (x, y, w, bh, bg, radius, border, st) => {
+      const r = st === 'pixel' ? 0 : Math.max(0, Math.min(radius, Math.min(w, bh) / 2));
+      if (st === 'pixel') {
+        ctx.fillStyle = 'rgba(10,12,18,0.45)'; ctx.fillRect(Math.round(x + 2), Math.round(y + 2), Math.round(w), Math.round(bh));
+        ctx.fillStyle = bg; ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(bh));
+        ctx.fillStyle = 'rgba(255,255,255,0.24)'; ctx.fillRect(Math.round(x + 2), Math.round(y + 2), Math.max(0, Math.round(w - 4)), 2);
+        if (border > 0) { ctx.strokeStyle = isLight(bg) ? '#141419' : 'rgba(255,255,255,0.72)'; ctx.lineWidth = Math.max(1, Math.round(border)); ctx.strokeRect(Math.round(x) + ctx.lineWidth / 2, Math.round(y) + ctx.lineWidth / 2, Math.round(w) - ctx.lineWidth, Math.round(bh) - ctx.lineWidth); }
+        return;
+      }
+      if (st === 'outline') {
+        ctx.fillStyle = rgba(bg, 0.14); ctx.beginPath(); ctx.roundRect(x, y, w, bh, r); ctx.fill();
+        ctx.strokeStyle = bg; ctx.lineWidth = Math.max(1.5, border || 2);
+        ctx.beginPath(); ctx.roundRect(x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, Math.max(0, w - ctx.lineWidth), Math.max(0, bh - ctx.lineWidth), Math.max(0, r - ctx.lineWidth / 2)); ctx.stroke();
+        return;
+      }
+      if (st === 'glass') {
+        ctx.fillStyle = rgba(bg, 0.56); ctx.beginPath(); ctx.roundRect(x, y, w, bh, r); ctx.fill();
+        if (border > 0) { ctx.strokeStyle = 'rgba(255,255,255,0.36)'; ctx.lineWidth = border; ctx.beginPath(); ctx.roundRect(x + border / 2, y + border / 2, Math.max(0, w - border), Math.max(0, bh - border), Math.max(0, r - border / 2)); ctx.stroke(); }
+        return;
+      }
+      ctx.fillStyle = 'rgba(18,25,34,0.34)'; ctx.beginPath(); ctx.roundRect(x, y + 2, w, bh, r); ctx.fill();
+      ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x, y, w, bh, r); ctx.fill();
+      if (border > 0) { ctx.strokeStyle = isLight(bg) ? 'rgba(28,36,48,0.35)' : 'rgba(255,255,255,0.35)'; ctx.lineWidth = border; ctx.beginPath(); ctx.roundRect(x + border / 2, y + border / 2, Math.max(0, w - border), Math.max(0, bh - border), Math.max(0, r - border / 2)); ctx.stroke(); }
+    };
     const hud = Array.isArray(f.hud) ? f.hud : [];
     for (const h of hud) {
       ctx.save();
-      if (h.kind === 'text') {
-        const label = String(h.text || '');
-        ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
-        const bw = Math.max(24, Math.min(380, ctx.measureText(label).width) + 16);
-        ctx.fillStyle = isLight(h.color || '#ffffff') ? 'rgba(20,29,39,0.72)' : 'rgba(255,253,248,0.86)';
-        ctx.beginPath(); ctx.roundRect(h.x, h.y, bw, 24, 6); ctx.fill();
-        ctx.fillStyle = h.color || '#ffffff'; ctx.textBaseline = 'middle';
-        ctx.fillText(label, h.x + 8, h.y + 12.5, 380);
+      const st = h.style || 'solid';
+      if (h.alpha != null) ctx.globalAlpha *= Math.max(0, Math.min(1, h.alpha / 100));
+      if (h.kind === 'panel') {
+        box(h.x, h.y, h.w || 200, h.h || 80, h.bg || h.color || '#191920', h.radius ?? 10, h.border ?? 1.5, st);
+      } else if (h.kind === 'text') {
+        const label = String(h.text || ''), fs = Math.max(8, Math.min(36, h.font || 13));
+        ctx.font = '700 ' + fs + 'px ' + (st === 'pixel' ? 'ui-monospace,Consolas,monospace' : '"Segoe UI",system-ui,sans-serif');
+        const bw = Math.max(24, Math.min(384, ctx.measureText(label).width) + 16), bh = Math.max(22, Math.round(fs * 1.65 + 4));
+        const fg = h.fg || h.color || '#ffffff';
+        if (h.bg) box(h.x, h.y, bw, bh, h.bg, h.radius ?? 6, h.border ?? 1, st);
+        else { ctx.fillStyle = isLight(fg) ? 'rgba(20,29,39,0.72)' : 'rgba(255,253,248,0.86)'; ctx.beginPath(); ctx.roundRect(h.x, h.y, bw, bh, st === 'pixel' ? 0 : (h.radius ?? 6)); ctx.fill(); }
+        ctx.fillStyle = fg; ctx.textBaseline = 'middle';
+        ctx.fillText(label, h.x + 8, h.y + bh / 2 + 0.5, 384);
       } else if (h.kind === 'bar') {
-        const w = h.w || 120, r = Math.max(0, Math.min(1, (h.value || 0) / Math.max(0.0001, h.max || 100)));
-        ctx.fillStyle = 'rgba(20,29,39,0.82)'; ctx.beginPath(); ctx.roundRect(h.x, h.y, w, 14, 7); ctx.fill();
+        const w = h.w || 120, br = st === 'pixel' ? 0 : (h.radius ?? 7), r = Math.max(0, Math.min(1, (h.value || 0) / Math.max(0.0001, h.max || 100)));
+        ctx.fillStyle = 'rgba(20,29,39,0.82)'; ctx.beginPath(); ctx.roundRect(h.x, h.y, w, 14, br); ctx.fill();
         const fw = Math.max(r > 0 ? 4 : 0, Math.round((w - 4) * r));
-        if (fw > 0) { ctx.fillStyle = h.color || '#2e9d68'; ctx.beginPath(); ctx.roundRect(h.x + 2, h.y + 2, fw, 10, 5); ctx.fill(); }
+        if (fw > 0) { ctx.fillStyle = h.bg || h.color || '#2e9d68'; ctx.beginPath(); ctx.roundRect(h.x + 2, h.y + 2, fw, 10, Math.max(0, br - 2)); ctx.fill(); }
       } else if (h.kind === 'button') {
-        const w = h.w || 120, bh = h.h || 34, col = h.color || '#2c6f65';
-        ctx.fillStyle = 'rgba(18,25,34,0.34)'; ctx.beginPath(); ctx.roundRect(h.x, h.y + 2, w, bh, 8); ctx.fill();
-        ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(h.x, h.y, w, bh, 8); ctx.fill();
-        ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
-        ctx.fillStyle = isLight(col) ? '#1c2430' : '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const w = h.w || 120, bh = h.h || 34, bg = h.bg || h.color || '#2c6f65', fs = Math.max(8, Math.min(36, h.font || 13));
+        box(h.x, h.y, w, bh, bg, h.radius ?? 8, h.border ?? 1.5, st);
+        ctx.font = '700 ' + fs + 'px ' + (st === 'pixel' ? 'ui-monospace,Consolas,monospace' : '"Segoe UI",system-ui,sans-serif');
+        ctx.fillStyle = h.fg || (st === 'outline' ? bg : (isLight(bg) ? '#141419' : '#ffffff'));
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(String(h.text || ''), h.x + w / 2, h.y + bh / 2 + 0.5, Math.max(16, w - 14));
       }
       ctx.restore();
@@ -438,9 +557,24 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     }
   }
   const layers = { background: backgroundLayer, world: worldLayer, hud: hudLayer };
+  const askBar = document.getElementById('ask-bar'), askPrompt = document.getElementById('ask-prompt'), askInput = document.getElementById('ask-input');
+  let queuedAnswer = null, lastAsk = '', answeredAsk = false;
+  function clearAsk() { lastAsk = ''; answeredAsk = false; if (askBar) askBar.hidden = true; if (askInput) askInput.value = ''; }
+  askBar?.addEventListener('submit', e => {
+    e.preventDefault(); if (askBar.hidden) return;
+    queuedAnswer = String(askInput.value || '').slice(0, 200);
+    answeredAsk = true; askBar.hidden = true; askInput.value = ''; canvas.focus();
+  });
   function present(f) {
     lastFrame = { ...f, world: f.world || SCREEN, camera: f.camera || { ...SCREEN, x: 0, y: 0 } };
     drawFrame(ctx, SCREEN, lastFrame, layers);
+    if (f.ask) {
+      if (!(f.ask === lastAsk && answeredAsk)) {
+        const opening = askBar.hidden || f.ask !== lastAsk;
+        lastAsk = f.ask; answeredAsk = false; askPrompt.textContent = f.ask; askBar.hidden = false;
+        if (opening) { askInput.value = ''; askInput.focus(); }
+      }
+    } else clearAsk();
     if (Array.isArray(f.sounds)) f.sounds.forEach(s => playSound(s).catch(() => {}));
   }
   const held = new Map();
@@ -449,7 +583,10 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
     mask = 0; for (const k of held.values()) mask |= KEY_BITS[k];
     document.querySelectorAll('.pad-btn').forEach(b => b.classList.toggle('is-pressed', !!(mask & KEY_BITS[b.dataset.key])));
   }
-  window.addEventListener('keydown', e => { const k = KEY_MAP[e.code]; if (k && timer) { e.preventDefault(); held.set(e.code, k); syncKeys(); } });
+  window.addEventListener('keydown', e => {
+    if (document.activeElement?.matches?.('input, textarea, select')) return;
+    const k = KEY_MAP[e.code]; if (k && timer) { e.preventDefault(); held.set(e.code, k); syncKeys(); }
+  });
   window.addEventListener('keyup', e => { if (held.delete(e.code)) syncKeys(); });
   window.addEventListener('blur', () => { held.clear(); syncKeys(); pointerDown = false; });
   document.querySelectorAll('.pad-btn').forEach(b => {
@@ -503,61 +640,46 @@ export function buildStandaloneHtml({ title, code, usesGame, usesStory, wasmBase
   function stop() {
     if (timer) { clearInterval(timer); timer = null; }
     held.clear(); syncKeys(); btnStop.disabled = true;
-    lastFrame = pointerClient = lastPoint = queuedClick = null;
+    lastFrame = pointerClient = lastPoint = queuedClick = queuedAnswer = null;
     pointerDown = false;
+    clearAsk();
     canvas.style.cursor = '';
     silence(); showScope(false);
     if (vm && DATA.usesGame) try { callVm('stop', ''); } catch {}
   }
-  function showStory(page) {
-    storyWrap.hidden = false;
-    storyWrap.style.backgroundImage = page.background && DATA.images[page.background] ? 'url(data:image/png;base64,' + DATA.images[page.background] + ')' : '';
-    document.getElementById('story-speaker').textContent = page.speaker || '';
-    document.getElementById('story-lines').textContent = (page.lines || []).join('\\n');
-    const box = document.getElementById('story-choices'); box.innerHTML = '';
-    if (page.done) {
-      const b = document.createElement('button'); b.className = 'btn-run'; b.textContent = DATA.labels.restart; b.onclick = start; box.append(b);
-      btnStop.disabled = true; return;
-    }
-    btnStop.disabled = false;
-    (page.choices || []).forEach((ch, idx) => {
-      const b = document.createElement('button'); b.textContent = ch;
-      b.onclick = () => { const next = callVm('storyNext', page.turn + ' ' + idx); appendOut(next); if (next.ok) showStory(next); };
-      box.append(b);
-    });
-  }
   async function start() {
     stop();
     outEl.textContent = ''; outEl.classList.remove('is-error'); outEl.hidden = true;
-    await Promise.all([bootVm(), imgReady]);
-    const op = DATA.usesStory ? 'storyStart' : DATA.usesGame ? 'start' : 'run';
+    await Promise.all([bootVm(), imgReady, warmSounds()]);
+    const op = DATA.usesGame ? 'start' : 'run';
     const res = callVm(op, DATA.code);
     appendOut(res);
     if (!res.ok) { outEl.hidden = false; outEl.classList.add('is-error'); outEl.textContent = res.error || 'Error'; return; }
-    if (DATA.usesStory) { stageWrap.hidden = padWrap.hidden = true; showStory(res); return; }
     if (DATA.usesGame) {
-      stageWrap.hidden = padWrap.hidden = false; storyWrap.hidden = true;
+      stageWrap.hidden = padWrap.hidden = false;
       present(res);
       if (res.has_loop) {
         btnStop.disabled = false; lastTick = performance.now();
         timer = setInterval(() => {
           const now = performance.now(), dt = Math.min(0.1, Math.max(0.016, (now - lastTick) / 1000)); lastTick = now;
           const id = queuedClick; queuedClick = null;
+          const ans = queuedAnswer; queuedAnswer = null;
           let pt = '';
           // Reproject on each frame even with a stationary pointer. A press
           // leaving the view must release the previous point in the VM.
           const p = pointerClient && toWorld(pointerClient);
           if (p?.inside) lastPoint = p;
           if (lastPoint) pt = ' p=' + lastPoint.x.toFixed(1) + ',' + lastPoint.y.toFixed(1) + ',' + (p?.inside && pointerDown ? 1 : 0);
-          const payload = mask + ' ' + dt.toFixed(4) + (id == null ? '' : ' ' + id) + pt;
+          const payload = mask + ' ' + dt.toFixed(4) + (id == null ? '' : ' ' + id) + (ans == null ? '' : ' a=' + encodeURIComponent(ans)) + pt;
           const fr = callVm('step', payload); appendOut(fr);
           if (!fr.ok) { stop(); outEl.hidden = false; outEl.classList.add('is-error'); outEl.textContent = fr.error || 'Error'; return; }
           present(fr);
+          if (fr.stopped) { clearInterval(timer); timer = null; held.clear(); syncKeys(); btnStop.disabled = true; clearAsk(); }
         }, 40);
       }
       return;
     }
-    stageWrap.hidden = padWrap.hidden = storyWrap.hidden = true; outEl.hidden = false;
+    stageWrap.hidden = padWrap.hidden = true; outEl.hidden = false;
   }
   btnRun.addEventListener('click', () => { getAudio(); start(); });
   btnStop.addEventListener('click', stop);
@@ -587,7 +709,6 @@ export async function exportStandaloneHtml({ title, program, assets, modules = [
       title,
       code: program.code,
       usesGame: program.usesGame,
-      usesStory: program.usesStory,
       wasmBase64,
       images,
       sounds,

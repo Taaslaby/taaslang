@@ -1,7 +1,7 @@
 import { MAX_IMAGE_BYTES, asBase64, decodePng, fromBase64, inspectPng } from './png.js';
 import { ProjectMedia } from './media-registry.js';
 
-const MAX_ASSETS = 32;
+const MAX_ASSETS = 128;
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_PIXELS = 16 * 1024 * 1024;
 const invalid = () => { throw new Error('assetInvalid'); };

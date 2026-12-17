@@ -70,4 +70,103 @@ test('Палитра: новые блоки лежат в своих катег�
   for (const type of ['taas_math', 'taas_minmax', 'taas_to_number', 'taas_to_text', 'taas_text_split', 'taas_text_replace', 'taas_text_find']) {
     assert.equal(where[type], 'Ахсаан', type);
   }
+  for (const type of ['taas_list_remove', 'taas_list_clear', 'taas_list_insert', 'taas_list_index']) {
+    assert.equal(where[type], 'Баардар', type);
+  }
+  for (const type of ['taas_repeat_times', 'taas_repeat_until']) {
+    assert.equal(where[type], 'Салайыы', type);
+  }
+});
+
+test('Расширенные списки (сот, ыраастаа, ук, бул_нүөмэр) и циклы повторения: код и бандл v1', async t => {
+  const { saveBundle, readBundle } = await import('../src/blockly/bundle.js');
+  const ws = new Blockly.Workspace();
+  t.after(() => ws.dispose());
+  Blockly.serialization.workspaces.load({
+    blocks: {
+      languageVersion: 0,
+      blocks: [{
+        type: 'taas_var_decl', id: 'l1', x: 20, y: 20, fields: { NAME: 'тиһик' },
+        inputs: { VAL: { block: { type: 'taas_list_empty', id: 'e1' } } },
+        next: {
+          block: {
+            type: 'taas_list_insert', id: 'ins1',
+            inputs: {
+              LIST: { block: { type: 'taas_var_get', id: 'vg1', fields: { NAME: 'тиһик' } } },
+              INDEX: { shadow: { type: 'taas_number', id: 'n1', fields: { NUM: 0 } } },
+              VAL: { shadow: { type: 'taas_text', id: 't1', fields: { TEXT: 'бастакы' } } },
+            },
+            next: {
+              block: {
+                type: 'taas_print', id: 'p1',
+                inputs: {
+                  VAL: {
+                    block: {
+                      type: 'taas_list_index', id: 'idx1',
+                      inputs: {
+                        LIST: { block: { type: 'taas_var_get', id: 'vg2', fields: { NAME: 'тиһик' } } },
+                        ITEM: { shadow: { type: 'taas_text', id: 't2', fields: { TEXT: 'бастакы' } } },
+                      },
+                    },
+                  },
+                },
+                next: {
+                  block: {
+                    type: 'taas_list_remove', id: 'rm1',
+                    inputs: {
+                      LIST: { block: { type: 'taas_var_get', id: 'vg3', fields: { NAME: 'тиһик' } } },
+                      INDEX: { shadow: { type: 'taas_number', id: 'n2', fields: { NUM: 0 } } },
+                    },
+                    next: {
+                      block: {
+                        type: 'taas_list_clear', id: 'cl1',
+                        inputs: {
+                          LIST: { block: { type: 'taas_var_get', id: 'vg4', fields: { NAME: 'тиһик' } } },
+                        },
+                        next: {
+                          block: {
+                            type: 'taas_repeat_times', id: 'rt1',
+                            inputs: {
+                              TIMES: { shadow: { type: 'taas_number', id: 'n3', fields: { NUM: 3 } } },
+                              BODY: {
+                                block: {
+                                  type: 'taas_print', id: 'p2',
+                                  inputs: { VAL: { shadow: { type: 'taas_text', id: 't3', fields: { TEXT: 'ок' } } } },
+                                },
+                              },
+                            },
+                            next: {
+                              block: {
+                                type: 'taas_repeat_until', id: 'ru1',
+                                inputs: {
+                                  COND: { block: { type: 'taas_bool', id: 'b1', fields: { VAL: 'кырдьык' } } },
+                                  BODY: { block: { type: 'taas_break', id: 'br1' } },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      }],
+    },
+  }, ws);
+  const { code } = generateTaasProgram(ws, createTaasGenerator());
+  assert.match(code, /ук\(тиһик, 0, "бастакы"\)/u);
+  assert.match(code, /суруй\(бул_нүөмэр\(тиһик, "бастакы"\)\)/u);
+  assert.match(code, /сот\(тиһик, 0\)/u);
+  assert.match(code, /ыраастаа\(тиһик\)/u);
+  assert.match(code, /хас _хат1 иһигэр 1\.\.=\(3\)/u);
+  assert.match(code, /\(кырдьык\) буолбатах тухары/u);
+  const saved = saveBundle(Blockly, ws);
+  const ws2 = new Blockly.Workspace();
+  t.after(() => ws2.dispose());
+  Blockly.serialization.workspaces.load(readBundle(Blockly, saved), ws2);
+  assert.equal(generateTaasProgram(ws2, createTaasGenerator()).code, code);
 });

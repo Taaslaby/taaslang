@@ -195,6 +195,8 @@ html[data-ui-blocked], html[data-ui-blocked] body { overflow: hidden; }
   margin-block-start: var(--space-6);
   color: var(--output-alert-ink);
 }
+.ui-popup-stack { display: flex; flex-direction: column; gap: var(--space-8); }
+.ui-popup-check { display: flex; align-items: center; gap: var(--space-7); margin-top: var(--space-4); font-weight: var(--weight-emphasis); cursor: pointer; }
 .ui-popup-actions {
   display: flex;
   justify-content: flex-end;

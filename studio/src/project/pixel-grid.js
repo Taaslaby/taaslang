@@ -42,14 +42,31 @@ export function fillPixels(pixels, x, y, colour, w = PIXELS, area) {
   }
 }
 
-export function linePixels(pixels, a, b, colour, w = PIXELS, area) {
-  if (![a, b].every(p => inside(p, w, pixels.length / w))) return;
+function stamp(pixels, cx, cy, colour, w, h, area, size, mirror) {
+  const half = Math.floor((size - 1) / 2);
+  for (let dy = 0; dy < size; dy++) {
+    const y = cy - half + dy;
+    if (y < 0 || y >= h) continue;
+    for (let dx = 0; dx < size; dx++) {
+      const x = cx - half + dx;
+      if (x >= 0 && x < w && contains(area, x, y)) pixels[y * w + x] = colour;
+      if (mirror) {
+        const mx = w - 1 - x;
+        if (mx >= 0 && mx < w && contains(area, mx, y)) pixels[y * w + mx] = colour;
+      }
+    }
+  }
+}
+
+export function linePixels(pixels, a, b, colour, w = PIXELS, area, size = 1, mirror = false) {
+  const h = pixels.length / w;
+  if (![a, b].every(p => inside(p, w, h))) return;
   let { x, y } = a;
   const dx = Math.abs(b.x - x), sx = x < b.x ? 1 : -1;
   const dy = -Math.abs(b.y - y), sy = y < b.y ? 1 : -1;
   let error = dx + dy;
   for (;;) {
-    if (contains(area, x, y)) pixels[y * w + x] = colour;
+    stamp(pixels, x, y, colour, w, h, area, size, mirror);
     if (x === b.x && y === b.y) return;
     const e = error * 2;
     if (e >= dy) { error += dy; x += sx; }
@@ -57,15 +74,61 @@ export function linePixels(pixels, a, b, colour, w = PIXELS, area) {
   }
 }
 
-export function rectPixels(pixels, a, b, colour, width, area, filled) {
-  if (![a, b].every(p => inside(p, width, pixels.length / width))) return;
+export function rectPixels(pixels, a, b, colour, width, area, filled, mirror = false) {
+  const h = pixels.length / width;
+  if (![a, b].every(p => inside(p, width, h))) return;
   const r = box(a, b);
   for (let y = r.y; y < r.y + r.h; y++) {
     for (let x = r.x; x < r.x + r.w; x++) {
-      if ((filled || x === r.x || y === r.y || x === r.x + r.w - 1 || y === r.y + r.h - 1) &&
-          contains(area, x, y)) pixels[y * width + x] = colour;
+      if (filled || x === r.x || y === r.y || x === r.x + r.w - 1 || y === r.y + r.h - 1) {
+        stamp(pixels, x, y, colour, width, h, area, 1, mirror);
+      }
     }
   }
+}
+
+export function ellipsePixels(pixels, a, b, colour, width, area, filled, mirror = false) {
+  const h = pixels.length / width;
+  if (![a, b].every(p => inside(p, width, h))) return;
+  const r = box(a, b);
+  const cx = r.x + (r.w - 1) / 2, cy = r.y + (r.h - 1) / 2;
+  const rx = Math.max(0.5, r.w / 2), ry = Math.max(0.5, r.h / 2);
+  for (let y = r.y; y < r.y + r.h; y++) {
+    for (let x = r.x; x < r.x + r.w; x++) {
+      const nx = (x - cx) / rx, ny = (y - cy) / ry;
+      const d = nx * nx + ny * ny;
+      if (d > 1.04) continue;
+      if (!filled) {
+        const ix = Math.max(0.001, rx - 1), iy = Math.max(0.001, ry - 1);
+        const din = ((x - cx) / ix) ** 2 + ((y - cy) / iy) ** 2;
+        if (rx > 1.2 && ry > 1.2 && din < 0.96) continue;
+      }
+      stamp(pixels, x, y, colour, width, h, area, 1, mirror);
+    }
+  }
+}
+
+// Shift+fill: every pixel of the clicked colour changes, connected or not.
+export function replacePixels(pixels, x, y, colour, w = PIXELS, area) {
+  if (!inside({ x, y }, w, pixels.length / w) || !contains(area, x, y)) return;
+  const before = pixels[y * w + x];
+  if (before === colour) return;
+  for (let i = 0; i < pixels.length; i++) {
+    if (pixels[i] === before && contains(area, i % w, Math.floor(i / w))) pixels[i] = colour;
+  }
+}
+
+// One-pixel outline around everything that is drawn (the classic sprite rim).
+export function outlinePixels(source, w, colour, area) {
+  const h = source.length / w, pixels = source.slice();
+  const solid = (x, y) => x >= 0 && x < w && y >= 0 && y < h && (source[y * w + x] & 255) > 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (solid(x, y) || !contains(area, x, y)) continue;
+      if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1)) pixels[y * w + x] = colour;
+    }
+  }
+  return pixels;
 }
 
 // Read from an immutable source: overlapping moves cannot eat the next row.

@@ -60,7 +60,7 @@ export function mountTopbar({ t, open, edits, files }) {
       close(true);
       if (button === edit) edits.run(row.dataset.edit, event);
       else if (row.dataset.file) files.command(row.dataset.file);
-      else open(row.dataset.preset, undefined, undefined, button);
+      else if (row.dataset.preset) open(row.dataset.preset, undefined, undefined, button);
     });
   }
 

@@ -9,7 +9,6 @@ pub mod compiled;
 mod diagnostics;
 pub mod game;
 pub mod library;
-pub mod story;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm;
@@ -40,8 +39,6 @@ struct GameSession {
 #[derive(Default)]
 pub struct StudioRuntime {
     game: Option<GameSession>,
-    story: Option<story::Story>,
-    story_turn: u64,
     modules: std::collections::BTreeMap<String, compiled::Module>,
 }
 
@@ -80,13 +77,11 @@ impl StudioRuntime {
 
     pub fn start(&mut self, source: &str) -> String {
         self.game = None;
-        self.story = None;
         api_game_start(self, source, false)
     }
 
     pub fn debug_start(&mut self, source: &str) -> String {
         self.game = None;
-        self.story = None;
         api_game_start(self, source, true)
     }
 
@@ -96,7 +91,6 @@ impl StudioRuntime {
 
     pub fn stop(&mut self) -> String {
         self.game = None;
-        self.story = None;
         r#"{"ok":true}"#.into()
     }
 }
@@ -147,11 +141,7 @@ fn module_error(error: &str) -> String {
 }
 
 fn decode_studio_module(bytes: &[u8]) -> Result<compiled::Module, String> {
-    let module = compiled::Module::decode(bytes)?;
-    if module.name == "кэпсээн" {
-        return Err("Имя «кэпсээн» занято встроенным модулем Studio".into());
-    }
-    Ok(module)
+    compiled::Module::decode(bytes)
 }
 
 pub fn inspect_module(bytes: &[u8]) -> String {
@@ -249,11 +239,29 @@ fn api_game_start(state: &mut StudioRuntime, src: &str, debug: bool) -> String {
     frame
 }
 
+fn percent_decode(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16)?;
+            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 fn api_game_step(state: &mut StudioRuntime, payload: &str) -> String {
     let mut parts = payload.split_whitespace();
     let keys = parts
         .next()
-        .and_then(|s| s.parse::<u16>().ok())
+        .and_then(|s| s.parse::<u32>().ok())
         .filter(|n| *n <= game::MAX_KEY_MASK)
         .unwrap_or(0);
     let dt = parts
@@ -261,10 +269,11 @@ fn api_game_step(state: &mut StudioRuntime, payload: &str) -> String {
         .and_then(|s| s.parse::<f64>().ok())
         .filter(|n| n.is_finite() && *n > 0.0 && *n <= 0.25)
         .unwrap_or(0.05);
-    // Optional edge-triggered click (an object number), `h=<id>` (HUD button)
-    // and `p=x,y,down`: the world-space pointer. All belong to this step only.
+    // Optional edge-triggered click (an object number), `h=<id>` (HUD button),
+    // `a=<percent-encoded answer>` (Ask & Wait) and `p=x,y,down` (pointer).
     let mut click = None;
     let mut hud_click: Option<String> = None;
+    let mut answer: Option<String> = None;
     let mut pointer = None;
     for raw in parts {
         if let Some(fields) = raw.strip_prefix("p=") {
@@ -293,6 +302,15 @@ fn api_game_step(state: &mut StudioRuntime, payload: &str) -> String {
             }
             return r#"{"ok":false,"error":"Неверное имя кнопки HUD"}"#.into();
         }
+        if let Some(raw_ans) = raw.strip_prefix("a=") {
+            if raw_ans.len() <= 1024 && answer.is_none() {
+                if let Some(decoded) = percent_decode(raw_ans) {
+                    answer = Some(decoded);
+                    continue;
+                }
+            }
+            return r#"{"ok":false,"error":"Неверный формат ответа"}"#.into();
+        }
         match raw.parse::<u32>() {
             Ok(id) if id >= 1 && click.is_none() => click = Some(id),
             _ => return r#"{"ok":false,"error":"Неверный номер объекта"}"#.into(),
@@ -311,6 +329,7 @@ fn api_game_step(state: &mut StudioRuntime, payload: &str) -> String {
         dt,
         click,
         hud_click.as_deref(),
+        answer.as_deref(),
     ) {
         let rendered = session
             .vm
@@ -328,12 +347,20 @@ fn api_game_step(state: &mut StudioRuntime, payload: &str) -> String {
         );
     }
     let (output, errors) = (session.vm.take_output(), session.vm.take_error_output());
-    match session.scene.lock() {
-        Ok(mut scene) => session
-            .sound
-            .attach(scene.render(&session.vm, true, &output, &errors)),
-        Err(_) => r#"{"ok":false,"error":"Сцена недоступна"}"#.into(),
+    let (stopped, frame) = match session.scene.lock() {
+        Ok(mut scene) => {
+            let stopped = scene.stopped;
+            let json = session
+                .sound
+                .attach(scene.render(&session.vm, !stopped, &output, &errors));
+            (stopped, json)
+        }
+        Err(_) => (false, r#"{"ok":false,"error":"Сцена недоступна"}"#.into()),
+    };
+    if stopped {
+        state.game = None;
     }
+    frame
 }
 
 pub fn json_str(s: &str) -> String {
@@ -388,15 +415,6 @@ mod pictures {
         assert!(rt.step("0 0.04").contains(id));
         let frame = rt.start(&game.replace(id, "default"));
         assert!(frame.contains(r#""ok":true"#) && !frame.contains("background"));
-        let story = format!(
-            "киллэр \"кэпсээн\" к курдук
-к.сир(\"{id}\")
-к.эт(\"I\")
-к.сир(\"дьиэ\")
-к.эт(\"II\")"
-        );
-        assert!(rt.story_start(&story).contains(id));
-        assert!(rt.story_next("1 next").contains(r#""place":"дьиэ""#));
         for bad in [
             "png_1",
             "png_ABCDEF0123456789",
@@ -405,9 +423,6 @@ mod pictures {
             "",
         ] {
             assert!(rt.start(&game.replace(id, bad)).contains(r#""ok":false"#));
-            assert!(rt
-                .story_start(&story.replace(id, bad))
-                .contains(r#""ok":false"#));
         }
         rt.stop();
         assert!(rt.step("0 0.08").contains(r#""ok":false"#));

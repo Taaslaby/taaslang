@@ -1,5 +1,6 @@
 import { MAX_ITEMS } from '../game/sprites.js';
 import { COIN, FOX, SNOW_FOX } from '../game/fox.js';
+import { parseSamplePattern, WAV_PATTERN_ID } from '../modules/sample-pattern.js';
 
 // A disposable validation workspace and the visible editor can contain
 // different assets simultaneously. Never mutate a global Blockly dropdown.
@@ -10,7 +11,6 @@ export function useAssets(workspace, assets) {
   else projects.delete(workspace);
 }
 
-const places = [['Алаас', 'алаас'], ['Ойуур', 'ойуур'], ['Дьиэ', 'дьиэ']];
 const backdrops = [
   ['Төрүт', 'default'],
   ['Алаас', 'алаас'],
@@ -22,11 +22,10 @@ const backdrops = [
 // Must equal game.json "costumes" (checked by a test); labels are Sakha.
 export const BUILTIN_COSTUMES = [['Харыйа', 'default'], ['Саһыл', FOX], ['Маҥан саһыл', SNOW_FOX], ['Монета', COIN]];
 const skins = BUILTIN_COSTUMES;
-const builtins = type => type === 'taas_story_place' ? places :
-  type === 'taas_game_background' ? backdrops : skins;
+const builtins = type => type === 'taas_game_background' ? backdrops : skins;
 // One inventory for both project validation and Blockly's cached dropdowns.
 const pictureFields = new Map([
-  ['taas_story_place', 'PLACE'], ['taas_game_background', 'ASSET'], ['taas_sprite_wear', 'ASSET'],
+  ['taas_game_background', 'ASSET'], ['taas_sprite_wear', 'ASSET'],
   ['taas_game_sprite', 'ASSET'], ['taas_game_costume', 'ASSET'],
 ]);
 
@@ -35,7 +34,9 @@ const sounds = [
   ['Охтуу', 'охтуу'], ['Баттаа', 'баттаа'],
 ];
 const mediaFields = new Map([
-  ['taas_game_sound', 'SOUND'], ['taas_sprite_animation', 'ANIMATION'],
+  ['taas_game_sound', 'SOUND'],
+  ['taas_sprite_animation', 'ANIMATION'],
+  ['taas_sprite_animation_restart', 'ANIMATION'],
 ]);
 
 // Dynamic labels follow renames without changing the saved ID or creating
@@ -95,6 +96,13 @@ export function refreshPictureFields(workspace) {
         if (ws.rendered) field.forceRerender();
       }
     }
+    for (const block of ws?.getAllBlocks(false) ?? []) {
+      const text = block.getField('TEXT');
+      if (text?.isSampleMediaField_) {
+        text.getOptions?.(false);
+        if (ws.rendered) text.forceRerender();
+      }
+    }
   }
 }
 
@@ -110,6 +118,22 @@ export function pictureField(name) {
 export function checkPicture(block, assets) {
   const media = mediaFields.get(block.type);
   if (media) return checkMedia(block, assets, media);
+  if (typeof block.type === 'string' && block.type.includes('__') && typeof block.fields?.TEXT === 'string') {
+    const raw = block.fields.TEXT;
+    if (WAV_PATTERN_ID.test(raw)) {
+      if (!assets?.findMedia(raw)) throw new Error('mediaMissing');
+      return;
+    }
+    if (raw.includes('wav_')) {
+      const parsed = parseSamplePattern(raw);
+      if (parsed) {
+        for (const track of parsed.tracks) {
+          if (!assets?.findMedia(track.id)) throw new Error('mediaMissing');
+        }
+        return;
+      }
+    }
+  }
   const field = pictureFields.get(block.type);
   if (!field) return;
   // Same range as the editor's object numbers (1…MAX_ITEMS); the stage has no costume.

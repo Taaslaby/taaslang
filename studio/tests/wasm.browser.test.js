@@ -34,7 +34,6 @@ import { verifyExportViewport } from './export-viewport-helpers.js';
 import { verifyLayout } from './layout-helpers.js';
 import { verifyAssetWorkbench } from './asset-workbench-helpers.js';
 import { verifySidebar } from './sidebar-helpers.js';
-import { verifyStory } from './story-helpers.js';
 import { verifyRestart } from './restart-helpers.js';
 import { verifyDiagnostics } from './diagnostics-helpers.js';
 import { checkGravity, checkWorldAndProject, coinsLeft, installPlayerSampler } from './game-helpers.js';
@@ -161,6 +160,7 @@ test('Studio WASM: статический хост, блоки, пять мон�
   await input.press('Enter');
   await waitForCode('түргэн = 240');
   const download = page.waitForEvent('download');
+  await page.locator('#btn-file').click();
   await page.locator('#btn-download').click();
   const projectFile = await download;
   assert.equal(await readFile(await projectFile.path(), 'utf8'), await page.locator('#code-view').textContent());
@@ -402,7 +402,7 @@ test('Studio WASM: черновик, перенос без генерации, �
   const events = rail.locator('.blocklyToolboxCategory').first();
   const title = page.locator('.blocklyToolboxFlyout .blocklyFlyoutLabel text').first();
   const original = await snapshot();
-  assert.ok((await rail.boundingBox()).width <= 76);
+  assert.ok((await rail.boundingBox()).width <= 88);
   await events.hover();
   assert.equal(await title.isVisible(), false);
   await events.click();
@@ -516,25 +516,7 @@ test('Studio WASM: запоздалые ответы, повторный зап�
   assert.deepEqual(studio.failed, []);
 });
 
-test('Studio WASM: Кэпсээн, две ветки, клавиши и переносимый проект', { timeout: 50000 }, async t => {
-  const studio = await staticStudio(t);
-  const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
-  const browser = await chromium.launch(channel ? { channel } : {});
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' });
-  const external = [];
-  await page.route('http*/**', route => {
-    if (new URL(route.request().url()).origin === studio.url) return route.continue();
-    external.push(route.request().url());
-    return route.abort();
-  });
-  await verifyStory(page, studio.url);
-  assert.deepEqual(external, []);
-  assert.deepEqual(studio.apiCalls, []);
-  assert.deepEqual(studio.failed, []);
-});
-
-test('Studio WASM: PNG для игры и истории, настоящий Canvas и открытие v2 в чистом профиле', { timeout: 50000 }, async t => {
+test('Studio WASM: PNG для игры, настоящий Canvas и открытие v2 в чистом профиле', { timeout: 50000 }, async t => {
   const studio = await staticStudio(t);
   const channel = process.env.TAAS_CHROME_CHANNEL ?? 'chrome';
   const browser = await chromium.launch(channel ? { channel } : {});
@@ -1001,7 +983,7 @@ test('Studio WASM: библиотека модулей — «Синтез» с �
   // 3. Custom blocks (with sections & mini-piano) are in the flyout and the program plays real tones + RT oscilloscope.
   await category().click();
   await page.waitForFunction(() => Blockly.getMainWorkspace().getFlyout().getWorkspace()
-    .getTopBlocks(false).filter(b => b.type.startsWith('taas_synth_')).length === 18);
+    .getTopBlocks(false).filter(b => b.type.startsWith('taas_synth_')).length === 28);
   await page.keyboard.press('Escape');
 
   // Oscilloscope auto-opens for the music example and renders live frames.

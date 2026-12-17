@@ -32,6 +32,7 @@ struct Query<'a> {
 #[derive(Default)]
 struct Survey<'a> {
     modules: BTreeMap<&'a str, &'a str>,
+    pen_modules: BTreeSet<&'a str>,
     bindings: BTreeMap<&'a str, usize>,
     uses: BTreeMap<&'a str, usize>,
     handlers: BTreeMap<&'a str, (&'a str, i64)>,
@@ -66,12 +67,15 @@ pub fn warnings(statements: &[Stmt]) -> Vec<Warning> {
     let mut scene = Survey::default();
     for stmt in statements {
         if let Stmt::Import { path, alias } = bare(stmt) {
+            let local = alias.as_deref().unwrap_or(path);
             if descriptor::NAMES.contains(&path.as_str()) {
-                scene.modules.insert(alias.as_deref().unwrap_or(path), path);
+                scene.modules.insert(local, path);
+            } else if path == "бөрүө" {
+                scene.pen_modules.insert(local);
             }
         }
     }
-    if scene.modules.is_empty() {
+    if scene.modules.is_empty() && scene.pen_modules.is_empty() {
         return vec![];
     }
     scene.walk(statements, Owner::Setup, true);
@@ -167,6 +171,17 @@ impl<'a> Survey<'a> {
         let Expr::Var(alias) = target.unlocated() else {
             return None;
         };
+        if self.pen_modules.contains(alias.as_str()) {
+            if matches!(
+                name.as_str(),
+                "түһэр" | "көтөх" | "өҥ" | "халыҥ" | "муннуктаах" | "сулус"
+            ) {
+                if let Expr::Located { span, .. } = callee {
+                    self.actor_calls.push((alias, owner, *span));
+                }
+            }
+            return Some(());
+        }
         let module = *self.modules.get(alias.as_str())?;
         let (_, cmd) = descriptor::bindings(module)?.find(|(method, _)| *method == name)?;
         if args.len() != cmd.args.len() {
@@ -181,8 +196,28 @@ impl<'a> Survey<'a> {
                 | "ойуу_тал"
                 | "кэлэр_ойуу"
                 | "анимация"
+                | "анимация_саҥаттан"
+                | "анимация_түргэнэ"
+                | "анимация_кадр"
                 | "стоп_анимации"
+                | "анимация_барар"
+                | "анимация_нүөмэрэ"
+                | "билиҥҥи_анимация"
                 | "хамсат"
+                | "хардыы"
+                | "сыыс"
+                | "эргит"
+                | "туһаай"
+                | "эргий"
+                | "төттөрү"
+                | "ырааҕа"
+                | "тунуй"
+                | "иннигэр"
+                | "кэннигэр"
+                | "бөрүө_түһэр"
+                | "бөрүө_көтөх"
+                | "бөрүө_өҥ"
+                | "бөрүө_халыҥ"
                 | "тур"
                 | "хайыс"
                 | "ыстан"
@@ -477,6 +512,8 @@ mod tests {
         );
         for (src, hint) in [
             ("о.хамсат(1, 0)", "actorScope"),
+            ("о.хардыы(20)", "actorScope"),
+            ("о.бөрүө_өҥ(\"#0f766e\")", "actorScope"),
             ("о.анимация(\"anim_1122334455667788\")", "actorScope"),
             ("о.стоп_анимации()", "actorScope"),
             ("үлэ а(dt) { о.хамсат(1, 0) }\nо.кадр(0, а)", "actorScope"),
@@ -493,6 +530,20 @@ mod tests {
             let text = StudioRuntime::check(&format!("{GAME}{src}"));
             assert!(text.contains(hint), "{src}: {text}");
         }
+        assert!(
+            StudioRuntime::check("киллэр \"бөрүө\" бөрүө курдук\nбөрүө.өҥ(\"#0f766e\")")
+                .contains("actorScope")
+        );
+        assert_eq!(
+            StudioRuntime::check("киллэр \"бөрүө\" бөрүө курдук\nбөрүө.ыраастаа()"),
+            CLEAR
+        );
+        assert_eq!(
+            StudioRuntime::check(&format!(
+                "{GAME}киллэр \"бөрүө\" бөрүө курдук\nүлэ а() {{ бөрүө.өҥ(\"#0f766e\")\nбөрүө.сулус(90) }}\nо.саҕалаа(1, а)"
+            )),
+            CLEAR
+        );
         let ru = "киллэр \"игра\" г курдук\nг.спрайт(1, \"fox\", 50, 50)\nсуруй(г.касаются(1, 1))";
         assert!(StudioRuntime::check(ru).contains("touchSelf"));
     }

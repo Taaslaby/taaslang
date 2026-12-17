@@ -1,10 +1,10 @@
 import { asBase64, fromBase64 } from './png.js';
-import { inspectWav, MAX_WAV_BYTES } from './media-wav.js';
+import { inspectWav, MAX_IMPORT_WAV_BYTES, normalizeWavForImport } from './media-wav.js';
 
 export const MAX_FRAMES = 64;
 export const MIN_FRAME_MS = 30;
 export const MAX_FRAME_MS = 5000;
-export const MAX_MEDIA = 16;
+export const MAX_MEDIA = 32;
 export const WAV_ID = /^wav_[0-9a-f]{16}$/;
 export const ANIMATION_ID = /^anim_[0-9a-f]{16}$/;
 const PNG_ID = /^png_[0-9a-f]{16}$/;
@@ -60,14 +60,14 @@ export class ProjectMedia {
   }
 
   async importSound(file, signal) {
-    if (file.size > MAX_WAV_BYTES) fail('mediaWavLarge');
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (bytes.length !== file.size || this.#closed || signal?.aborted) fail('mediaWavInvalid');
+    if (file.size > MAX_IMPORT_WAV_BYTES) fail('mediaWavLarge');
+    const raw = new Uint8Array(await file.arrayBuffer());
+    if (raw.length !== file.size || this.#closed || signal?.aborted) fail('mediaWavInvalid');
+    const { bytes, wav } = normalizeWavForImport(raw);
     const data = asBase64(bytes);
     const sounds = this.records.filter(r => WAV_ID.test(r.id));
     const duplicate = sounds.find(r => r.data === data);
     if (duplicate) return duplicate;
-    const wav = inspectWav(bytes);
     return this.#install({ id: makeId('wav_'), name: soundName(file.name, sounds), mime: 'audio/wav', data }, wav);
   }
 

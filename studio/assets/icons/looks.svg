@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="taas-category-looks" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <path fill="#15141c" d="M7 1h2v3h1v2h2v1h3v2h-3v1h-2v2H9v3H7v-3H6v-2H4V9H1V7h3V6h2V4h1V1z"/>
+  <path fill="#ffffff" d="M7 3h2v3h1v1h3v2h-3v1H9v3H7v-3H6V9H3V7h3V6h1V3z"/>
+  <rect x="7" y="7" width="2" height="2" fill="#b485f5"/>
+  <rect x="12" y="2" width="2" height="2" fill="#ffffff"/>
+</svg>

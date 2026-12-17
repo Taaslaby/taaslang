@@ -213,6 +213,11 @@ export function mountProject({ B, workspace, open, onError, onApply, onAssets, t
 
   return {
     display, command, name, assetsChanged: picker.refreshShelf,
+    mediaImported() {
+      picker.refresh();
+      onAssets?.();
+      flush();
+    },
     cancelOpen,
     switchWhenSafe(apply, opener) {
       if (pending) return false;

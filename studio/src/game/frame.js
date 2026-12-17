@@ -6,9 +6,11 @@ const STILL_CAMERA = Object.freeze({ ...SCREEN, x: 0, y: 0 });
 const finite = n => Number.isFinite(n);
 
 // One render model for a running frame and for the editor preview: the world,
-// the camera and a flat list of objects in drawing order (by number).
+// the camera and a flat list of objects in drawing order (by layer, then number).
 function object(o) {
   if (!o || !finite(o.id) || !finite(o.x) || !finite(o.y)) return null;
+  const say = typeof o.say === 'string' && o.say ? o.say
+    : (typeof o.speech === 'string' && o.speech ? o.speech : '');
   return {
     id: o.id,
     shape: o.shape === 'rect' ? 'rect' : 'sprite',
@@ -23,11 +25,13 @@ function object(o) {
     solid: !!o.solid,
     angle: finite(o.angle) ? o.angle : 0,
     scale: finite(o.scale) && o.scale > 0 ? o.scale : 1,
+    ghost: finite(o.ghost) ? Math.max(0, Math.min(100, o.ghost)) : 0,
+    layer: finite(o.layer) ? o.layer : 0,
     ...(finite(o.parent) && { parent: o.parent }),
     ...(typeof o.name === 'string' && { name: o.name }),
     ...(Array.isArray(o.tags) && { tags: o.tags }),
     ...(finite(o.origin) && { origin: o.origin }),
-    ...(typeof o.say === 'string' && o.say && { say: o.say }),
+    ...(say && { say }),
     ...(finite(o.gravity) && { gravity: o.gravity, vy: o.vy ?? 0, grounded: !!o.grounded }),
   };
 }
@@ -47,6 +51,9 @@ export function gameFrame(frame) {
     world: sized ? world : SCREEN,
     camera: visible ? camera : STILL_CAMERA,
     objects: Array.isArray(frame?.objects) ? frame.objects.map(object).filter(Boolean) : [],
+    pen: Array.isArray(frame?.pen) ? frame.pen : [],
+    ask: typeof frame?.ask === 'string' ? frame.ask : '',
+    stopped: !!frame?.stopped,
     sounds: Array.isArray(frame?.sounds) ? frame.sounds : [],
     text: frame?.text ?? '',
     background: frame?.background,

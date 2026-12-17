@@ -25,7 +25,7 @@ test('Панель: экспорт текста подключается без 
 
 test('v2: лимит тела в UTF-8 одинаков для модулей без PNG и вместе с PNG', () => {
   const modules = [{ name: 'икки', fingerprint: 'a'.repeat(64) }];
-  const required = { story: false, modules };
+  const required = { modules };
   // Only test the JSON envelope here; Blockly and image validation have their own suites.
   const workspace = { text: '' };
   const left = MAX_BYTES - Buffer.byteLength(encodeProject(workspace, required));
@@ -70,7 +70,7 @@ test('Файл: Unicode, предельная длина, путь, специм
 
 test('Файл: имя только в локальном слоте; неизменный формат v1/v2', () => {
   for (const records of [[], [{ data: 'ABC' }]]) {
-    const text = encodeProject({}, { story: false, modules: [] }, records);
+    const text = encodeProject({}, { modules: [] }, records);
     const name = 'Маҥан саһыл';
     assert.deepEqual(readLocalProject(text), { text, name: '' });
     const tagged = localProject(text, name);
@@ -169,7 +169,6 @@ test('HTML-экспорт: автономный файл экранирует з
     title: 'Саһыл <script>',
     code: 'суруй("</script>Сайылык")',
     usesGame: true,
-    usesStory: false,
     wasmBase64: 'AGFzbQEAAAA=',
     images: { img_1: 'iVBORw0KGgo=' },
     sounds: { wav_1: 'UklGRg==' },

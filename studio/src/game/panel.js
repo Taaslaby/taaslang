@@ -2,7 +2,6 @@ import { worldPoint } from '../render/viewport.js';
 import { SCREEN } from './frame.js';
 import { hudClickTarget, screenPoint } from './hud.js';
 import { clickTarget } from './sprites.js';
-import { mountStory } from '../story/view.js';
 import { mountStageSize } from './fullscreen.js';
 import { previewLevel } from './preview.js';
 import { hasAudioLoops, pauseGameSounds, playGameSounds, playTones, resumeGameSounds, stopGameSounds } from './sound.js';
@@ -13,15 +12,59 @@ export function mountStagePanel(t, picture, mediaAudio) {
   const blank = { objects: [] };
   const canvas = document.getElementById('stage-canvas');
   const stage = new StageView(canvas, t('stageIdle'), picture);
-  const story = mountStory({ t, viewport: stage.viewport, canvas, picture });
   const worldInfo = document.getElementById('world-info');
   const cameraPosition = document.getElementById('camera-position');
   const worldMap = document.getElementById('world-map');
   const sceneTabs = document.getElementById('stage-scenes');
   const hudStrip = document.getElementById('stage-hud-strip');
   const stageHint = document.querySelector('.stage-controls .hint');
+  const askForm = document.getElementById('stage-ask');
+  const askPrompt = document.getElementById('stage-ask-prompt');
+  const askInput = document.getElementById('stage-ask-input');
   const btnRun = document.getElementById('btn-run');
   const btnStop = document.getElementById('btn-stop');
+  let onAnswer = null;
+  let lastAsk = '';
+  let answeredAsk = false;
+
+  function clearAsk() {
+    lastAsk = '';
+    answeredAsk = false;
+    if (!askForm) return;
+    askForm.hidden = true;
+    if (askInput) askInput.value = '';
+  }
+
+  function syncAsk(prompt) {
+    if (!askForm || !askPrompt || !askInput) return;
+    if (!prompt) {
+      clearAsk();
+      return;
+    }
+    if (prompt === lastAsk && answeredAsk) return;
+    const opening = askForm.hidden || prompt !== lastAsk;
+    lastAsk = prompt;
+    answeredAsk = false;
+    askPrompt.textContent = prompt;
+    askForm.hidden = false;
+    if (opening) {
+      askInput.value = '';
+      askInput.placeholder = t('askPlaceholder');
+      askInput.focus();
+    }
+  }
+
+  askForm?.addEventListener('submit', event => {
+    event.preventDefault();
+    if (askForm.hidden) return;
+    const value = askInput?.value ?? '';
+    answeredAsk = true;
+    askForm.hidden = true;
+    if (askInput) askInput.value = '';
+    onAnswer?.(value);
+    canvas.focus();
+  });
+
   const stageSize = mountStageSize({
     card: document.querySelector('.stage-card'), button: document.getElementById('btn-expand'),
     run: btnRun, stop: btnStop, t,
@@ -75,13 +118,6 @@ export function mountStagePanel(t, picture, mediaAudio) {
   }
 
   return {
-    story,
-    leaveStory() {
-      if (story.hide()) {
-        stage.reset(t('stageIdle'));
-        updateSceneLabels();
-      }
-    },
     close: stageSize.close,
     // The presented render model (world, camera, objects). Read-only.
     state: () => stage.state,
@@ -107,19 +143,22 @@ export function mountStagePanel(t, picture, mediaAudio) {
       const clamp = (n, low, size) => Math.max(low, Math.min(low + size, n));
       return { x: clamp(point.x, camera.x, camera.width), y: clamp(point.y, camera.y, camera.height) };
     },
+    setAnswerHandler(fn) { onAnswer = fn; },
+    clearAsk,
     preview(state, initial) {
-      if (story.preview(state)) return;
+      clearAsk();
       // Unknown/dynamic layouts must not borrow the old frame fallback.
       const level = initial ?? (state && previewLevel(state));
       stage.reset(level ? t('stageIdle') : '', level ?? blank);
       updateSceneLabels();
     },
-    silence: stopGameSounds,
+    silence() { clearAsk(); stopGameSounds(); },
     pauseSounds: pauseGameSounds, resumeSounds: resumeGameSounds,
     looping: hasAudioLoops,
     tones: playTones,
     frame(data, silent = false) {
       stage.update(data);
+      syncAsk(stage.state.ask);
       if (!silent && data?.sounds?.length) {
         playGameSounds(data.sounds.filter(id => !id.startsWith('wav_')));
         for (const id of data.sounds) if (id.startsWith('wav_')) mediaAudio?.play(id);
@@ -130,7 +169,6 @@ export function mountStagePanel(t, picture, mediaAudio) {
     },
     translate(playing) {
       stageSize.label();
-      if (story.translate()) return;
       if (!playing) stage.reset(stage.preview === blank ? '' : t('stageIdle'));
       updateSceneLabels();
     },

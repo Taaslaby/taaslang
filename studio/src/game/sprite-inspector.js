@@ -5,6 +5,7 @@ import { SCREEN } from './frame.js';
 import { afterSceneRecorded, sceneOf, setScene } from './scene-store.js';
 import { askPopup } from '../ui/popup.js';
 import { scriptContext, scriptOutline } from '../blockly/script-index.js';
+import { assignBlockToFolder, foldersOf, promptFolderDialog, setActiveFolder } from '../blockly/folders.js';
 import { actorNameError, refreshActorLabels } from '../blockly/actor-names.js';
 import { connectNextCostume, ensureScript, findScript, revealScript } from '../blockly/sprite-events.js';
 import { mountScope } from '../ui/scope.js';
@@ -39,6 +40,10 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   const hudW = element('hud-w'), hudWWrap = element('hud-w-wrap');
   const hudH = element('hud-h'), hudHWrap = element('hud-h-wrap');
   const hudColor = element('hud-color'), hudColorWrap = element('hud-color-wrap');
+  const hudStyle = element('hud-style'), hudBg = element('hud-bg'), hudFg = element('hud-fg');
+  const hudFgWrap = element('hud-fg-wrap'), hudFontWrap = element('hud-font-wrap');
+  const hudRadius = element('hud-radius'), hudFont = element('hud-font');
+  const hudBorder = element('hud-border'), hudAlpha = element('hud-alpha');
   const hudOpen = element('hud-open'), hudRemove = element('hud-remove');
   let plan, item, activeScene = '', selectedHudId = '', blank = false, playing = false, queued = false;
   const gridBtn = element('stage-grid');
@@ -68,17 +73,26 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     hudBadge.textContent = 'HUD · ' + h.id;
     const block = workspace.getBlockById(h.block);
     const literalText = block?.getInputTargetBlock('TEXT')?.type === 'taas_text';
-    hudTextWrap.hidden = h.kind === 'bar';
+    hudTextWrap.hidden = h.kind === 'bar' || h.kind === 'panel';
     hudText.disabled = !literalText;
     hudText.value = h.text ?? '';
     hudX.value = Math.round(h.x);
     hudY.value = Math.round(h.y);
     hudWWrap.hidden = h.kind === 'text';
     if (h.w != null) hudW.value = Math.round(h.w);
-    hudHWrap.hidden = h.kind !== 'button';
+    hudHWrap.hidden = h.kind !== 'button' && h.kind !== 'panel';
     if (h.h != null) hudH.value = Math.round(h.h);
     hudColorWrap.hidden = h.kind !== 'bar';
     if (h.kind === 'bar') hudColor.value = h.color || '#2e9d68';
+    if (hudStyle) hudStyle.value = h.style || 'solid';
+    if (hudBg) hudBg.value = /^#[0-9a-f]{6}$/i.test(h.bg || h.color || '') ? (h.bg || h.color) : (h.kind === 'panel' ? '#191920' : '#2c6f65');
+    if (hudFg) hudFg.value = /^#[0-9a-f]{6}$/i.test(h.fg || '') ? h.fg : (h.kind === 'text' && /^#[0-9a-f]{6}$/i.test(h.color || '') ? h.color : '#ffffff');
+    if (hudFgWrap) hudFgWrap.hidden = h.kind === 'bar' || h.kind === 'panel';
+    if (hudFontWrap) hudFontWrap.hidden = h.kind === 'bar' || h.kind === 'panel';
+    if (hudRadius) hudRadius.value = Math.round(h.radius ?? (h.kind === 'panel' ? 10 : h.kind === 'bar' ? 7 : h.kind === 'text' ? 6 : 8));
+    if (hudFont) hudFont.value = Math.round(h.font ?? 13);
+    if (hudBorder) hudBorder.value = Math.round(h.border ?? (h.kind === 'text' ? 0 : 2));
+    if (hudAlpha) hudAlpha.value = Math.round(h.alpha ?? 100);
   }
   const skinName = key => key === FOX ? t('foxName') : key === SNOW_FOX ? t('foxWinter') :
     picture(key)?.record.name ?? t('spriteDefault');
@@ -129,6 +143,17 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
         if (setScene(B, workspace, moveNode(sceneOf(workspace), id, parent, before))) refresh(false);
       } catch { /* a cycle or a stale node: keep the tree as it is */ }
     },
+    openFolder(id) {
+      if (!playing && !gesture.busy()) setActiveFolder(workspace, id, true);
+    },
+    moveToFolder(blockId, folderId) {
+      if (!playing && !gesture.busy()) assignBlockToFolder(B, workspace, blockId, folderId);
+    },
+    async createFolder(opener) {
+      if (playing || gesture.busy()) return;
+      const created = await promptFolderDialog(B, workspace, t, { opener });
+      if (created) setActiveFolder(workspace, created.id, false);
+    },
   });
   function outline(reset) {
     refreshActorLabels(workspace, plan?.items ?? []);
@@ -136,7 +161,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
       id: o.id, label: name(o), asset: o.asset, version: picture(o.asset)?.version, ...(o.scene && { scene: true, parent: o.parent ?? 0 }),
     }));
     rows = scriptOutline(workspace, items, t);
-    tree.update(items, rows, reset);
+    tree.update(items, rows, reset, foldersOf(workspace).items);
   }
   function context() {
     return scriptContext(rows, selectedBlock && workspace.getBlockById(selectedBlock), item?.id);
@@ -424,8 +449,25 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     }));
   }
 
+  const hudMenu = element('hud-quick-bar');
+  const propsMenu = element('sidebar-properties');
+  propsMenu?.addEventListener('toggle', () => {
+    if (propsMenu.open) requestAnimationFrame(() => propsMenu.scrollIntoView({ block: 'nearest' }));
+  });
+  hudMenu?.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && hudMenu.open) {
+      event.preventDefault();
+      hudMenu.open = false;
+      hudMenu.firstElementChild?.focus();
+    }
+  });
+  document.addEventListener('pointerdown', event => {
+    if (hudMenu?.open && !hudMenu.contains(event.target)) hudMenu.open = false;
+  });
+
   for (const btn of document.querySelectorAll('[data-hud-add]')) {
     btn.addEventListener('click', () => {
+      if (hudMenu) hudMenu.open = false;
       if (!active() || playing) return;
       const created = appendHud(B, workspace, btn.dataset.hudAdd, plan?.activeScene || activeScene);
       if (created) {
@@ -442,7 +484,8 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     commit({ kind: 'hud', block: h.block, next: { text: hudText.value } });
   });
   for (const [el, prop, lo, hi] of [
-    [hudX, 'x', 0, 420], [hudY, 'y', 0, 300], [hudW, 'w', 16, 400], [hudH, 'h', 18, 120],
+    [hudX, 'x', 0, 420], [hudY, 'y', 0, 300], [hudW, 'w', 16, 420], [hudH, 'h', 16, 300],
+    [hudRadius, 'radius', 0, 40], [hudFont, 'font', 8, 36], [hudBorder, 'border', 0, 8], [hudAlpha, 'alpha', 0, 100],
   ]) {
     el?.addEventListener('change', () => {
       const h = currentHud();
@@ -456,6 +499,37 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     if (!editable() || !h) return;
     commit({ kind: 'hud', block: h.block, next: { color: hudColor.value } });
   });
+  hudStyle?.addEventListener('change', () => {
+    const h = currentHud();
+    if (!editable() || !h) return;
+    commit({ kind: 'hud', block: h.block, next: { style: hudStyle.value } });
+  });
+  hudBg?.addEventListener('change', () => {
+    const h = currentHud();
+    if (!editable() || !h) return;
+    commit({ kind: 'hud', block: h.block, next: { bg: hudBg.value } });
+  });
+  hudFg?.addEventListener('change', () => {
+    const h = currentHud();
+    if (!editable() || !h) return;
+    commit({ kind: 'hud', block: h.block, next: { fg: hudFg.value } });
+  });
+  const HUD_PRESETS = {
+    gold: { bg: '#eab64d', fg: '#141419', radius: 10, border: 2, alpha: 100, style: 'solid' },
+    emerald: { bg: '#2e9d68', fg: '#ffffff', radius: 10, border: 2, alpha: 100, style: 'solid' },
+    ruby: { bg: '#d94f45', fg: '#ffffff', radius: 10, border: 2, alpha: 100, style: 'solid' },
+    glass: { bg: '#191920', fg: '#efebe1', radius: 12, border: 1, alpha: 88, style: 'glass' },
+    pixel: { bg: '#3a68c8', fg: '#ffffff', radius: 0, border: 2, alpha: 100, style: 'pixel' },
+    neon: { bg: '#47d4bc', fg: '#47d4bc', radius: 10, border: 2, alpha: 100, style: 'outline' },
+  };
+  for (const btn of document.querySelectorAll('[data-hud-preset]')) {
+    btn.addEventListener('click', () => {
+      const h = currentHud();
+      const preset = HUD_PRESETS[btn.dataset.hudPreset];
+      if (!editable() || !h || !preset) return;
+      commit({ kind: 'hud', block: h.block, next: preset });
+    });
+  }
   hudOpen?.addEventListener('click', () => {
     const h = currentHud();
     if (editable() && h) openScript(workspace.getBlockById(h.block));

@@ -1,5 +1,3 @@
-import { alaasPreset } from '../story/alaas.js';
-
 const num = (n) => ({ block: { type: 'taas_number', fields: { NUM: n } } });
 const txt = (t) => ({ block: { type: 'taas_text', fields: { TEXT: t } } });
 const vget = (name) => ({ block: { type: 'taas_var_get', fields: { NAME: name } } });
@@ -676,7 +674,6 @@ export const PRESETS = {
   bodies: withScene(bodiesPreset()),
   meet: withScene(meetPreset()),
   actors: withScene(actorsPreset()),
-  story: alaasPreset(),
   world: withScene(worldPreset()),
   jump: withScene(jumpPreset()),
   coins: withScene(coinsPreset()),

@@ -62,6 +62,7 @@ export async function verifyWait(browser, url, native) {
     if (attempt === 0) {
       source = await code();
       assert.ok(source.includes('о.кистээ_мс(280)\n    о.күүт(0.5)\n    о.ыыт("открыть")'));
+      await page.locator('#btn-file').click();
       assert.equal((await download('#btn-download')).toString(), source);
       await page.locator('#btn-file').click();
       saved = await download('#btn-save-project');

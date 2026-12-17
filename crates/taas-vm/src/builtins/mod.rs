@@ -85,6 +85,74 @@ pub fn register_builtins(globals: &mut HashMap<String, Value>) {
         }
     });
 
+    reg(globals, "сот", |args| {
+        if args.len() != 2 {
+            return Err("сот(тиһик, нүөмэр) 2 аргумент эрэйэр".to_string());
+        }
+        let Value::Array(a) = &args[0] else {
+            return Err("сот() бастакы аргумена тиһик буолуохтаах".to_string());
+        };
+        let Value::Int(idx) = args[1] else {
+            return Err("сот(): нүөмэр бүтүн чыыһыла буолуохтаах".to_string());
+        };
+        let mut items = a.lock().unwrap();
+        let Ok(pos) = usize::try_from(idx) else {
+            return Err("сот(): нүөмэр тиһик кээмэйиттэн таҕыста".to_string());
+        };
+        if pos >= items.len() {
+            return Err("сот(): нүөмэр тиһик кээмэйиттэн таҕыста".to_string());
+        }
+        Ok(items.remove(pos))
+    });
+
+    reg(globals, "ыраастаа", |args| {
+        if args.len() != 1 {
+            return Err("ыраастаа(тиһик) 1 аргумент эрэйэр".to_string());
+        }
+        let Value::Array(a) = &args[0] else {
+            return Err("ыраастаа() аргумена тиһик буолуохтаах".to_string());
+        };
+        a.lock().unwrap().clear();
+        Ok(Value::Nil)
+    });
+
+    reg(globals, "ук", |args| {
+        if args.len() != 3 {
+            return Err("ук(тиһик, нүөмэр, элемент) 3 аргумент эрэйэр".to_string());
+        }
+        let Value::Array(a) = &args[0] else {
+            return Err("ук() бастакы аргумена тиһик буолуохтаах".to_string());
+        };
+        let Value::Int(idx) = args[1] else {
+            return Err("ук(): нүөмэр бүтүн чыыһыла буолуохтаах".to_string());
+        };
+        let mut items = a.lock().unwrap();
+        let Ok(pos) = usize::try_from(idx) else {
+            return Err("ук(): нүөмэр тиһик кээмэйиттэн таҕыста".to_string());
+        };
+        if pos > items.len() {
+            return Err("ук(): нүөмэр тиһик кээмэйиттэн таҕыста".to_string());
+        }
+        items.insert(pos, args[2].clone());
+        Ok(Value::Nil)
+    });
+
+    reg(globals, "бул_нүөмэр", |args| {
+        if args.len() != 2 {
+            return Err("бул_нүөмэр(тиһик, элемент) 2 аргумент эрэйэр".to_string());
+        }
+        let Value::Array(a) = &args[0] else {
+            return Err("бул_нүөмэр() бастакы аргумена тиһик буолуохтаах".to_string());
+        };
+        let items = a.lock().unwrap();
+        let found = items
+            .iter()
+            .position(|e| e.eq_val(&args[1]))
+            .map(|i| i as i64)
+            .unwrap_or(-1);
+        Ok(Value::Int(found))
+    });
+
     reg(globals, "сүүрүк", |_| {
         let (tx, rx) = mpsc::channel();
         Ok(Value::Channel(ChannelObj {

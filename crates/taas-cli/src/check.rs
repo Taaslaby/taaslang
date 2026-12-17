@@ -10,7 +10,6 @@ use std::sync::Arc;
 use taas_frontend::ast::{Expr, FormatPart, Stmt};
 use taas_frontend::diagnostic::{Diagnostic, SourceFile};
 use taas_frontend::lexer::token::Span;
-use taas_studio_runtime::story;
 
 #[derive(Clone, Copy)]
 struct Arity {
@@ -95,7 +94,6 @@ pub enum Profile {
     #[default]
     Plain,
     Game,
-    Story,
 }
 
 #[derive(Default)]
@@ -232,13 +230,6 @@ impl Analyzer<'_> {
         Err(self.error(message))
     }
     fn import(&mut self, spec: &str) -> Result<Info, String> {
-        if self.loader.profile == Profile::Story && spec == story::NAME {
-            let exports = story::COMMANDS
-                .into_iter()
-                .map(|(name, arity)| (name.to_owned(), Info::Function(Arity::exact(arity))))
-                .collect();
-            return Ok(Info::Module(Arc::new(exports)));
-        }
         if self.loader.profile == Profile::Game {
             if let Some(exports) = descriptor::bindings(spec) {
                 return Ok(Info::Module(Arc::new(

@@ -27,21 +27,34 @@ export const GAME_BLOCKS = new Set(['taas_on_tick', ...commands.map(cmd => cmd.b
 
 const keys = [
   ['← Хаҥас', 'Left'], ['→ Уҥа', 'Right'], ['↑ Үөһэ', 'Up'], ['↓ Аллараа', 'Down'],
-  ['␣ Пробел', 'Space'], ['W', 'W'], ['A', 'A'], ['S', 'S'], ['D', 'D'],
+  ['␣ Пробел', 'Space'], ['↵ Enter', 'Enter'], ['⇧ Shift', 'Shift'],
+  ['W', 'W'], ['A', 'A'], ['S', 'S'], ['D', 'D'],
+  ['E', 'E'], ['Q', 'Q'], ['R', 'R'], ['F', 'F'], ['Z', 'Z'], ['X', 'X'], ['C', 'C'],
+  ['0', '0'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'],
+  ['5', '5'], ['6', '6'], ['7', '7'], ['8', '8'], ['9', '9'],
 ];
 const sides = [['← хаҥас', 'хаҥас'], ['→ уҥа', 'уҥа']];
 const hudColors = [
   ['Күөх', '#2e9d68'], ['Кыһыл', '#d94f45'], ['Халлаан', '#2d7dd2'],
   ['Араҕас', '#d99b1e'], ['Бирюза', '#2c6f65'], ['Үрүҥ', '#ffffff'], ['Хара', '#1c2430'],
 ];
-// «Фон өҥө» takes any colour expression; HUD bars keep their short colour list.
-const FREE_COLOUR = 'taas_game_background_color';
-const isField = (id, arg) => FIELD_SLOTS.has(arg.slot) && !(arg.slot === 'COLOR' && id === FREE_COLOUR);
+const hudStyles = [
+  ['Төрүт', 'solid'],
+  ['Пиксель', 'pixel'],
+  ['Контур', 'outline'],
+  ['Өстүөкүлэ', 'glass'],
+];
+// «Фон өҥө» and HUD panels/styles take any colour expression; HUD bars keep their short colour list.
+const FREE_COLOUR = new Set(['taas_game_background_color', 'taas_game_hud_panel']);
+const isField = (id, arg) => FIELD_SLOTS.has(arg.slot) && !(arg.slot === 'COLOR' && FREE_COLOUR.has(id));
 function input(arg, id) {
   if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL' || arg.slot === 'TAG' || arg.slot === 'ID' || arg.slot === 'SCENE') {
     return { type: 'field_input', name: arg.slot, text: arg.default };
   }
-  if (arg.slot === 'COLOR' && id !== FREE_COLOUR) {
+  if (arg.slot === 'STYLE') {
+    return { type: 'field_dropdown', name: 'STYLE', options: hudStyles };
+  }
+  if (arg.slot === 'COLOR' && !FREE_COLOUR.has(id)) {
     return { type: 'field_dropdown', name: 'COLOR', options: hudColors };
   }
   if (arg.slot === 'PARENT') return { type: 'field_taas_actor', name: 'PARENT' };
@@ -98,16 +111,17 @@ export function gameBlocks(colors) {
   });
 }
 
-const FIELD_SLOTS = new Set(['KEY', 'SOUND', 'ANIMATION', 'SIDE', 'ASSET', 'INDEX', 'OWNER', 'PARENT', 'TARGET', 'OBJECT', 'TAG', 'SIGNAL', 'LABEL', 'ID', 'SCENE', 'COLOR', 'BODY']);
+const FIELD_SLOTS = new Set(['KEY', 'SOUND', 'ANIMATION', 'SIDE', 'ASSET', 'INDEX', 'OWNER', 'PARENT', 'TARGET', 'OBJECT', 'TAG', 'SIGNAL', 'LABEL', 'ID', 'SCENE', 'COLOR', 'STYLE', 'BODY']);
 
 export function gameToolbox(category) {
   return commands.filter(cmd => cmd.block.category === category).map(({ block, args }) => {
     const inputs = {};
     for (const arg of args) {
       if (isField(block.id, arg)) continue;
+      const isColour = arg.slot === 'COLOR' || arg.slot === 'BG' || arg.slot === 'FG';
       const shadow = arg.type === 'number'
         ? { type: 'taas_number', fields: { NUM: Number(arg.default) } }
-        : { type: arg.slot === 'COLOR' ? 'taas_colour' : 'taas_text', fields: { TEXT: arg.default } };
+        : { type: isColour ? 'taas_colour' : 'taas_text', fields: { TEXT: arg.default } };
       inputs[arg.slot] = { shadow };
     }
     return { kind: 'block', type: block.id, inputs };
@@ -126,6 +140,9 @@ export function installGameGenerator(generator, order) {
       const sceneHat = isSceneHat(block);
       const callbackStmt = cmd.block.statement && cmd.args.some(arg => arg.type === 'callback');
       let suffix = spriteHat && cmd.args.some(arg => arg.slot === 'SIGNAL') ? '_' + ++g.signalIndex : '';
+      if (spriteHat && cmd.args.some(arg => arg.slot === 'KEY')) {
+        suffix = '_' + String(block.getFieldValue('KEY') || 'Space').replace(/[^A-Za-z0-9_]/g, '_') + '_' + (++g.signalIndex);
+      }
       // Different directed pairs share an owner. Changing a label must
       // not rename generated functions or alter a saved reference.
       if (spriteHat && cmd.args.some(arg => arg.slot === 'TARGET')) {
@@ -142,7 +159,7 @@ export function installGameGenerator(generator, order) {
       const args = cmd.args.map(arg => {
         if (arg.type === 'callback') return name;
         if (arg.slot === 'OWNER' || arg.slot === 'PARENT') return String(Number(block.getFieldValue(arg.slot)));
-        if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL' || arg.slot === 'TAG' || arg.slot === 'ID' || arg.slot === 'SCENE' || (arg.slot === 'COLOR' && cmd.block.id !== FREE_COLOUR)) {
+        if (arg.slot === 'SIGNAL' || arg.slot === 'LABEL' || arg.slot === 'TAG' || arg.slot === 'ID' || arg.slot === 'SCENE' || arg.slot === 'STYLE' || (arg.slot === 'COLOR' && !FREE_COLOUR.has(cmd.block.id))) {
           return JSON.stringify(block.getFieldValue(arg.slot) ?? arg.default);
         }
         // "This object" is the owner of the running event, chosen at run time.

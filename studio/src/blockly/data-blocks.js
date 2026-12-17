@@ -16,7 +16,11 @@ export function registerDataBlocks(B, varDropdown) {
     expr('taas_list_empty', 'кураанах тиһик', [], 'Array', list, 'listEmpty'),
     expr('taas_list_new', 'тиһик %1 %2 %3', [value('ITEM0'), value('ITEM1'), value('ITEM2')], 'Array', list, 'listNew'),
     stmt('taas_list_add', '%1 тиһиккэ %2 эп', [value('LIST'), value('VAL')], list, 'listAdd'),
+    stmt('taas_list_insert', '%1 тиһиккэ %2 миэстэҕэ %3 ук', [value('LIST'), value('INDEX', 'Number'), value('VAL')], list, 'listInsert'),
+    stmt('taas_list_remove', '%1 тиһиктэн %2 нүөмэри сот', [value('LIST'), value('INDEX', 'Number')], list, 'listRemove'),
+    stmt('taas_list_clear', '%1 тиһиги ыраастаа', [value('LIST')], list, 'listClear'),
     expr('taas_list_get', '%1 тиһик %2 нүөмэрдээх элэмиэнэ', [value('LIST'), value('INDEX', 'Number')], null, list, 'listGet'),
+    expr('taas_list_index', '%1 тиһиккэ %2 нүөмэрэ', [value('LIST'), value('ITEM')], 'Number', list, 'listIndex'),
     expr('taas_length', '%1 уһуна', [value('VAL')], 'Number', list, 'length'),
     expr('taas_contains', '%1 %2 иһигэр баар', [value('ITEM'), value('LIST')], 'Boolean', list, 'contains'),
     {
@@ -79,8 +83,16 @@ export function installDataGenerator(gen, ORDER, ident) {
     return ['[' + items.join(', ') + ']', ORDER.ATOMIC];
   };
   gen.forBlock['taas_list_add'] = (block, g) => `эп(${v(block, g, 'LIST', ORDER.NONE, '[]')}, ${v(block, g, 'VAL')})\n`;
+  gen.forBlock['taas_list_insert'] = (block, g) =>
+    `ук(${v(block, g, 'LIST', ORDER.NONE, '[]')}, ${v(block, g, 'INDEX')}, ${v(block, g, 'VAL')})\n`;
+  gen.forBlock['taas_list_remove'] = (block, g) =>
+    `сот(${v(block, g, 'LIST', ORDER.NONE, '[]')}, ${v(block, g, 'INDEX')})\n`;
+  gen.forBlock['taas_list_clear'] = (block, g) =>
+    `ыраастаа(${v(block, g, 'LIST', ORDER.NONE, '[]')})\n`;
   gen.forBlock['taas_list_get'] = (block, g) =>
     [`${v(block, g, 'LIST', ORDER.ATOMIC, '[]')}[${v(block, g, 'INDEX')}]`, ORDER.ATOMIC];
+  gen.forBlock['taas_list_index'] = (block, g) =>
+    [`бул_нүөмэр(${v(block, g, 'LIST', ORDER.NONE, '[]')}, ${v(block, g, 'ITEM')})`, ORDER.ATOMIC];
   gen.forBlock['taas_list_set'] = (block, g) =>
     `${ident(block.getFieldValue('NAME'), 'тиһик')}[${v(block, g, 'INDEX')}] = ${v(block, g, 'VAL')}\n`;
   gen.forBlock['taas_length'] = (block, g) => [`уһуна(${v(block, g, 'VAL', ORDER.NONE, '""')})`, ORDER.ATOMIC];

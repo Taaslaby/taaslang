@@ -14,22 +14,44 @@ include!(concat!(env!("OUT_DIR"), "/library_modules.rs"));
 /// compiled modules build synthesis on top of it without hardcoding instruments in core.
 pub const SOUND: &str = "дорҕоон";
 pub const WAVES: [&str; 5] = ["sine", "square", "saw", "triangle", "noise"];
+pub const FILTERS: [&str; 4] = ["off", "lowpass", "highpass", "bandpass"];
 /// Functions of the host module with the fewest and most arguments they take
 /// (`taas check` reads the same table).
-pub const HOST_FUNCTIONS: [(&str, usize, usize); 6] = [
+pub const HOST_FUNCTIONS: [(&str, usize, usize); 10] = [
     ("тон", 6, 8),
     ("сэмпл", 2, 4),
+    ("тыас", 1, 4),
+    ("фильтр", 1, 4),
+    ("голос", 1, 2),
+    ("эффект", 4, 4),
     ("чуумпур", 0, 0),
     ("хатылаа", 1, 1),
     ("көрдөр", 1, 1),
     ("алҕас", 1, 1),
 ];
 const MAX_TONES: usize = 256;
+const MAX_SAMPLES: usize = 512;
 const MAX_PCM_CLIP: usize = 24_000;
 const MAX_PCM_TOTAL: usize = 48_000;
 
 pub fn is_reserved(name: &str) -> bool {
     name == SOUND || MODULES.iter().any(|(module, _)| *module == name)
+}
+
+#[derive(Clone, Copy)]
+struct VoiceFilter {
+    kind: &'static str,
+    cutoff: f64,
+    q: f64,
+    end: f64,
+}
+
+#[derive(Clone, Copy)]
+struct MasterFx {
+    delay_time: f64,
+    feedback: f64,
+    delay_mix: f64,
+    reverb_mix: f64,
 }
 
 struct Tone {
@@ -41,6 +63,9 @@ struct Tone {
     glide: f64,
     attack: Option<f64>,
     release: Option<f64>,
+    filter: Option<VoiceFilter>,
+    detune: f64,
+    voices: u8,
     period: f64,
 }
 
@@ -52,16 +77,48 @@ struct PcmClip {
     period: f64,
 }
 
-#[derive(Default)]
+struct SampleHit {
+    id: String,
+    volume: f64,
+    delay: f64,
+    rate: f64,
+    period: f64,
+}
+
 struct Queue {
     tones: Vec<Tone>,
     pcm: Vec<PcmClip>,
+    samples: Vec<SampleHit>,
     pcm_samples: usize,
     stop: bool,
     /// Sounds queued while this is positive repeat with this period (seconds).
     period: f64,
     /// Request to show or hide the host's signal view.
     scope: Option<bool>,
+    /// Per-voice DSP state inherited by queued tones.
+    filter: Option<VoiceFilter>,
+    detune: f64,
+    voices: u8,
+    /// Master bus FX update emitted once when modified.
+    fx: Option<MasterFx>,
+}
+
+impl Default for Queue {
+    fn default() -> Self {
+        Self {
+            tones: Vec::new(),
+            pcm: Vec::new(),
+            samples: Vec::new(),
+            pcm_samples: 0,
+            stop: false,
+            period: 0.0,
+            scope: None,
+            filter: None,
+            detune: 0.0,
+            voices: 1,
+            fx: None,
+        }
+    }
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
@@ -92,7 +149,12 @@ impl Sound {
         };
         // A repeat group never leaks into the next response of this VM.
         queue.period = 0.0;
-        if (queue.tones.is_empty() && queue.pcm.is_empty() && !queue.stop && queue.scope.is_none())
+        if (queue.tones.is_empty()
+            && queue.pcm.is_empty()
+            && queue.samples.is_empty()
+            && !queue.stop
+            && queue.scope.is_none()
+            && queue.fx.is_none())
             || !json.starts_with('{')
         {
             return json;
@@ -103,6 +165,13 @@ impl Sound {
         }
         if let Some(show) = queue.scope.take() {
             let _ = write!(head, r#""scope":{show},"#);
+        }
+        if let Some(fx) = queue.fx.take() {
+            let _ = write!(
+                head,
+                r#""fx":{{"dt":{},"fb":{},"dm":{},"rm":{}}},"#,
+                fx.delay_time, fx.feedback, fx.delay_mix, fx.reverb_mix
+            );
         }
         if !queue.tones.is_empty() || queue.stop {
             head.push_str(r#""tones":["#);
@@ -117,6 +186,19 @@ impl Sound {
                 );
                 if let (Some(a), Some(r)) = (tone.attack, tone.release) {
                     let _ = write!(head, r#","a":{a},"r":{r}"#);
+                }
+                if let Some(flt) = tone.filter {
+                    let _ = write!(
+                        head,
+                        r#","ft":"{}","fc":{},"fq":{}"#,
+                        flt.kind, flt.cutoff, flt.q
+                    );
+                    if flt.end >= 20.0 {
+                        let _ = write!(head, r#","fe":{}"#, flt.end);
+                    }
+                }
+                if tone.voices > 1 || tone.detune > 0.0 {
+                    let _ = write!(head, r#","dt":{},"vn":{}"#, tone.detune, tone.voices);
                 }
                 if tone.period > 0.0 {
                     let _ = write!(head, r#","p":{}"#, tone.period);
@@ -146,8 +228,30 @@ impl Sound {
             }
             head.push_str("],");
         }
+        if !queue.samples.is_empty() {
+            head.push_str(r#""samples":["#);
+            for (i, hit) in queue.samples.iter().enumerate() {
+                if i > 0 {
+                    head.push(',');
+                }
+                let _ = write!(
+                    head,
+                    r#"{{"id":"{}","v":{},"t":{}"#,
+                    hit.id, hit.volume, hit.delay
+                );
+                if (hit.rate - 1.0).abs() > 1e-6 {
+                    let _ = write!(head, r#","rt":{}"#, hit.rate);
+                }
+                if hit.period > 0.0 {
+                    let _ = write!(head, r#","p":{}"#, hit.period);
+                }
+                head.push('}');
+            }
+            head.push_str("],");
+        }
         queue.tones.clear();
         queue.pcm.clear();
+        queue.samples.clear();
         queue.pcm_samples = 0;
         queue.stop = false;
         json.replace_range(..1, &head);
@@ -200,6 +304,9 @@ fn tone(args: &[Value]) -> Result<Tone, String> {
         glide,
         attack,
         release,
+        filter: None,
+        detune: 0.0,
+        voices: 1,
         period: 0.0,
     })
 }
@@ -253,6 +360,129 @@ fn pcm_clip(args: &[Value]) -> Result<(PcmClip, usize), String> {
     ))
 }
 
+fn sample_hit(args: &[Value]) -> Result<SampleHit, String> {
+    if !(1..=4).contains(&args.len()) {
+        return Err("тыас(имя_звука[, громкость[, задержка[, скорость]]])".into());
+    }
+    let Value::Str(id) = &args[0] else {
+        return Err("тыас: первый аргумент должен быть строкой с именем звука".into());
+    };
+    let valid_id = !id.is_empty()
+        && id.len() <= 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    if !valid_id {
+        return Err("тыас: недопустимый идентификатор звука".into());
+    }
+    let volume = if args.len() >= 2 {
+        number(args, 1, "громкость", 0.0, 1.0)
+            .map_err(|e| e.replacen("тон:", "тыас:", 1))?
+    } else {
+        1.0
+    };
+    let delay = if args.len() >= 3 {
+        number(args, 2, "задержка", 0.0, 60.0)
+            .map_err(|e| e.replacen("тон:", "тыас:", 1))?
+    } else {
+        0.0
+    };
+    let rate = if args.len() == 4 {
+        number(args, 3, "скорость", 0.25, 4.0)
+            .map_err(|e| e.replacen("тон:", "тыас:", 1))?
+    } else {
+        1.0
+    };
+    Ok(SampleHit {
+        id: id.to_string(),
+        volume,
+        delay,
+        rate,
+        period: 0.0,
+    })
+}
+
+fn parse_filter(args: &[Value]) -> Result<Option<VoiceFilter>, String> {
+    if !(1..=4).contains(&args.len()) {
+        return Err("фильтр(тип[, срез[, резонанс[, спад_среза]]])".into());
+    }
+    let kind = match &args[0] {
+        Value::Str(name) => match name.as_str() {
+            "off" | "выкл" => "off",
+            "lowpass" | "нч" => "lowpass",
+            "highpass" | "вч" => "highpass",
+            "bandpass" | "полоса" => "bandpass",
+            _ => {
+                return Err(format!(
+                    "фильтр: тип — один из: {}",
+                    FILTERS.join(", ")
+                ));
+            }
+        },
+        _ => return Err("фильтр: первый аргумент должен быть строкой".into()),
+    };
+    if kind == "off" {
+        return Ok(None);
+    }
+    let cutoff = if args.len() >= 2 {
+        number(args, 1, "срез", 20.0, 20_000.0)
+            .map_err(|e| e.replacen("тон:", "фильтр:", 1))?
+    } else {
+        1800.0
+    };
+    let q = if args.len() >= 3 {
+        number(args, 2, "резонанс", 0.1, 20.0)
+            .map_err(|e| e.replacen("тон:", "фильтр:", 1))?
+    } else {
+        1.0
+    };
+    let end = if args.len() == 4 {
+        let v = number(args, 3, "спад среза", 0.0, 20_000.0)
+            .map_err(|e| e.replacen("тон:", "фильтр:", 1))?;
+        if v != 0.0 && v < 20.0 {
+            return Err("фильтр: спад среза — 0 или частота от 20 Гц".into());
+        }
+        v
+    } else {
+        0.0
+    };
+    Ok(Some(VoiceFilter { kind, cutoff, q, end }))
+}
+
+fn parse_voice(args: &[Value]) -> Result<(f64, u8), String> {
+    if !(1..=2).contains(&args.len()) {
+        return Err("голос(детюн[, голоса])".into());
+    }
+    let detune = number(args, 0, "детюн", 0.0, 120.0)
+        .map_err(|e| e.replacen("тон:", "голос:", 1))?;
+    let voices = if args.len() == 2 {
+        number(args, 1, "голоса", 1.0, 3.0)
+            .map_err(|e| e.replacen("тон:", "голос:", 1))?
+            .round() as u8
+    } else if detune > 0.0 {
+        3
+    } else {
+        1
+    };
+    Ok((detune, voices))
+}
+
+fn parse_fx(args: &[Value]) -> Result<MasterFx, String> {
+    if args.len() != 4 {
+        return Err("эффект(время_эха, отдача, уровень_эха, уровень_реверба)".into());
+    }
+    Ok(MasterFx {
+        delay_time: number(args, 0, "время эха", 0.02, 1.0)
+            .map_err(|e| e.replacen("тон:", "эффект:", 1))?,
+        feedback: number(args, 1, "отдача эха", 0.0, 0.85)
+            .map_err(|e| e.replacen("тон:", "эффект:", 1))?,
+        delay_mix: number(args, 2, "уровень эха", 0.0, 1.0)
+            .map_err(|e| e.replacen("тон:", "эффект:", 1))?,
+        reverb_mix: number(args, 3, "уровень реверба", 0.0, 1.0)
+            .map_err(|e| e.replacen("тон:", "эффект:", 1))?,
+    })
+}
+
 /// Registers the sound host module and every library module in this VM.
 pub fn install(vm: &mut Vm) -> Result<Sound, String> {
     let sound = Sound::default();
@@ -264,6 +494,9 @@ pub fn install(vm: &mut Vm) -> Result<Sound, String> {
             let mut tone = tone(args)?;
             let mut queue = queue.lock().map_err(|_| "Звук недоступен")?;
             tone.period = queue.period;
+            tone.filter = queue.filter;
+            tone.detune = queue.detune;
+            tone.voices = queue.voices;
             if queue.tones.len() >= MAX_TONES {
                 return Err(format!("тон: не более {MAX_TONES} звуков за один шаг"));
             }
@@ -290,6 +523,51 @@ pub fn install(vm: &mut Vm) -> Result<Sound, String> {
     );
     let queue = sound.0.clone();
     exports.insert(
+        "тыас".to_owned(),
+        vm.add_host_fn(&format!("{SOUND}.тыас"), move |_, args| {
+            let mut hit = sample_hit(args)?;
+            let mut queue = queue.lock().map_err(|_| "Звук недоступен")?;
+            hit.period = queue.period;
+            if queue.samples.len() >= MAX_SAMPLES {
+                return Err(format!(
+                    "тыас: не более {MAX_SAMPLES} ударов сэмпла за один шаг"
+                ));
+            }
+            queue.samples.push(hit);
+            Ok(Value::Nil)
+        }),
+    );
+    let queue = sound.0.clone();
+    exports.insert(
+        "фильтр".to_owned(),
+        vm.add_host_fn(&format!("{SOUND}.фильтр"), move |_, args| {
+            let filter = parse_filter(args)?;
+            queue.lock().map_err(|_| "Звук недоступен")?.filter = filter;
+            Ok(Value::Nil)
+        }),
+    );
+    let queue = sound.0.clone();
+    exports.insert(
+        "голос".to_owned(),
+        vm.add_host_fn(&format!("{SOUND}.голос"), move |_, args| {
+            let (detune, voices) = parse_voice(args)?;
+            let mut queue = queue.lock().map_err(|_| "Звук недоступен")?;
+            queue.detune = detune;
+            queue.voices = voices;
+            Ok(Value::Nil)
+        }),
+    );
+    let queue = sound.0.clone();
+    exports.insert(
+        "эффект".to_owned(),
+        vm.add_host_fn(&format!("{SOUND}.эффект"), move |_, args| {
+            let fx = parse_fx(args)?;
+            queue.lock().map_err(|_| "Звук недоступен")?.fx = Some(fx);
+            Ok(Value::Nil)
+        }),
+    );
+    let queue = sound.0.clone();
+    exports.insert(
         "чуумпур".to_owned(),
         vm.add_host_fn(&format!("{SOUND}.чуумпур"), move |_, args| {
             if !args.is_empty() {
@@ -298,7 +576,12 @@ pub fn install(vm: &mut Vm) -> Result<Sound, String> {
             let mut queue = queue.lock().map_err(|_| "Звук недоступен")?;
             queue.tones.clear();
             queue.pcm.clear();
+            queue.samples.clear();
             queue.pcm_samples = 0;
+            queue.filter = None;
+            queue.detune = 0.0;
+            queue.voices = 1;
+            queue.fx = None;
             queue.stop = true;
             Ok(Value::Nil)
         }),
@@ -373,6 +656,8 @@ mod tests {
         assert!(!MODULES.is_empty());
         for (name, _) in MODULES {
             let mut vm = Vm::new(true);
+            let scene = Arc::new(Mutex::new(crate::game::Scene::new()));
+            crate::game::install(&mut vm, &scene);
             install(&mut vm).unwrap();
             let program =
                 taas_bytecode::compile_source(&format!("киллэр \"{name}\" м курдук")).unwrap();
@@ -495,6 +780,85 @@ mod tests {
         assert!(run("с.осциллограф(\"көрдөр\")").starts_with(r#"{"scope":true,"#));
         assert!(run("с.осциллограф(\"кистээ\")").starts_with(r#"{"scope":false,"#));
         assert!(run("с.мелодия_эргит(\"\", 0.25)").contains(r#""ok":false"#));
+    }
+
+    #[test]
+    fn synth_sample_sequencer_schedules_polyphonic_hits_accents_and_loops() {
+        let run = |body: &str| {
+            StudioRuntime::run(&format!("киллэр \"синтез\" с курдук\n{body}"))
+        };
+        let single = run("с.сэмпл_тыас(\"wav_0123456789abcdef\")");
+        assert!(
+            single.contains(r#""ok":true"#)
+                && single.contains(r#""samples":[{"id":"wav_0123456789abcdef","v":0.75,"t":0}]"#),
+            "{single}"
+        );
+        // Empty sequencer is a silent no-op.
+        let empty = run("с.секвенсор(\"\")\nс.секвенсор_эргит(\"\")");
+        assert!(empty.contains(r#""ok":true"#) && !empty.contains(r#""samples""#), "{empty}");
+
+        // Two simultaneous tracks at 120 BPM (1 step = 0.125 s, 8 steps = 1.0 s loop).
+        let looped = run(
+            "с.тэтим(120)\nс.секвенсор_эргит(\"wav_1111111111111111:x...X...|wav_2222222222222222:..x...x.\")",
+        );
+        assert!(looped.contains(r#""ok":true"#), "{looped}");
+        assert_eq!(looped.matches(r#""p":1}"#).count(), 4, "{looped}");
+        assert!(looped.contains(r#""id":"wav_1111111111111111","v":0.585,"t":0,"p":1"#), "{looped}");
+        assert!(looped.contains(r#""id":"wav_1111111111111111","v":0.75,"t":0.5,"p":1"#), "{looped}");
+        assert!(looped.contains(r#""id":"wav_2222222222222222","v":0.585,"t":0.25,"p":1"#), "{looped}");
+
+        // чуумпур clears queued samples too.
+        let stopped = run("с.сэмпл_тыас(\"wav_1111111111111111\")\nс.чуумпур()");
+        assert!(stopped.contains(r#""tones_stop":true"#) && !stopped.contains(r#""samples""#), "{stopped}");
+
+        // Invalid sample ID is rejected by the host.
+        let bad = StudioRuntime::run(&format!("киллэр \"{SOUND}\" д курдук\nд.тыас(\"../bad\")"));
+        assert!(bad.contains(r#""ok":false"#), "{bad}");
+    }
+
+    #[test]
+    fn synth_dsp_filter_unison_fx_arpeggio_and_pitched_swung_sequencer() {
+        let run = |body: &str| {
+            StudioRuntime::run(&format!("киллэр \"синтез\" с курдук\n{body}"))
+        };
+        // All 5 new studio instruments produce filtered/unison tones cleanly.
+        for inst in ["пэд", "лид", "плак", "колокол", "808"] {
+            let out = run(&format!("с.инструмент(\"{inst}\")\nс.нота(\"ля\", 0.4)"));
+            assert!(out.contains(r#""ok":true"#) && out.contains(r#""ft":"#), "{inst}: {out}");
+        }
+        // User filter, unison detune, BPM-synced echo and reverb reach the JSON payload.
+        let fx = run(
+            "с.тэтим(150)\nс.фильтр(\"нч\", 1200, 4.5)\nс.унисон(16)\nс.эхо(35, 45)\nс.реверб(25)\nс.нота(\"до\", 0.3)",
+        );
+        assert!(fx.contains(r#""ok":true"#), "{fx}");
+        assert!(fx.contains(r#""fx":{"dt":0.3,"fb":0.45,"dm":0.35,"rm":0.25}"#), "{fx}");
+        assert!(fx.contains(r#""ft":"lowpass","fc":1200,"fq":4.5"#), "{fx}");
+        assert!(fx.contains(r#""dt":16,"vn":3"#), "{fx}");
+
+        // Arpeggio loop across modes (ping-pong 3-note chord = 4 steps @ 120 BPM = 0.5 s).
+        let arp = run("с.тэтим(120)\nс.свинг(40)\nс.арпеджио_эргит(\"до ми соль\", \"төттөрү\")");
+        assert!(arp.contains(r#""ok":true"#), "{arp}");
+        assert_eq!(arp.matches(r#""p":0.5"#).count(), 4, "{arp}");
+        assert!(arp.contains(r#""t":0.15"#), "expected swung odd step at 0.125 + 0.025: {arp}");
+
+        // Extended sample pattern: ~40 swing + @80,+12 (gain 0.8, +1 octave = rate 2.0).
+        let seq = run("с.тэтим(120)\nс.секвенсор(\"~40|wav_aaaaaaaaaaaaaaaa@80,+12:xX\")");
+        assert!(seq.contains(r#""ok":true"#), "{seq}");
+        assert!(seq.contains(r#""rt":2"#), "expected +12 semitones playbackRate ~2.0: {seq}");
+        assert!(seq.contains(r#""t":0.15"#), "expected swung step 1 at 0.15s: {seq}");
+
+        // Validation catches invalid filter, detune, fx, swing and arp mode.
+        for bad in [
+            "с.фильтр(\"суох\", 1000, 1)",
+            "с.унисон(99)",
+            "с.эхо(120, 40)",
+            "с.реверб(-5)",
+            "с.свинг(80)",
+            "с.арпеджио(\"до ми\", \"суох\")",
+        ] {
+            let out = run(bad);
+            assert!(out.contains(r#""ok":false"#) && out.contains("синтез:"), "{bad}: {out}");
+        }
     }
 
     #[test]

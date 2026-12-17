@@ -92,12 +92,17 @@ function dragHud(item, mode, from, to) {
       ...(item.h != null && { h: item.h }),
     };
   }
+  const minW = item.kind === 'panel' ? 16 : 24;
+  const maxW = Math.min(420, SCREEN.width - item.x);
+  const maxH = Math.min(300, SCREEN.height - item.y);
   if (mode === 'e') {
-    const minW = item.kind === 'button' ? 32 : 24;
-    return { x: item.x, y: item.y, w: clamp(box.w + dx, minW, Math.min(400, SCREEN.width - item.x)), ...(item.h != null && { h: item.h }) };
+    return { x: item.x, y: item.y, w: clamp(box.w + dx, minW, maxW), ...(item.h != null && { h: item.h }) };
   }
   if (mode === 's') {
-    return { x: item.x, y: item.y, w: box.w, h: clamp(box.h + dy, 20, Math.min(120, SCREEN.height - item.y)) };
+    return { x: item.x, y: item.y, w: box.w, h: clamp(box.h + dy, 16, maxH) };
+  }
+  if (mode === 'se') {
+    return { x: item.x, y: item.y, w: clamp(box.w + dx, minW, maxW), h: clamp(box.h + dy, 16, maxH) };
   }
   return null;
 }
@@ -205,7 +210,9 @@ export function mountSpriteGesture({ canvas, picture, current, selected, select,
     if (!drag) {
       const hudHit = moveHud && hitHud(plan.hud, hudPoint(event), true);
       if (hudHit) {
-        canvas.style.cursor = hudHit.mode === 'move' ? 'grab' : hudHit.mode === 'e' ? 'ew-resize' : 'ns-resize';
+        canvas.style.cursor = hudHit.mode === 'move' ? 'grab'
+          : hudHit.mode === 'se' ? 'nwse-resize'
+          : hudHit.mode === 'e' ? 'ew-resize' : 'ns-resize';
         return;
       }
       const p = point(event, plan);

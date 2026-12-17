@@ -20,6 +20,7 @@ pub(crate) enum Registration {
     Click(Value),
     CloneStart(Value),
     Receive(String, Value),
+    KeyPress(String, Value),
     Contact(Target, Value),
 }
 
@@ -87,6 +88,14 @@ pub(crate) fn on_receive(scene: &mut Scene, args: &[Value]) -> Result<Value, Str
         scene,
         &args[0],
         Registration::Receive(name, args[2].clone()),
+    )
+}
+pub(crate) fn on_key(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let key = super::key_name(&args[1])?.to_owned();
+    register(
+        scene,
+        &args[0],
+        Registration::KeyPress(key, args[2].clone()),
     )
 }
 pub(crate) fn on_contact(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
@@ -170,6 +179,13 @@ fn apply(handlers: &mut Handlers, id: u32, registration: &Registration) -> Resul
                 return Err(duplicate(&format!("сообщение «{name}»"), id));
             }
             handlers.receive.push((name.clone(), f.clone()));
+            Ok(())
+        }
+        Registration::KeyPress(key, f) => {
+            if handlers.key_press.iter().any(|(k, _)| k == key) {
+                return Err(duplicate(&format!("клавиша «{key}»"), id));
+            }
+            handlers.key_press.push((key.clone(), f.clone()));
             Ok(())
         }
         Registration::Contact(target, f) => {
@@ -344,8 +360,9 @@ pub(crate) fn advance(
     scene: &Arc<Mutex<Scene>>,
     dt: f64,
     click: Option<u32>,
+    pressed_keys: u32,
 ) -> Result<(), String> {
-    let (action, frames) = {
+    let (action, key_handlers, frames) = {
         let mut scene = scene.lock().map_err(|_| LOCK)?;
         let action = click.and_then(|id| {
             let object = scene.objects.get(id)?;
@@ -355,8 +372,30 @@ pub(crate) fn advance(
         let elapsed = (dt * 1_000_000.0).round() as u32;
         scene.events.tasks.advance(elapsed);
         scene.advance_clips(elapsed);
+        scene.advance_glides(dt);
         for object in scene.objects.iter_mut() {
             object.blink_us = object.blink_us.saturating_sub(elapsed);
+        }
+        let mut key_handlers = Vec::new();
+        if pressed_keys != 0 {
+            let matches_key = |key: &str| {
+                super::KEYS
+                    .iter()
+                    .position(|k| *k == key)
+                    .is_some_and(|bit| (pressed_keys & (1u32 << bit)) != 0)
+            };
+            for (k, f) in &scene.events.stage.key_press {
+                if matches_key(k) {
+                    key_handlers.push((0, f.clone()));
+                }
+            }
+            for object in scene.objects.iter().filter(|o| !o.template) {
+                for (k, f) in &object.handlers.key_press {
+                    if matches_key(k) {
+                        key_handlers.push((object.id, f.clone()));
+                    }
+                }
+            }
         }
         // Select ready frame scripts once, before resuming earlier slices.
         let mut frames = Vec::new();
@@ -373,10 +412,13 @@ pub(crate) fn advance(
                 }
             }
         }
-        (action, frames)
+        (action, key_handlers, frames)
     };
     tasks::resume(vm, scene)?;
     if let Some((id, f)) = action {
+        invoke(vm, scene, id, None, f)?;
+    }
+    for (id, f) in key_handlers {
         invoke(vm, scene, id, None, f)?;
     }
     for (id, f) in frames {

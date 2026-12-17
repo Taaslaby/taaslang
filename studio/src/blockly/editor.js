@@ -9,6 +9,10 @@ import { createProgram } from './program.js';
 import { themeValue } from './theme.js';
 import { registerInkRenderer } from './ink-renderer.js';
 import { syncBookmarks } from './bookmarks.js';
+import { registerVariablesUI, VARIABLES_CATEGORY } from './variables.js';
+import { registerFunctionsUI, FUNCTIONS_CATEGORY } from './functions.js';
+import { registerFoldersUI } from './folders.js';
+import { mountFolderBar } from '../ui/folder-bar.js';
 
 export function mountEditor({ B, runtime, t, display }) {
   applyBlocklyMsg(B, document.documentElement.lang);
@@ -28,6 +32,10 @@ export function mountEditor({ B, runtime, t, display }) {
 
   document.addEventListener('taas:appearance', () => workspace.setTheme(createTaasTheme()));
 
+  registerVariablesUI(B, workspace, t);
+  registerFunctionsUI(B, workspace, t);
+  registerFoldersUI(B, workspace, t);
+  const folderBar = mountFolderBar({ B, workspace, t });
   const edits = createEditActions(B, workspace);
   const palette = mountPalette(document.getElementById('blockly-div'), workspace, t);
   // Language and toolbar changes can resize the workspace without window.resize.
@@ -47,7 +55,8 @@ export function mountEditor({ B, runtime, t, display }) {
   });
   workspace.addChangeListener(event => {
     if (event.isUiEvent) return;
-    const layoutOnly = event.type === B.Events.BLOCK_MOVE && !event.oldParentId && !event.newParentId;
+    const layoutOnly = event.type === 'taas_folders' ||
+      (event.type === B.Events.BLOCK_MOVE && !event.oldParentId && !event.newParentId);
     program.change(layoutOnly);
   });
 
@@ -93,9 +102,18 @@ export function mountEditor({ B, runtime, t, display }) {
 
   function translate() {
     applyBlocklyMsg(B, document.documentElement.lang);
+    const tb = workspace.getToolbox?.();
+    const custom = tb?.getSelectedItem?.()?.getToolboxItemDef?.()?.custom;
+    if (custom === VARIABLES_CATEGORY || custom === FUNCTIONS_CATEGORY) {
+      tb.refreshSelection();
+    }
     palette.translate();
+    folderBar.translate();
     diagnostics.render();
   }
 
-  return { workspace, generator, edits, toolbox: TOOLBOX, load, read: program.read, translate };
+  return {
+    workspace, generator, edits, toolbox: TOOLBOX, load, read: program.read, translate,
+    running: on => folderBar.running(on),
+  };
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blankPixels, box, fillPixels, full, rectPixels, resizePixels, transformPixels,
+import { blankPixels, box, ellipsePixels, fillPixels, outlinePixels, replacePixels, full, linePixels, rectPixels, resizePixels, transformPixels,
   rgbaBytes, rgbaWords } from '../src/project/pixel-grid.js';
 import { PixelDocument, newArt, flatten, MAX_STEPS, MAX_LAYERS } from '../src/pixel/document.js';
 import { encodeArt, readArt, exportPng, importPng } from '../src/pixel/codec.js';
@@ -136,4 +136,87 @@ test('Project PNG: explicit replacement preserves id and name, rejects duplicate
   assert.equal(reopened.get(a.id).record.data, after.data);
   assert.equal(reopened.size, 2);
   registry.dispose(); reopened.dispose();
+});
+
+test('FrameTimeline: frames, duplicate, reorder, onion-skinning, FPS, resizeAll and sprite sheet', async () => {
+  const { FrameTimeline } = await import('../src/pixel/animator.js');
+  const d0 = new PixelDocument(newArt(4, 4, null, 'L1'));
+  const p0 = d0.current.pixels.slice();
+  p0[0] = 0xff0000ff;
+  d0.commit(p0);
+  const tl = new FrameTimeline(d0, 125);
+  assert.equal(tl.length, 1);
+  assert.equal(tl.fps, 8);
+  assert.equal(tl.onionPixels(), null);
+
+  assert.ok(tl.duplicate());
+  assert.equal(tl.length, 2);
+  assert.equal(tl.active, 1);
+  // Modify frame 2 at (3, 3) without mutating frame 1
+  const p1 = tl.doc.current.pixels.slice();
+  p1[15] = 0x00ff00ff;
+  tl.doc.commit(p1);
+  assert.equal(tl.frames[0].doc.current.pixels[15], 0);
+  assert.equal(tl.frames[1].doc.current.pixels[15], 0x00ff00ff);
+
+  // Add blank frame 3 and enable onion-skinning
+  assert.ok(tl.addBlank('L1', 100));
+  assert.equal(tl.length, 3);
+  assert.equal(tl.active, 2);
+  tl.onion = true;
+  const ghost = tl.onionPixels();
+  assert.ok(ghost && (ghost[15] & 255) > 0 && (ghost[0] & 255) > 0);
+
+  // Reorder & FPS & resizeAll
+  assert.ok(tl.move(2, -1));
+  assert.equal(tl.active, 1);
+  assert.ok(tl.setFps(10));
+  assert.equal(tl.frames[0].ms, 100);
+  assert.ok(tl.resizeAll(6, 4, false));
+  assert.deepEqual(tl.frames.map(f => [f.doc.art.width, f.doc.art.height]), [[6, 4], [6, 4], [6, 4]]);
+
+  // Sprite sheet PNG has width = 6 * 3 = 18, height = 4
+  const sheetBlob = await tl.exportSpriteSheet();
+  const sheetArt = await importPng(new Uint8Array(await sheetBlob.arrayBuffer()), 'sheet', fakeBitmap);
+  assert.equal(sheetArt.width, 18);
+  assert.equal(sheetArt.height, 4);
+
+  assert.ok(tl.remove(1));
+  assert.equal(tl.length, 2);
+});
+
+test('Pixel grid: brush size 1–4px, horizontal mirror symmetry, and filled/outline ellipse', () => {
+  const w = 16;
+  const p = blankPixels(w, w);
+  // 3px brush + horizontal mirror at (3, 4) paints both left & mirrored right 3x3 blocks
+  linePixels(p, { x: 3, y: 4 }, { x: 3, y: 4 }, red, w, null, 3, true);
+  assert.equal(p[4 * w + 3], red);
+  assert.equal(p[3 * w + 2], red);
+  assert.equal(p[4 * w + (w - 1 - 3)], red);
+  assert.equal(p[3 * w + (w - 1 - 2)], red);
+
+  // Outline ellipse leaves interior hollow; filled ellipse fills center
+  const eOutline = blankPixels(w, w);
+  ellipsePixels(eOutline, { x: 2, y: 2 }, { x: 13, y: 13 }, blue, w, null, false, false);
+  assert.equal(eOutline[7 * w + 7], 0, 'outline ellipse interior should stay transparent');
+  assert.equal(eOutline[2 * w + 7], blue, 'top edge should be painted');
+
+  const eFilled = blankPixels(w, w);
+  ellipsePixels(eFilled, { x: 2, y: 2 }, { x: 13, y: 13 }, blue, w, null, true, false);
+  assert.equal(eFilled[7 * w + 7], blue, 'filled ellipse center should be painted');
+});
+
+test('Pixel grid: one-click sprite outline and replace-colour-everywhere stay inside the selection', () => {
+  const w = 6, p = blankPixels(w, w);
+  p[2 * w + 2] = red; p[2 * w + 3] = red; p[5 * w + 5] = red;
+  const rim = outlinePixels(p, w, blue);
+  assert.equal(rim[2 * w + 2], red);
+  assert.deepEqual([rim[1 * w + 2], rim[3 * w + 3], rim[2 * w + 1], rim[2 * w + 4], rim[4 * w + 5]], [blue, blue, blue, blue, blue]);
+  assert.equal(rim[1 * w + 1], 0, 'corners stay open: the rim is 4-connected');
+  assert.equal(p[1 * w + 2], 0, 'the source is not mutated');
+  const part = outlinePixels(p, w, blue, { x: 0, y: 0, w: 3, h: 3 });
+  assert.equal(part[1 * w + 2], blue);
+  assert.equal(part[1 * w + 3], 0);
+  replacePixels(rim, 2, 2, 0x00ff00ff, w);
+  assert.deepEqual([rim[2 * w + 2], rim[2 * w + 3], rim[5 * w + 5], rim[1 * w + 2]], [0x00ff00ff, 0x00ff00ff, 0x00ff00ff, blue]);
 });

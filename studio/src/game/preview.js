@@ -17,13 +17,19 @@ export const PREVIEW_STATIC = new Set([
   'taas_game_tag', 'taas_game_costume', 'taas_game_physics', 'taas_game_solid', 'taas_game_hitbox',
   'taas_game_parent', 'taas_game_template',
   'taas_game_hud_text', 'taas_game_hud_bar', 'taas_game_hud_button',
+  'taas_game_hud_panel', 'taas_game_hud_style',
   'taas_game_hud_remove', 'taas_game_hud_clear',
 ]);
 export const PREVIEW_DYNAMIC = new Set([
-  'taas_game_move', 'taas_game_goto', 'taas_game_jump', 'taas_game_face', 'taas_game_send',
+  'taas_game_move', 'taas_game_goto', 'taas_game_step', 'taas_game_glide',
+  'taas_game_point_to', 'taas_game_point_pointer', 'taas_game_bounce_edge',
+  'taas_game_jump', 'taas_game_face', 'taas_game_send',
   'taas_sprite_wear', 'taas_sprite_next_costume', 'taas_sprite_show', 'taas_sprite_hide',
+  'taas_sprite_ghost', 'taas_sprite_front', 'taas_sprite_back',
   'taas_sprite_blink', 'taas_sprite_wait', 'taas_sprite_say', 'taas_game_clone', 'taas_game_delete',
-  'taas_game_turn', 'taas_game_size', 'taas_sprite_animation', 'taas_sprite_animation_stop',
+  'taas_game_stop_all', 'taas_game_timer_reset', 'taas_game_ask',
+  'taas_game_turn', 'taas_game_size', 'taas_sprite_animation', 'taas_sprite_animation_restart',
+  'taas_sprite_animation_speed', 'taas_sprite_animation_frame', 'taas_sprite_animation_stop',
   'taas_game_level_goto',
 ]);
 
@@ -67,7 +73,7 @@ export function layout(state, activeScene) {
   }
   const activeHat = chosenScene ? levelHats.find(b => String(b.fields.SCENE).trim() === chosenScene) : null;
   let background, follow, world = SCREEN, view = SCREEN, autoId = 1000;
-  const objects = new Map(), extras = [], hudMap = new Map();
+  const objects = new Map(), extras = [], hudMap = new Map(), hudStyles = new Map();
   // Scene data comes first, exactly as its generated setup code does (unless viewing a named scene).
   if (scene && !activeHat) {
     world = scene.world;
@@ -231,18 +237,47 @@ export function layout(state, activeScene) {
       case 'taas_game_hud_button': {
         const id = String(b.fields?.ID ?? '').trim();
         const x = value('X'), y = value('Y'), w = value('WIDTH'), h = value('HEIGHT');
-        if (id && valid(x, 0, SCREEN.width) && valid(y, 0, SCREEN.height) && valid(w, 24, 400) && valid(h, 18, 120)) {
+        if (id && valid(x, 0, SCREEN.width) && valid(y, 0, SCREEN.height) && valid(w, 24, 420) && valid(h, 16, 300)) {
           hudMap.set(id, { id, kind: 'button', text: textVal('TEXT', id), x, y, w, h, color: '#2c6f65', block: b.id });
         }
         break;
       }
+      case 'taas_game_hud_panel': {
+        const id = String(b.fields?.ID ?? '').trim();
+        const x = value('X'), y = value('Y'), w = value('WIDTH'), h = value('HEIGHT');
+        const col = textVal('COLOR', '#191920');
+        if (id && valid(x, 0, SCREEN.width) && valid(y, 0, SCREEN.height) && valid(w, 16, 420) && valid(h, 16, 300)) {
+          hudMap.set(id, { id, kind: 'panel', x, y, w, h, color: /^#[0-9a-fA-F]{6}$/.test(col) ? col.toLowerCase() : '#191920', block: b.id });
+        }
+        break;
+      }
+      case 'taas_game_hud_style': {
+        const id = String(b.fields?.ID ?? '').trim();
+        if (!id) break;
+        const bg = textVal('BG', '');
+        const fg = textVal('FG', '');
+        const radius = value('RADIUS'), font = value('FONT'), border = value('BORDER'), alpha = value('ALPHA');
+        const style = String(b.fields?.STYLE ?? 'solid');
+        hudStyles.set(id, {
+          styleBlock: b.id,
+          ...(bg && /^#[0-9a-fA-F]{6}$/.test(bg) && { bg: bg.toLowerCase() }),
+          ...(fg && /^#[0-9a-fA-F]{6}$/.test(fg) && { fg: fg.toLowerCase() }),
+          ...(valid(radius, 0, 40) && { radius }),
+          ...(valid(font, 8, 36) && { font }),
+          ...(valid(border, 0, 8) && { border }),
+          ...(valid(alpha, 0, 100) && { alpha }),
+          ...(['solid', 'pixel', 'outline', 'glass'].includes(style) && { style }),
+        });
+        break;
+      }
       case 'taas_game_hud_remove': {
         const id = String(b.fields?.ID ?? '').trim();
-        if (id) hudMap.delete(id);
+        if (id) { hudMap.delete(id); hudStyles.delete(id); }
         break;
       }
       case 'taas_game_hud_clear':
         hudMap.clear();
+        hudStyles.clear();
         break;
       case 'taas_game_say': case 'taas_game_sound':
       case 'taas_game_level_goto':
@@ -269,7 +304,7 @@ export function layout(state, activeScene) {
     ...(o.parent && { parent: o.parent }), ...(o.angle && { angle: o.angle }), ...(o.scale && { scale: o.scale }),
     ...(ghost(o) && { template: true }),
   }));
-  const hud = [...hudMap.values()];
+  const hud = [...hudMap.values()].map(h => ({ ...h, ...(hudStyles.get(h.id) || {}) }));
   return {
     start: start?.id,
     items,

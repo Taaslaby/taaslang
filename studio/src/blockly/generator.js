@@ -1,4 +1,3 @@
-import { STORY_BLOCKS, installStoryGenerator } from '../story/blocks.js';
 import { GAME_BLOCKS, GAME_NAME, installGameGenerator, isSceneHat, isSpriteHat } from '../modules/game.js';
 import { extractBlockStem, sakhaAblativeSuffix } from '../lang/morphology.js';
 import { BlockSourceMap } from './source-map.js';
@@ -8,7 +7,7 @@ import { actorReferences } from './actor-refs.js';
 import { sceneOf } from '../game/scene-store.js';
 import { callSlots } from './function-calls.js';
 import { installDataGenerator } from './data-blocks.js';
-import { installLibraryGenerator } from '../modules/library.js';
+import { installLibraryGenerator, libraryModuleOf } from '../modules/library.js';
 
 import { moduleGenerators } from '../modules/registry.js';
 
@@ -138,7 +137,6 @@ export function createTaasGenerator() {
   gen.forBlock['taas_func_call_stmt'] = (block, g) => call(block, g) + '\n';
 
   installGameGenerator(gen, ORDER);
-  installStoryGenerator(gen, escapeTaasString);
 
   gen.forBlock['taas_if'] = (block, g) => {
     const cond = g.valueToCode(block, 'COND', ORDER.NONE) || 'сымыйа';
@@ -161,6 +159,13 @@ export function createTaasGenerator() {
     return `өскөтүн ${cond} буоллаҕына {\n${thenBody}} атыннык {\n${elseBody}}\n`;
   };
 
+  gen.forBlock['taas_repeat_times'] = (block, g) => {
+    g.repeatIndex = (g.repeatIndex ?? 0) + 1;
+    const n = g.valueToCode(block, 'TIMES', ORDER.ADD) || '1';
+    const body = g.statementToCode(block, 'BODY');
+    return `хас _хат${g.repeatIndex} иһигэр 1..=(${n}) {\n${body}}\n`;
+  };
+
   gen.forBlock['taas_for_range'] = (block, g) => {
     const variable = sanitizeIdent(block.getFieldValue('VAR'), 'i');
     const fromBlock = block.getInputTargetBlock('FROM');
@@ -175,6 +180,12 @@ export function createTaasGenerator() {
     const cond = g.valueToCode(block, 'COND', ORDER.NONE) || 'сымыйа';
     const body = g.statementToCode(block, 'BODY');
     return `${cond} тухары {\n${body}}\n`;
+  };
+
+  gen.forBlock['taas_repeat_until'] = (block, g) => {
+    const cond = g.valueToCode(block, 'COND', ORDER.POSTFIX_NOT) || 'кырдьык';
+    const body = g.statementToCode(block, 'BODY');
+    return `(${cond}) буолбатах тухары {\n${body}}\n`;
   };
 
   gen.forBlock['taas_break'] = () => 'тохтоо\n';
@@ -335,7 +346,8 @@ function definitionArities(topBlocks, allBlocks) {
 // Emit only referenced animation tables. The Taas program contains stable
 // asset IDs and timings, never filenames, PCM, pixels, or a second clock.
 function animationSetup(workspace, allBlocks) {
-  const used = new Set(allBlocks.filter(block => block.type === 'taas_sprite_animation' &&
+  const used = new Set(allBlocks.filter(block =>
+    (block.type === 'taas_sprite_animation' || block.type === 'taas_sprite_animation_restart') &&
     block.isEnabled() && !block.getInheritedDisabled()).map(block => block.getFieldValue('ANIMATION')));
   if (!used.size) return '';
   const lines = [];
@@ -358,9 +370,9 @@ export function generateTaasProgram(workspace, generator, allBlocks = workspace.
   const map = new BlockSourceMap();
   generator.sourceMap = map;
   try {
-    const { usesGame, usesStory, code, callIssues } = emit(topBlocks, generator, allBlocks, true);
+    const { usesGame, code, callIssues } = emit(topBlocks, generator, allBlocks, true);
     const ignored = topBlocks.filter(b => b.outputConnection && b.isEnabled() && !b.isShadow()).map(b => b.id);
-    return { usesGame, usesStory, ...map.finish(code), ignored, callIssues };
+    return { usesGame, ...map.finish(code), ignored, callIssues };
   } finally {
     generator.sourceMap = null;
   }
@@ -369,19 +381,16 @@ export function generateTaasProgram(workspace, generator, allBlocks = workspace.
 function emit(topBlocks, generator, allBlocks, collectIssues = false) {
   generator.taasDefinedFns = collectIssues ? definitionArities(topBlocks, allBlocks) : null;
   generator.taasCallIssues = collectIssues ? [] : null;
-  const usesStory = allBlocks.some(b => STORY_BLOCKS.includes(b.type) && b.isEnabled() && !b.getInheritedDisabled());
-  // An empty tick hat is supplied on a blank sheet. It cannot turn a
-  // story into a game. Outside story mode preserve legacy generation.
-  const blankTick = b => usesStory && b.type === 'taas_on_tick' && !b.getInputTargetBlock('BODY');
   const scene = generator.taasScene ?? '';
-  const usesGame = !!scene || allBlocks.some(b => GAME_BLOCKS.has(b.type) && !blankTick(b));
-  generator.storyIndex = 0;
+  const usesGame = !!scene || allBlocks.some(b =>
+    GAME_BLOCKS.has(b.type) || libraryModuleOf(b.type)?.needs?.includes(GAME_NAME));
   generator.signalIndex = 0;
   generator.sceneIndex = 0;
   generator.hudBtnIndex = 0;
+  generator.repeatIndex = 0;
   generator.taasHoisted = [];
   generator.taasModules = new Map();
-  generator.taasUsedAliases = new Set(['о', 'к']);
+  generator.taasUsedAliases = new Set(['о']);
   for (const block of allBlocks) {
     for (const field of ['NAME', 'PARAMS', 'VAR']) {
       const text = block.getFieldValue(field);
@@ -397,7 +406,7 @@ function emit(topBlocks, generator, allBlocks, collectIssues = false) {
   const otherParts = [];
 
   for (const block of topBlocks) {
-    if (!block.isEnabled() || blankTick(block)) continue;
+    if (!block.isEnabled()) continue;
     if (block.outputConnection) continue;
     const missing = generator.taasOrphans.get(block.id);
     if (missing) {
@@ -422,7 +431,6 @@ function emit(topBlocks, generator, allBlocks, collectIssues = false) {
   if (usesGame) {
     sections.push('киллэр "' + GAME_NAME + '" о курдук');
   }
-  if (usesStory) sections.push('киллэр "кэпсээн" к курдук');
   for (const [name, alias] of generator.taasModules) {
     sections.push('киллэр ' + JSON.stringify(name) + ' ' + alias + ' курдук');
   }
@@ -436,7 +444,7 @@ function emit(topBlocks, generator, allBlocks, collectIssues = false) {
   if (tickParts.length) sections.push(tickParts.join('\n\n'));
 
   return {
-    usesGame, usesStory, ...(collectIssues && { callIssues: generator.taasCallIssues }),
+    usesGame, ...(collectIssues && { callIssues: generator.taasCallIssues }),
     code: sections.join('\n\n') + (sections.length ? '\n' : ''),
   };
 }

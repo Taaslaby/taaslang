@@ -47,7 +47,8 @@ export function mountInk(v, t) {
   };
 }
 
-export function mountLayers(v, doc, { t, operate }) {
+export function mountLayers(v, source, { t, operate }) {
+  const doc = () => (typeof source === 'function' ? source() : source);
   function tab(layers) {
     v.side.toggleAttribute('data-layers', layers);
     v.coloursTab.setAttribute('aria-pressed', String(!layers));
@@ -58,28 +59,29 @@ export function mountLayers(v, doc, { t, operate }) {
   v.coloursTab.onclick = () => tab(false);
   tab(false);
   for (const [b, callback] of [
-    [v.add, () => doc.add(t('pixelLayer') + ' ' + (doc.art.layers.length + 1))],
-    [v.duplicate, () => doc.add((doc.current.name + ' +').slice(0, 48).trim(), true)],
-    [v.remove, () => doc.remove()], [v.up, () => doc.reorder(1)], [v.down, () => doc.reorder(-1)],
+    [v.add, () => doc().add(t('pixelLayer') + ' ' + (doc().art.layers.length + 1))],
+    [v.duplicate, () => doc().add((doc().current.name + ' +').slice(0, 48).trim(), true)],
+    [v.remove, () => doc().remove()], [v.up, () => doc().reorder(1)], [v.down, () => doc().reorder(-1)],
   ]) b.onclick = () => operate(callback);
-  v.opacity.onchange = () => operate(() => doc.opacity(v.opacity.valueAsNumber));
+  v.opacity.onchange = () => operate(() => doc().opacity(v.opacity.valueAsNumber));
   v.layerName.onchange = () => {
-    operate(() => doc.rename(v.layerName.value.trim()));
-    v.layerName.value = doc.current.name;
+    operate(() => doc().rename(v.layerName.value.trim()));
+    v.layerName.value = doc().current.name;
   };
   function row(layer, index) {
-    const enabled = index === doc.art.active;
+    const d = doc();
+    const enabled = index === d.art.active;
     const li = el('div', 'px-row');
     const name = control(layer.name, null, layer.name);
     name.dataset.layer = index;
     name.setAttribute('aria-pressed', String(enabled));
     const box = el('canvas');
-    box.width = doc.art.width; box.height = doc.art.height;
+    box.width = d.art.width; box.height = d.art.height;
     box.setAttribute('aria-hidden', 'true');
-    paintPixels(box.getContext('2d'), layer.pixels, doc.art.width);
+    paintPixels(box.getContext('2d'), layer.pixels, d.art.width);
     name.prepend(box);
     name.onclick = () => {
-      operate(() => doc.select(index));
+      operate(() => doc().select(index));
       v.list.querySelector('[data-layer="' + index + '"]')?.focus({ preventScroll: true });
     };
     const eye = control(t('pixelVisible') + ': ' + layer.name, layer.visible ? 'eye' : 'off');
@@ -87,14 +89,14 @@ export function mountLayers(v, doc, { t, operate }) {
     eye.classList.add('ui-btn--quiet');
     eye.setAttribute('aria-pressed', String(layer.visible));
     eye.onclick = () => {
-      operate(() => { doc.select(index); return doc.toggle(); });
+      operate(() => { doc().select(index); return doc().toggle(); });
       v.list.querySelector('[data-visible="' + index + '"]')?.focus({ preventScroll: true });
     };
     li.append(name, eye);
     return li;
   }
   function revealActive() {
-    const selected = v.list.querySelector('[data-layer="' + doc.art.active + '"]');
+    const selected = v.list.querySelector('[data-layer="' + doc().art.active + '"]');
     if (!selected || !v.list.clientHeight) return;
     const rect = selected.getBoundingClientRect(), view = v.list.getBoundingClientRect();
     if (rect.top < view.top) v.list.scrollTop += rect.top - view.top;
@@ -102,8 +104,9 @@ export function mountLayers(v, doc, { t, operate }) {
   }
   let previous, active;
   return function refresh() {
-    const { layers } = doc.art;
-    const current = doc.art.active;
+    const d = doc();
+    const { layers } = d.art;
+    const current = d.art.active;
     if (previous !== layers || active !== current) {
       v.list.replaceChildren(...layers.map(row).reverse());
       if (active !== current || previous?.length !== layers.length) {
@@ -115,7 +118,7 @@ export function mountLayers(v, doc, { t, operate }) {
     v.remove.disabled = layers.length === 1;
     v.up.disabled = current === layers.length - 1;
     v.down.disabled = current === 0;
-    v.opacity.value = doc.current.opacity;
-    v.layerName.value = doc.current.name;
+    v.opacity.value = d.current.opacity;
+    v.layerName.value = d.current.name;
   };
 }

@@ -1,6 +1,8 @@
+import { SCRIPT_DRAG_MIME } from './folder-bar.js';
+
 // A view of the existing workspace, not a second store. Nested lists and
 // real buttons keep Tab/Enter, native focus and screen reader semantics.
-export function mountSceneTree({ t, icon, choose, reveal, reparent }) {
+export function mountSceneTree({ t, icon, choose, reveal, reparent, openFolder, moveToFolder, createFolder }) {
   const root = document.getElementById('scene-tree');
   let signature, owner, script;
   const collapsed = new Set(); // This project's view only. Never written to workspace.scene.
@@ -46,6 +48,12 @@ export function mountSceneTree({ t, icon, choose, reveal, reparent }) {
     heading.append(toggle);
     for (const row of rows) {
       const button = entry(list, row.label, 'treeBlock', row.id).firstElementChild;
+      button.draggable = true;
+      if (row.folderName && !key.startsWith('folder-')) {
+        const chip = element('span', 'tree-folder-badge', row.folderName);
+        chip.style.setProperty('--folder-color', row.folderColor);
+        button.append(chip);
+      }
       if (!row.warning) continue;
       button.dataset.orphan = 'true';
       button.title = row.warning;
@@ -57,14 +65,24 @@ export function mountSceneTree({ t, icon, choose, reveal, reparent }) {
   root.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button || root.inert) return;
-    if (button.dataset.group) expand(button, button.getAttribute('aria-expanded') !== 'true');
+    if (button.dataset.treeNewFolder) createFolder?.(button);
+    else if (button.dataset.group) expand(button, button.getAttribute('aria-expanded') !== 'true');
+    else if (button.dataset.treeFolder) openFolder?.(button.dataset.treeFolder);
     else if (button.dataset.treeBlock) reveal(button.dataset.treeBlock);
     else choose(Number(button.dataset.treeOwner));
   });
   // Scene objects can be dragged onto another object (child) or onto the
-  // list heading (root). Blocks-only objects are not part of the tree data.
-  let dragged;
+  // list heading (root). Scripts can be dragged onto folders (in tree or bar).
+  let dragged, draggedScript;
   root.addEventListener('dragstart', event => {
+    const scriptBtn = event.target.closest?.('[data-tree-block][draggable="true"]');
+    if (scriptBtn && !root.inert) {
+      draggedScript = scriptBtn.dataset.treeBlock;
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData(SCRIPT_DRAG_MIME, draggedScript);
+      event.dataTransfer.setData('text/plain', draggedScript);
+      return;
+    }
     const button = event.target.closest?.('[data-tree-owner][draggable="true"]');
     if (!button || root.inert) return event.preventDefault();
     dragged = Number(button.dataset.treeOwner);
@@ -72,10 +90,43 @@ export function mountSceneTree({ t, icon, choose, reveal, reparent }) {
     event.dataTransfer.setData('text/plain', String(dragged));
   });
   const target = event => event.target.closest?.('[data-tree-owner][draggable="true"], .tree-heading');
+  const folderDropTarget = event => event.target.closest?.('[data-tree-folder-drop]');
+  let overFolderEl = null;
+  const clearOverFolder = () => {
+    overFolderEl?.classList.remove('is-drop-target');
+    overFolderEl = null;
+  };
   root.addEventListener('dragover', event => {
+    if (draggedScript || event.dataTransfer?.types?.includes(SCRIPT_DRAG_MIME)) {
+      const fHit = folderDropTarget(event);
+      if (fHit) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        if (overFolderEl !== fHit) {
+          clearOverFolder();
+          overFolderEl = fHit;
+          overFolderEl.classList.add('is-drop-target');
+        }
+        return;
+      }
+      clearOverFolder();
+    }
     if (dragged != null && target(event)) event.preventDefault();
   });
+  root.addEventListener('dragleave', event => {
+    if (overFolderEl && !overFolderEl.contains(event.relatedTarget)) clearOverFolder();
+  });
   root.addEventListener('drop', event => {
+    const fHit = folderDropTarget(event);
+    clearOverFolder();
+    const bid = draggedScript || event.dataTransfer?.getData(SCRIPT_DRAG_MIME);
+    if (bid && fHit) {
+      event.preventDefault();
+      const fid = fHit.dataset.treeFolderDrop;
+      moveToFolder?.(bid, fid === 'unfiled' ? null : fid);
+      draggedScript = undefined;
+      return;
+    }
     const into = target(event);
     if (dragged == null || !into) return;
     event.preventDefault();
@@ -83,7 +134,7 @@ export function mountSceneTree({ t, icon, choose, reveal, reparent }) {
     if (parent !== dragged) reparent?.(dragged, parent);
     dragged = undefined;
   });
-  root.addEventListener('dragend', () => { dragged = undefined; });
+  root.addEventListener('dragend', () => { dragged = undefined; draggedScript = undefined; clearOverFolder(); });
 
   root.addEventListener('keydown', event => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
@@ -120,15 +171,67 @@ export function mountSceneTree({ t, icon, choose, reveal, reparent }) {
     else if (rect.bottom > bounds.bottom) panel.scrollTop += rect.bottom - bounds.bottom;
   }
 
-  function update(items, scripts, reset = false) {
+  function update(items, scripts, reset = false, folders = []) {
     // Movement and most field edits don't change this outline. Never rebuild it
     // on selection, a pointermove, or a runtime frame.
-    const next = JSON.stringify([items, scripts, t('spriteList')]);
+    const next = JSON.stringify([items, scripts, folders, t('spriteList'), t('foldersHeading')]);
     if (signature === next && !reset) return;
     signature = next;
     if (reset) collapsed.clear();
     root.setAttribute('aria-label', t('tabScene'));
     const children = document.createDocumentFragment();
+    if (folders.length) {
+      const box = element('li', 'tree-folders');
+      const head = element('div', 'tree-folders-head');
+      head.append(element('span', 'tree-heading', t('foldersHeading') + ' · ' + folders.length));
+      if (createFolder) {
+        const addBtn = element('button', 'ui-btn ui-btn--panel ui-btn--compact tree-folder-add', '+');
+        addBtn.type = 'button';
+        addBtn.dataset.treeNewFolder = 'true';
+        addBtn.title = t('folderCreateTitle');
+        addBtn.setAttribute('aria-label', t('folderCreateTitle'));
+        head.append(addBtn);
+      }
+      box.append(head);
+      const list = element('ul', 'tree-folder-list');
+      for (const f of folders) {
+        const node = element('li', 'tree-folder-node');
+        node.dataset.treeFolderDrop = f.id;
+        const line = element('div', 'tree-line tree-folder-line');
+        const btn = element('button', 'ui-btn ui-btn--panel ui-btn--compact tree-folder-btn');
+        btn.type = 'button';
+        btn.dataset.treeFolder = f.id;
+        btn.title = f.name;
+        const dot = element('span', 'folder-dot');
+        dot.style.setProperty('--folder-color', f.color);
+        btn.append(dot, element('span', null, f.name));
+        line.append(btn);
+        node.append(line);
+        const fRows = scripts.filter(s => s.folder === f.id);
+        if (fRows.length) {
+          group(node, 'folder-' + f.id, t('scopeScripts'), fRows, line);
+        } else {
+          line.append(element('span', 'tree-folder-empty', '0'));
+        }
+        list.append(node);
+      }
+      const unfiledRows = scripts.filter(s => !s.folder);
+      if (unfiledRows.length) {
+        const unode = element('li', 'tree-folder-node');
+        unode.dataset.treeFolderDrop = 'unfiled';
+        const uline = element('div', 'tree-line tree-folder-line');
+        const ubtn = element('button', 'ui-btn ui-btn--panel ui-btn--compact tree-folder-btn');
+        ubtn.type = 'button';
+        ubtn.dataset.treeFolder = 'unfiled';
+        ubtn.append(element('span', null, t('folderUnfiled')));
+        uline.append(ubtn);
+        unode.append(uline);
+        group(unode, 'folder-unfiled', t('scopeScripts'), unfiledRows, uline);
+        list.append(unode);
+      }
+      box.append(list);
+      children.append(box);
+    }
     for (const key of ['scene', 'orphans']) {
       const rows = scripts.filter(s => s.group === key);
       if (!rows.length) continue;

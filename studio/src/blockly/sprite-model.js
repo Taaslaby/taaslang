@@ -8,7 +8,6 @@ import { MAX_ITEMS } from '../game/sprites.js';
 
 const builtin = key => key === 'default' || key === COIN || foxSkin(key);
 import { GAME_BLOCKS, isSpriteHat } from '../modules/game.js';
-import { STORY_BLOCKS } from '../story/blocks.js';
 import { inWorld, layout } from '../game/preview.js';
 
 const enabled = b => b.isEnabled() && !b.getInheritedDisabled();
@@ -22,8 +21,7 @@ export function spriteModel(B, workspace, activeScene) {
   const setup = blocks.length === 1 && blocks[0].type === 'taas_on_start' && enabled(blocks[0]);
   const state = B.serialization.workspaces.save(workspace);
   const hasScene = !!state.scene;
-  if (blocks.some(b => STORY_BLOCKS.includes(b.type) && enabled(b)) ||
-      (!setup && !hasScene && !blocks.some(b => isSpriteHat(b) || (GAME_BLOCKS.has(b.type) && enabled(b))))) return null;
+  if (!setup && !hasScene && !blocks.some(b => isSpriteHat(b) || (GAME_BLOCKS.has(b.type) && enabled(b)))) return null;
   // A default scene with no objects is omitted from a bundle. Remaining
   // game hats still have an editable empty stage, not a dynamic layout.
   state.scene ??= sceneOf(workspace);
@@ -70,7 +68,14 @@ export function appendHud(B, workspace, kind, activeScene) {
     if (kind === 'button') {
       const id = nextId('тимэх');
       return append(B, workspace, container, 'taas_game_hud_button', { ID: id }, null, {
-        TEXT: txtShadow('Оонньоо!'), X: numShadow(150), Y: numShadow(130 + offset), WIDTH: numShadow(120), HEIGHT: numShadow(36),
+        TEXT: txtShadow('Оонньоо!'), X: numShadow(140), Y: numShadow(124 + offset), WIDTH: numShadow(140), HEIGHT: numShadow(38),
+      });
+    }
+    if (kind === 'panel') {
+      const id = nextId('панель');
+      const colShadow = TEXT => ({ shadow: { type: 'taas_colour', fields: { TEXT } } });
+      return append(B, workspace, container, 'taas_game_hud_panel', { ID: id }, null, {
+        X: numShadow(24), Y: numShadow(186), WIDTH: numShadow(372), HEIGHT: numShadow(96), COLOR: colShadow('#191920'),
       });
     }
     return null;
@@ -191,32 +196,97 @@ export function editSprite(B, workspace, before, change) {
   }
   if (change.kind === 'hud-remove') {
     const block = change.block && workspace.getBlockById(change.block);
-    const allowed = ['taas_game_hud_text', 'taas_game_hud_bar', 'taas_game_hud_button'];
+    const allowed = ['taas_game_hud_text', 'taas_game_hud_bar', 'taas_game_hud_button', 'taas_game_hud_panel'];
     if (!block || !allowed.includes(block.type)) return false;
-    return grouped(B, () => { block.dispose(true); return true; });
+    const id = String(block.getFieldValue('ID') ?? '').trim();
+    const root = block.getRootBlock();
+    const styleBlock = id && root.getDescendants(false).find(b =>
+      b.type === 'taas_game_hud_style' && String(b.getFieldValue('ID') ?? '').trim() === id);
+    return grouped(B, () => {
+      if (styleBlock) styleBlock.dispose(true);
+      block.dispose(true);
+      return true;
+    });
   }
   if (change.kind === 'hud') {
     const { block: blockId, next } = change;
     const block = blockId && workspace.getBlockById(blockId);
-    const allowed = ['taas_game_hud_text', 'taas_game_hud_bar', 'taas_game_hud_button'];
+    const allowed = ['taas_game_hud_text', 'taas_game_hud_bar', 'taas_game_hud_button', 'taas_game_hud_panel'];
     if (!block || !allowed.includes(block.type) || !next) return false;
     const slots = [];
     if (next.x != null) slots.push(['X', Math.round(next.x)]);
     if (next.y != null) slots.push(['Y', Math.round(next.y)]);
-    if (block.type === 'taas_game_hud_bar' || block.type === 'taas_game_hud_button') {
+    if (block.type === 'taas_game_hud_bar' || block.type === 'taas_game_hud_button' || block.type === 'taas_game_hud_panel') {
       if (next.w != null) slots.push(['WIDTH', Math.round(next.w)]);
     }
-    if (block.type === 'taas_game_hud_button' && next.h != null) {
+    if ((block.type === 'taas_game_hud_button' || block.type === 'taas_game_hud_panel') && next.h != null) {
       slots.push(['HEIGHT', Math.round(next.h)]);
     }
     const fields = slots.map(([slot, val]) => [block.getInputTargetBlock(slot), val]);
     if (fields.some(([target, val]) => target?.type !== 'taas_number' || !Number.isFinite(val))) return false;
     const textTarget = next.text != null ? block.getInputTargetBlock('TEXT') : null;
     if (next.text != null && textTarget?.type !== 'taas_text') return false;
+    const styleKeys = ['bg', 'fg', 'radius', 'font', 'border', 'alpha', 'style'];
+    const wantsStyle = styleKeys.some(k => next[k] != null);
     return grouped(B, () => {
       for (const [target, val] of fields) target.setFieldValue(val, 'NUM');
       if (textTarget) textTarget.setFieldValue(String(next.text), 'TEXT');
       if (next.color != null && block.type === 'taas_game_hud_bar') block.setFieldValue(next.color, 'COLOR');
+      if (next.bg != null && block.type === 'taas_game_hud_panel') {
+        const c = block.getInputTargetBlock('COLOR');
+        if (c && (c.type === 'taas_colour' || c.type === 'taas_text')) c.setFieldValue(next.bg, 'TEXT');
+      }
+      if (wantsStyle) {
+        const id = String(block.getFieldValue('ID') ?? '').trim();
+        const root = block.getRootBlock();
+        let sb = root.getDescendants(false).find(b =>
+          b.type === 'taas_game_hud_style' && String(b.getFieldValue('ID') ?? '').trim() === id);
+        const cur = plan?.hud?.find(h => h.block === block.id) || {};
+        const vals = {
+          bg: next.bg ?? cur.bg ?? cur.color ?? (block.type === 'taas_game_hud_panel' ? '#191920' : '#2c6f65'),
+          fg: next.fg ?? cur.fg ?? '#ffffff',
+          radius: next.radius ?? cur.radius ?? (block.type === 'taas_game_hud_panel' ? 10 : 8),
+          font: next.font ?? cur.font ?? 13,
+          border: next.border ?? cur.border ?? 2,
+          alpha: next.alpha ?? cur.alpha ?? 100,
+          style: next.style ?? cur.style ?? 'solid',
+        };
+        if (!sb) {
+          const num = NUM => ({ shadow: { type: 'taas_number', fields: { NUM } } });
+          const col = TEXT => ({ shadow: { type: 'taas_colour', fields: { TEXT } } });
+          sb = B.serialization.blocks.append({
+            type: 'taas_game_hud_style',
+            fields: { ID: id, STYLE: vals.style },
+            inputs: {
+              BG: col(vals.bg), FG: col(vals.fg),
+              RADIUS: num(vals.radius), FONT: num(vals.font),
+              BORDER: num(vals.border), ALPHA: num(vals.alpha),
+            },
+          }, workspace, { recordUndo: true });
+          const after = block.nextConnection?.targetBlock();
+          if (after) {
+            block.nextConnection.disconnect();
+            sb.nextConnection.connect(after.previousConnection);
+          }
+          block.nextConnection.connect(sb.previousConnection);
+        } else {
+          if (next.style != null) sb.setFieldValue(vals.style, 'STYLE');
+          const setCol = (slot, v) => {
+            const t = sb.getInputTargetBlock(slot);
+            if (t && (t.type === 'taas_colour' || t.type === 'taas_text')) t.setFieldValue(v, 'TEXT');
+          };
+          const setNum = (slot, v) => {
+            const t = sb.getInputTargetBlock(slot);
+            if (t?.type === 'taas_number') t.setFieldValue(Math.round(v), 'NUM');
+          };
+          if (next.bg != null) setCol('BG', vals.bg);
+          if (next.fg != null) setCol('FG', vals.fg);
+          if (next.radius != null) setNum('RADIUS', vals.radius);
+          if (next.font != null) setNum('FONT', vals.font);
+          if (next.border != null) setNum('BORDER', vals.border);
+          if (next.alpha != null) setNum('ALPHA', vals.alpha);
+        }
+      }
       return block;
     });
   }

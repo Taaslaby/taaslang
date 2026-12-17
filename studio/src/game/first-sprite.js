@@ -19,7 +19,6 @@ export function mountFirstSprite({ B, workspace, t, icon, add }) {
 
   function show(empty, records) {
     button.hidden = choice.hidden = !empty;
-    add.classList.toggle('ui-btn--primary', empty);
     add.textContent = empty ? '+ ' + t('spriteAdd') : normal;
     if (!empty) return;
     choice.setAttribute('aria-label', t('spriteLook'));

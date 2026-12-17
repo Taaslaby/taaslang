@@ -63,7 +63,6 @@ fn print_usage() {
     eprintln!("  taas game <файл.taas> — игровой протокол");
     eprintln!("  taas studio [--port 7420] — блочный редактор на Blockly");
     eprintln!("  taas check --game <файл.taas> — проверить игровой скрипт");
-    eprintln!("  taas check --story <файл.taas> — проверить историю Кэпсээн");
     eprintln!("  taas check <файл.taas> — проверить без выполнения");
     eprintln!("  taas module describe оонньуу — описание команд и блоков");
     eprintln!("  taas module build <файл.taas> [-o <файл.taasm>] — собрать модуль");
@@ -168,7 +167,6 @@ fn main() -> process::ExitCode {
             let (input, profile) = match &args[2..] {
                 [input] => (input, check::Profile::Plain),
                 [flag, input] if flag == "--game" => (input, check::Profile::Game),
-                [flag, input] if flag == "--story" => (input, check::Profile::Story),
                 _ => {
                     print_usage();
                     return process::ExitCode::FAILURE;

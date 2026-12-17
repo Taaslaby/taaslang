@@ -1,10 +1,21 @@
 // Same bit order as KEYS in the Rust runtime. Letters are their own keys,
 // so arrows and WASD can steer two different players on one keyboard.
-const KEY_BITS = { Left: 1, Right: 2, Up: 4, Down: 8, Space: 16, W: 32, A: 64, S: 128, D: 256 };
-const KEY_MAP = {
-  ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down',
-  Space: 'Space', KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D',
-};
+const KEY_LIST = [
+  'Left', 'Right', 'Up', 'Down', 'Space', 'W', 'A', 'S', 'D',
+  'E', 'Q', 'R', 'F', 'Z', 'X', 'C', 'Enter', 'Shift',
+  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+];
+export const KEY_BITS = Object.freeze(Object.fromEntries(KEY_LIST.map((k, i) => [k, 1 << i])));
+const KEY_MAP = Object.freeze({
+  ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Space: 'Space',
+  KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D',
+  KeyE: 'E', KeyQ: 'Q', KeyR: 'R', KeyF: 'F', KeyZ: 'Z', KeyX: 'X', KeyC: 'C',
+  Enter: 'Enter', NumpadEnter: 'Enter', ShiftLeft: 'Shift', ShiftRight: 'Shift',
+  Digit0: '0', Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4',
+  Digit5: '5', Digit6: '6', Digit7: '7', Digit8: '8', Digit9: '9',
+  Numpad0: '0', Numpad1: '1', Numpad2: '2', Numpad3: '3', Numpad4: '4',
+  Numpad5: '5', Numpad6: '6', Numpad7: '7', Numpad8: '8', Numpad9: '9',
+});
 
 // Several controls may hold the same direction. Releasing one should not
 // cancel the other. The mask belongs to a game, never to the next Run.
@@ -13,7 +24,7 @@ export function mountStageInput(pick, locate) {
   const canvas = document.getElementById('stage-canvas');
   // Keep the last client position, not a world point: the camera may move
   // under a still cursor, so it is projected again on every step.
-  let press, queued, client;
+  let press, queued, queuedAnswer, client;
   let down = false;
   const buttons = document.querySelectorAll('.pad-btn');
   const held = new Map();
@@ -43,6 +54,7 @@ export function mountStageInput(pick, locate) {
   function reset() {
     disarm();
     queued = undefined;
+    queuedAnswer = undefined;
     client = undefined;
     down = false;
     canvas.style.cursor = '';
@@ -133,6 +145,14 @@ export function mountStageInput(pick, locate) {
       const id = queued;
       queued = undefined;
       return id;
+    },
+    submitAnswer(text) {
+      if (active) queuedAnswer = String(text ?? '').slice(0, 200);
+    },
+    takeAnswer() {
+      const ans = queuedAnswer;
+      queuedAnswer = undefined;
+      return ans;
     },
     enable(on) { active = on; if (!on) reset(); },
   };

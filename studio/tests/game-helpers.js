@@ -167,6 +167,7 @@ export async function checkWorldAndProject(page, { screenshot, bundlePath } = {}
   assert.deepEqual(await snapshot(), before);
   assert.ok(await page.locator('#btn-stop').isDisabled(), 'открытие не запускает программу');
   assert.equal(await coinsLeft(page), 4);
+  await page.locator('#btn-file').click();
   const exported = await download('#btn-download');
   assert.equal(await readFile(await exported.path(), 'utf8'), expected);
   const invalid = structuredClone(file);

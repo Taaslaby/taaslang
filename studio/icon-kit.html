@@ -1,0 +1,782 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Таас — Библиотека Icon Kit (Пиксель 48 + Архив стилей)</title>
+  <link rel="icon" href="assets/taas.svg" type="image/svg+xml" />
+  <script>
+    if (!localStorage.getItem('taas.studio.appearance')) {
+      try { localStorage.setItem('taas.studio.appearance', 'dark'); } catch {}
+    }
+  </script>
+  <script src="src/ui/appearance.js"></script>
+  <link rel="stylesheet" href="styles/tokens.css" />
+  <link rel="stylesheet" href="styles/ui-kit.css" />
+  <link rel="stylesheet" href="styles/dark.css" />
+  <style>
+    :root {
+      --kit-bg: var(--ui-recess);
+      --kit-card: var(--ui-surface);
+      --kit-panel: var(--ui-paper);
+      --kit-line: var(--line);
+      --kit-border: var(--border);
+      --kit-ink: var(--ui-ink);
+      --kit-muted: var(--muted);
+      --kit-gold: #eab64d;
+      --icon-size: 36px;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--kit-bg);
+      color: var(--kit-ink);
+      font: 14px/1.45 var(--font-ui);
+    }
+    [data-appearance="dark"] body {
+      background: radial-gradient(110% 70% at 50% 0%, #171720 0%, #0b0b0e 60%);
+    }
+
+    .kit-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 18px;
+      padding: 12px 24px;
+      background: color-mix(in srgb, var(--kit-panel) 88%, transparent);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--kit-line);
+    }
+    .kit-brand { display: flex; align-items: center; gap: 12px; }
+    .kit-brand img { width: 28px; height: 28px; image-rendering: pixelated; }
+    .kit-brand h1 { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -0.015em; }
+    .kit-brand p { margin: 0; font-size: 12px; color: var(--kit-muted); }
+    .kit-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+    .seg {
+      display: inline-flex;
+      padding: 3px;
+      gap: 2px;
+      background: var(--kit-bg);
+      border: 1px solid var(--kit-line);
+      border-radius: 10px;
+    }
+    .seg button {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--kit-muted);
+      font: 600 12px/1 var(--font-ui);
+      padding: 7px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background-color 120ms, color 120ms, border-color 120ms;
+    }
+    .seg button:hover { color: var(--kit-ink); }
+    .seg button[aria-pressed="true"] {
+      background: var(--kit-card);
+      color: var(--kit-ink);
+      border-color: var(--kit-border);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    }
+    [data-appearance="dark"] .seg button[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--kit-gold) 15%, #1d1c19);
+      border-color: color-mix(in srgb, var(--kit-gold) 52%, var(--kit-border));
+      color: #ffd978;
+    }
+
+    .kit-main {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 24px 24px 64px;
+      display: grid;
+      gap: 28px;
+    }
+
+    /* Live Studio Simulator */
+    .sim-card, .style-section {
+      background: var(--kit-card);
+      border: 1px solid var(--kit-line);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .sim-card { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22); }
+    [data-appearance="dark"] .sim-card {
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 18px 46px rgba(0, 0, 0, 0.45);
+    }
+    [data-appearance="dark"] .style-section {
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 12px 32px rgba(0, 0, 0, 0.34);
+    }
+    .style-section[hidden] { display: none; }
+
+    .sim-head, .style-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 16px;
+      padding: 14px 20px;
+      background: var(--kit-panel);
+      border-bottom: 1px solid var(--kit-line);
+    }
+    .sim-title { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 13px; }
+    .sim-badge {
+      padding: 3px 8px;
+      border-radius: 99px;
+      font: 700 11px/1.2 var(--font-mono);
+      background: color-mix(in srgb, var(--kit-gold) 16%, transparent);
+      color: var(--kit-gold);
+      border: 1px solid color-mix(in srgb, var(--kit-gold) 40%, transparent);
+    }
+    :root:not([data-appearance="dark"]) .sim-badge {
+      color: #87550a;
+      background: #fff2c2;
+      border-color: #d9a93b;
+    }
+    .sim-body {
+      display: grid;
+      grid-template-columns: 92px minmax(0, 1fr) 290px;
+      min-height: 290px;
+    }
+    .sim-rail {
+      background: var(--workspace-tools);
+      border-right: 1px solid var(--kit-line);
+      padding: 8px 6px;
+      display: grid;
+      gap: 5px;
+      align-content: start;
+    }
+    .sim-tab {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      height: 54px;
+      border-radius: 10px;
+      border: 1px solid color-mix(in srgb, var(--swatch) 55%, #cfc5b4);
+      background: color-mix(in srgb, var(--swatch) 28%, #fffdf8);
+      color: #1c1914;
+      cursor: pointer;
+    }
+    .sim-tab.is-active {
+      background: color-mix(in srgb, var(--swatch) 50%, #fffdf8);
+      border-color: var(--deep);
+    }
+    [data-appearance="dark"] .sim-tab {
+      background: color-mix(in srgb, var(--swatch) 8%, #181820);
+      border-color: rgba(255, 255, 255, 0.055);
+      color: #e4dfd3;
+    }
+    [data-appearance="dark"] .sim-tab.is-active {
+      background: color-mix(in srgb, var(--swatch) 22%, #1d1d26);
+      border-color: color-mix(in srgb, var(--swatch) 55%, #323240);
+      color: #f7f3e8;
+    }
+    [data-appearance="dark"] .sim-tab.is-active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      width: 3px;
+      height: 60%;
+      border-radius: 0 3px 3px 0;
+      background: var(--swatch);
+      box-shadow: 0 0 10px color-mix(in srgb, var(--swatch) 80%, transparent);
+    }
+    .sim-tab span {
+      font: 700 9.5px/1.1 var(--font-ui);
+      max-width: 74px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sim-tab .sim-ico {
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      border-radius: 8px;
+      color: var(--deep);
+    }
+    [data-appearance="dark"] .sim-tab .sim-ico { color: var(--swatch); }
+    .sim-tab.style-pixel .sim-ico {
+      background: var(--swatch);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.38), 0 2px 6px color-mix(in srgb, var(--swatch) 30%, transparent);
+    }
+    .sim-canvas {
+      background: var(--workspace-paper);
+      background-image: radial-gradient(var(--workspace-grid) 1px, transparent 1px);
+      background-size: 20px 20px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .sim-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .sim-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--kit-line);
+      background: var(--kit-panel);
+      font: 600 12px/1 var(--font-ui);
+      color: var(--kit-ink);
+    }
+    .sim-chip svg { color: var(--deep); }
+    [data-appearance="dark"] .sim-chip svg { color: var(--swatch); }
+    .sim-chip.is-run {
+      background: linear-gradient(180deg, #ffdb4d 0%, #e5aa20 100%);
+      color: #120f09;
+      border-color: rgba(255, 232, 138, 0.55);
+      font-weight: 800;
+    }
+    .sim-chip.is-run svg { color: #161208 !important; }
+    .sim-chip.is-gold {
+      background: color-mix(in srgb, var(--kit-gold) 14%, var(--kit-panel));
+      border-color: color-mix(in srgb, var(--kit-gold) 48%, var(--kit-line));
+      color: #ffd978;
+    }
+    :root:not([data-appearance="dark"]) .sim-chip.is-gold {
+      color: #7b4e09;
+      background: #fff4cc;
+      border-color: #d9a93b;
+    }
+    .sim-modules { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .sim-mod-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--kit-card);
+      border: 1px solid var(--kit-line);
+      flex: 1 1 160px;
+    }
+    .sim-mod-card strong { display: block; font-size: 13px; }
+    .sim-mod-card small { display: block; font-size: 11px; color: var(--kit-muted); }
+    .sim-right {
+      background: var(--kit-panel);
+      border-left: 1px solid var(--kit-line);
+      padding: 14px;
+      display: grid;
+      gap: 12px;
+      align-content: start;
+    }
+    .sim-stage-box {
+      border-radius: 11px;
+      padding: 14px;
+      background: linear-gradient(180deg, #dff3fa 0%, #c8e5ee 65%, #99c4b8 100%);
+      color: #162230;
+      border: 1px solid var(--kit-line);
+      min-height: 112px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .sim-stage-hud { display: flex; justify-content: space-between; font: 700 11px/1 var(--font-mono); }
+    .sim-stage-hud span { background: rgba(18, 24, 34, 0.85); color: #f4efe3; padding: 4px 8px; border-radius: 6px; }
+    .sim-notes { font-size: 12px; color: var(--kit-muted); line-height: 1.5; }
+    .sim-notes strong { color: var(--kit-ink); }
+    .sim-notes code { font: 11px var(--font-mono); color: var(--kit-gold); }
+    :root:not([data-appearance="dark"]) .sim-notes code { color: #87550a; }
+
+    .styles-grid { display: grid; gap: 24px; }
+    .style-head h2 { margin: 0; font-size: 16px; font-weight: 800; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .style-tag {
+      font: 700 11px/1 var(--font-mono);
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: var(--kit-card);
+      border: 1px solid var(--kit-border);
+      color: var(--kit-muted);
+    }
+    .style-tag.is-active {
+      background: color-mix(in srgb, var(--kit-gold) 18%, var(--kit-card));
+      border-color: color-mix(in srgb, var(--kit-gold) 55%, var(--kit-border));
+      color: #ffd978;
+    }
+    :root:not([data-appearance="dark"]) .style-tag.is-active { color: #7b4e09; background: #fff3c4; }
+    .style-desc { margin: 4px 0 0; font-size: 12.5px; color: var(--kit-muted); max-width: 78ch; }
+    .style-groups { padding: 18px 20px 22px; display: grid; gap: 20px; }
+    .group-label {
+      font: 700 11px/1 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--kit-muted);
+      margin-bottom: 10px;
+    }
+    .icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 10px; }
+    .icon-tile {
+      appearance: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+      padding: 14px 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--kit-line);
+      background: var(--kit-panel);
+      color: var(--kit-ink);
+      cursor: pointer;
+      text-align: center;
+      transition: transform 120ms ease-out, border-color 120ms, background-color 120ms, box-shadow 120ms;
+    }
+    .icon-tile:hover {
+      transform: translateY(-2px);
+      border-color: color-mix(in srgb, var(--swatch, var(--kit-gold)) 55%, var(--kit-border));
+      background: var(--kit-card);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
+    }
+    .icon-stage {
+      width: calc(var(--icon-size) + 18px);
+      height: calc(var(--icon-size) + 18px);
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      color: var(--deep, var(--kit-ink));
+      background: color-mix(in srgb, var(--swatch, #888) 16%, transparent);
+      border: 1px solid color-mix(in srgb, var(--swatch, #888) 32%, transparent);
+    }
+    [data-appearance="dark"] .icon-stage {
+      color: var(--swatch, var(--kit-ink));
+      background: color-mix(in srgb, var(--swatch, #888) 12%, transparent);
+      border-color: color-mix(in srgb, var(--swatch, #888) 26%, transparent);
+    }
+    .icon-stage.is-pixel-pad {
+      background: var(--swatch);
+      border-color: rgba(255, 255, 255, 0.28);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 14px color-mix(in srgb, var(--swatch) 28%, transparent);
+    }
+    .icon-stage.is-jewel-pad { background: transparent; border-color: transparent; }
+    .icon-stage svg { width: var(--icon-size); height: var(--icon-size); display: block; image-rendering: pixelated; }
+    .icon-name { font: 700 12px/1.2 var(--font-ui); }
+    .icon-sub { font: 500 10.5px/1.1 var(--font-mono); color: var(--kit-muted); }
+
+    .compare-table { width: 100%; border-collapse: collapse; }
+    .compare-table th, .compare-table td { padding: 10px 14px; border-bottom: 1px solid var(--kit-line); text-align: center; vertical-align: middle; }
+    .compare-table th { font: 700 11px/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--kit-muted); background: var(--kit-panel); }
+    .compare-table td:first-child, .compare-table th:first-child { text-align: left; }
+    .compare-btn { appearance: none; background: transparent; border: 1px solid transparent; border-radius: 14px; padding: 4px; cursor: pointer; display: inline-grid; place-items: center; transition: transform 120ms, border-color 120ms; }
+    .compare-btn:hover { transform: scale(1.08); border-color: var(--kit-border); }
+
+    .inspect-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: rgba(5, 5, 8, 0.72);
+      backdrop-filter: blur(8px);
+    }
+    .inspect-modal[hidden] { display: none; }
+    .inspect-box {
+      width: min(100%, 500px);
+      background: var(--kit-card);
+      border: 1px solid var(--kit-border);
+      border-radius: 16px;
+      padding: 22px;
+      display: grid;
+      gap: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+    }
+    .inspect-preview-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      gap: 16px;
+      padding: 20px;
+      border-radius: 12px;
+      background: var(--kit-panel);
+      border: 1px solid var(--kit-line);
+    }
+    .inspect-code {
+      margin: 0;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0d0d12;
+      color: #dfd9cb;
+      border: 1px solid var(--kit-line);
+      font: 11px/1.45 var(--font-mono);
+      max-height: 160px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .inspect-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+    @media (max-width: 900px) {
+      .sim-body { grid-template-columns: 76px minmax(0, 1fr); }
+      .sim-right { grid-column: 1 / -1; border-left: none; border-top: 1px solid var(--kit-line); }
+    }
+    @media (max-width: 560px) {
+      .kit-header { padding: 10px 14px; }
+      .kit-main { padding: 14px 14px 48px; }
+      .icon-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <header class="kit-header">
+    <div class="kit-brand">
+      <img src="assets/taas.svg" alt="Таас" />
+      <div>
+        <h1>Таас Studio · Библиотека Icon Kit</h1>
+        <p>48 пиксельных иконок 16×16 (активны + на будущее) и архив стилей в папках</p>
+      </div>
+    </div>
+    <div class="kit-controls">
+      <div class="seg" role="group" aria-label="Фильтр набора" id="style-filter">
+        <button type="button" data-filter="pixel" aria-pressed="true">Пиксель (48)</button>
+        <button type="button" data-filter="all" aria-pressed="false">Все наборы</button>
+        <button type="button" data-filter="compare" aria-pressed="false">Рядом (18)</button>
+        <button type="button" data-filter="duotone" aria-pressed="false">B · Дуотон</button>
+        <button type="button" data-filter="jewel" aria-pressed="false">C · Бейджи</button>
+      </div>
+      <div class="seg" role="group" aria-label="Размер иконок" id="size-picker">
+        <button type="button" data-size="20" aria-pressed="false">20</button>
+        <button type="button" data-size="28" aria-pressed="false">28</button>
+        <button type="button" data-size="36" aria-pressed="true">36</button>
+        <button type="button" data-size="48" aria-pressed="false">48</button>
+      </div>
+      <select id="studio-appearance" class="ui-field" aria-label="Тема оформления">
+        <option value="dark">Тёмная · Хара Таас</option>
+        <option value="light">Светлая · Сырдык</option>
+      </select>
+    </div>
+  </header>
+
+  <main class="kit-main">
+    <section class="sim-card" aria-label="Живая примерка в интерфейсе Studio">
+      <div class="sim-head">
+        <div class="sim-title">
+          <span>Живая примерка в Taas Studio</span>
+          <span class="sim-badge" id="sim-badge">Активный стиль · Пиксель-крафт 16×16</span>
+        </div>
+        <div class="seg" role="group" aria-label="Стиль примерки" id="sim-style">
+          <button type="button" data-sim="pixel" aria-pressed="true">A · Пиксель 16×16</button>
+          <button type="button" data-sim="duotone" aria-pressed="false">B · Дуотон</button>
+          <button type="button" data-sim="jewel" aria-pressed="false">C · Бейджи</button>
+        </div>
+      </div>
+      <div class="sim-body">
+        <div class="sim-rail" id="sim-rail"></div>
+        <div class="sim-canvas">
+          <div class="sim-toolbar" id="sim-toolbar"></div>
+          <div class="sim-modules" id="sim-modules"></div>
+        </div>
+        <div class="sim-right">
+          <div class="sim-stage-box">
+            <div class="sim-stage-hud">
+              <span>Сцена · 420×300</span>
+              <span>84 SVG в папках</span>
+            </div>
+            <div style="font-weight:700;font-size:12px;">Кликни любую иконку, чтобы посмотреть путь файла, 88 px и скопировать SVG</div>
+          </div>
+          <div class="sim-notes" id="sim-notes"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="styles-grid" id="styles-grid"></div>
+  </main>
+
+  <div class="inspect-modal" id="inspect-modal" hidden>
+    <div class="inspect-box" role="dialog" aria-modal="true" aria-labelledby="inspect-title">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div>
+          <strong id="inspect-title" style="font-size:16px;"></strong>
+          <div id="inspect-sub" style="font-size:12px;color:var(--kit-muted);font-family:var(--font-mono);"></div>
+        </div>
+        <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet" id="inspect-close">✕</button>
+      </div>
+      <div class="inspect-preview-row" id="inspect-previews"></div>
+      <pre class="inspect-code" id="inspect-code"></pre>
+      <div class="inspect-actions">
+        <button type="button" class="ui-btn ui-btn--compact" id="inspect-copy">Скопировать SVG</button>
+        <button type="button" class="ui-btn ui-btn--compact ui-btn--primary" id="inspect-done">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    const STYLES = [
+      {
+        id: 'pixel',
+        tag: 'АКТИВЕН В STUDIO · 48 SVG',
+        active: true,
+        title: 'Хара Таас · Пиксель-крафт 16×16',
+        badge: 'Активный стиль · Пиксель-крафт 16×16',
+        folder: 'assets/icon-kits/pixel/',
+        desc: 'Основной набор Studio: 9 категорий палитры, 3 встроенных модуля, 12 элементов интерфейса и 24 пиксельные иконки на будущее (2D-мир, камера, тайлы, 3D, новеллы, звук, анимация и редактор).',
+        note: '<strong>Папка:</strong> <code>studio/assets/icon-kits/pixel/</code> (48 файлов). В интерфейсе Studio подключены все 9 категорий, 3 модуля и <code>ui-controls.svg</code>.',
+        padClass: 'is-pixel-pad',
+      },
+      {
+        id: 'duotone',
+        tag: 'АРХИВ · 18 SVG',
+        active: false,
+        title: 'Көмүс Ойуу · Дуотон-рельеф 24×24',
+        badge: 'Архив · Көмүс Ойуу (Дуотон)',
+        folder: 'assets/icon-kits/duotone/',
+        desc: 'Сохранённый альтернативный векторный набор на currentColor (полупрозрачная подложка + контур 1.9 px). Готов к использованию в любой момент.',
+        note: '<strong>Папка:</strong> <code>studio/assets/icon-kits/duotone/</code> (18 файлов). Автоматически меняет контраст в тёмной и светлой темах.',
+        padClass: '',
+      },
+      {
+        id: 'jewel',
+        tag: 'АРХИВ · 18 SVG',
+        active: false,
+        title: 'Чороон · Скульптурные бейджи 28×28',
+        badge: 'Архив · Скульптурные бейджи',
+        folder: 'assets/icon-kits/jewel/',
+        desc: 'Сохранённый набор объёмных клавиш-медальонов с градиентом и верхним бликом — удобно для промо, лаунчера или мобильной панели.',
+        note: '<strong>Папка:</strong> <code>studio/assets/icon-kits/jewel/</code> (18 файлов). Готовые цветные бейджи с уникальными градиентами.',
+        padClass: 'is-jewel-pad',
+      },
+    ];
+
+    const GROUPS = [
+      { id: 'categories', title: 'Категории палитры Blockly — активны в Studio (9)' },
+      { id: 'modules',    title: 'Подключаемые модули-расширения — активны в Studio (3)' },
+      { id: 'controls',   title: 'Элементы интерфейса Studio и ui-controls.svg (12)' },
+      { id: 'future',     title: 'Пиксельные иконки на будущее: 2D-мир, 3D, новеллы, звук, редактор (24)' },
+    ];
+
+    const catalog = await fetch('assets/icon-kits/catalog.json').then(r => r.json());
+    const ITEMS = catalog.items;
+    const svgCache = new Map();
+
+    // Load all 84 standalone SVG files from their folders
+    await Promise.all(ITEMS.flatMap(item =>
+      item.styles.map(async style => {
+        const key = `${style}/${item.id}`;
+        const text = await fetch(`assets/icon-kits/${key}.svg`).then(r => r.text());
+        svgCache.set(key, text.trim());
+      }),
+    ));
+
+    let gradSeq = 0;
+    function renderSvg(styleId, itemId) {
+      const raw = svgCache.get(`${styleId}/${itemId}`) || '';
+      if (styleId !== 'jewel') return raw;
+      const gid = `g-${itemId}-${++gradSeq}`;
+      return raw.replaceAll(`id="g-${itemId}"`, `id="${gid}"`).replaceAll(`url(#g-${itemId})`, `url(#${gid})`);
+    }
+
+    const grid = document.getElementById('styles-grid');
+    for (const style of STYLES) {
+      const section = document.createElement('section');
+      section.className = 'style-section';
+      section.dataset.style = style.id;
+      if (style.id !== 'pixel') section.hidden = true;
+      section.innerHTML = `
+        <div class="style-head">
+          <div>
+            <h2><span class="style-tag ${style.active ? 'is-active' : ''}">${style.tag}</span> ${style.title}</h2>
+            <p class="style-desc">${style.desc}</p>
+          </div>
+          <button type="button" class="ui-btn ui-btn--compact" data-try="${style.id}">Примерить в Studio ↑</button>
+        </div>
+        <div class="style-groups"></div>
+      `;
+      const groupsEl = section.querySelector('.style-groups');
+      for (const group of GROUPS) {
+        const groupItems = ITEMS.filter(x => x.group === group.id && x.styles.includes(style.id));
+        if (!groupItems.length) continue;
+        const wrap = document.createElement('div');
+        wrap.innerHTML = `<div class="group-label">${group.title.replace(/\(\d+\)$/, `(${groupItems.length})`)}</div><div class="icon-grid"></div>`;
+        const row = wrap.querySelector('.icon-grid');
+        for (const item of groupItems) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'icon-tile';
+          btn.style.setProperty('--swatch', item.swatch);
+          btn.style.setProperty('--deep', item.deep);
+          btn.innerHTML = `
+            <span class="icon-stage ${style.padClass}">${renderSvg(style.id, item.id)}</span>
+            <span class="icon-name">${item.ru}</span>
+            <span class="icon-sub">${item.sah}</span>
+          `;
+          btn.addEventListener('click', () => openInspect(style, item));
+          row.append(btn);
+        }
+        groupsEl.append(wrap);
+      }
+      grid.append(section);
+    }
+
+    // Side-by-side 3-style comparison table for the 18 shared icons
+    const compareSec = document.createElement('section');
+    compareSec.className = 'style-section';
+    compareSec.dataset.style = 'compare';
+    compareSec.hidden = true;
+    compareSec.innerHTML = `
+      <div class="style-head">
+        <div>
+          <h2><span class="style-tag">СРАВНЕНИЕ</span> Все 3 набора рядом (18 базовых иконок)</h2>
+          <p class="style-desc">Кликни любую иконку, чтобы открыть её в 88 px и увидеть путь файла.</p>
+        </div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>Иконка</th>
+              <th>A · Пиксель 16×16</th>
+              <th>B · Дуотон-рельеф</th>
+              <th>C · Скульптурный бейдж</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    `;
+    const tbody = compareSec.querySelector('tbody');
+    for (const item of ITEMS.filter(x => x.styles.length === 3)) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><strong>${item.ru}</strong> <span style="color:var(--kit-muted);font:11px var(--font-mono)">· ${item.sah}</span></td>`;
+      for (const style of STYLES) {
+        const td = document.createElement('td');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'compare-btn';
+        btn.innerHTML = `<span class="icon-stage ${style.padClass}" style="--swatch:${item.swatch};--deep:${item.deep};">${renderSvg(style.id, item.id)}</span>`;
+        btn.addEventListener('click', () => openInspect(style, item));
+        td.append(btn);
+        tr.append(td);
+      }
+      tbody.append(tr);
+    }
+    grid.append(compareSec);
+
+    let simActive = 'events';
+    let simStyleId = 'pixel';
+    function renderSim() {
+      const style = STYLES.find(s => s.id === simStyleId);
+      document.getElementById('sim-badge').textContent = style.badge;
+      document.getElementById('sim-notes').innerHTML = style.note;
+      for (const b of document.querySelectorAll('#sim-style button')) {
+        b.setAttribute('aria-pressed', String(b.dataset.sim === simStyleId));
+      }
+      const rail = document.getElementById('sim-rail');
+      rail.replaceChildren(...ITEMS.filter(x => x.group === 'categories').slice(0, 5).map(item => {
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.className = `sim-tab style-${style.id}` + (item.id === simActive ? ' is-active' : '');
+        tab.style.setProperty('--swatch', item.swatch);
+        tab.style.setProperty('--deep', item.deep);
+        tab.innerHTML = `<span class="sim-ico">${renderSvg(style.id, item.id)}</span><span>${item.ru}</span>`;
+        const svg = tab.querySelector('svg');
+        svg.style.width = style.id === 'jewel' ? '28px' : '22px';
+        svg.style.height = style.id === 'jewel' ? '28px' : '22px';
+        tab.addEventListener('click', () => { simActive = item.id; renderSim(); });
+        return tab;
+      }));
+
+      const toolbar = document.getElementById('sim-toolbar');
+      const byId = id => ITEMS.find(x => x.id === id);
+      const chip = (id, label, cls = '') => {
+        const it = byId(id);
+        const el = document.createElement('span');
+        el.className = 'sim-chip ' + cls;
+        el.style.setProperty('--swatch', it.swatch);
+        el.style.setProperty('--deep', it.deep);
+        el.innerHTML = `${renderSvg(style.id, id)}<span>${label}</span>`;
+        const s = el.querySelector('svg');
+        s.style.width = '18px'; s.style.height = '18px';
+        return el;
+      };
+      toolbar.replaceChildren(
+        chip('play', 'Пуск', 'is-run'),
+        chip('stop', 'Стоп'),
+        chip('folder', 'Игрок · 3', 'is-gold'),
+        chip('scope', 'Осциллограф'),
+        chip('debug', 'Отладка'),
+        chip('save', 'Сохранить'),
+      );
+
+      const mods = document.getElementById('sim-modules');
+      mods.replaceChildren(...ITEMS.filter(x => x.group === 'modules').map(m => {
+        const card = document.createElement('div');
+        card.className = 'sim-mod-card';
+        card.innerHTML = `
+          <span class="icon-stage ${style.padClass}" style="--swatch:${m.swatch};--deep:${m.deep};--icon-size:26px;flex:none;">${renderSvg(style.id, m.id)}</span>
+          <div><strong>${m.ru}</strong><small>${m.sah} · модуль</small></div>
+        `;
+        return card;
+      }));
+    }
+
+    for (const btn of document.querySelectorAll('#sim-style button')) {
+      btn.addEventListener('click', () => { simStyleId = btn.dataset.sim; renderSim(); });
+    }
+    for (const btn of document.querySelectorAll('[data-try]')) {
+      btn.addEventListener('click', () => {
+        simStyleId = btn.dataset.try;
+        renderSim();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
+    for (const btn of document.querySelectorAll('#style-filter button')) {
+      btn.addEventListener('click', () => {
+        const f = btn.dataset.filter;
+        for (const b of document.querySelectorAll('#style-filter button')) {
+          b.setAttribute('aria-pressed', String(b === btn));
+        }
+        for (const sec of document.querySelectorAll('.style-section')) {
+          sec.hidden = f === 'all' ? sec.dataset.style === 'compare' : sec.dataset.style !== f;
+        }
+      });
+    }
+    for (const btn of document.querySelectorAll('#size-picker button')) {
+      btn.addEventListener('click', () => {
+        for (const b of document.querySelectorAll('#size-picker button')) {
+          b.setAttribute('aria-pressed', String(b === btn));
+        }
+        document.documentElement.style.setProperty('--icon-size', btn.dataset.size + 'px');
+      });
+    }
+
+    const modal = document.getElementById('inspect-modal');
+    let currentSvg = '';
+    function openInspect(style, item) {
+      currentSvg = svgCache.get(`${style.id}/${item.id}`) || '';
+      document.getElementById('inspect-title').textContent = `${item.ru} / ${item.sah}`;
+      document.getElementById('inspect-sub').textContent = `${style.folder}${item.id}.svg`;
+      document.getElementById('inspect-code').textContent = currentSvg;
+      const row = document.getElementById('inspect-previews');
+      row.replaceChildren(...[24, 48, 88].map(px => {
+        const box = document.createElement('div');
+        box.style.cssText = 'display:grid;place-items:center;gap:6px;';
+        box.innerHTML = `<span class="icon-stage ${style.padClass}" style="--swatch:${item.swatch};--deep:${item.deep};--icon-size:${px}px;">${renderSvg(style.id, item.id)}</span><small style="font:600 11px var(--font-mono);color:var(--kit-muted)">${px}px</small>`;
+        return box;
+      }));
+      modal.hidden = false;
+    }
+    const closeModal = () => { modal.hidden = true; };
+    document.getElementById('inspect-close').addEventListener('click', closeModal);
+    document.getElementById('inspect-done').addEventListener('click', closeModal);
+    modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) closeModal(); });
+    document.getElementById('inspect-copy').addEventListener('click', async e => {
+      try {
+        await navigator.clipboard.writeText(currentSvg);
+        e.target.textContent = 'Скопировано ✓';
+        setTimeout(() => { e.target.textContent = 'Скопировать SVG'; }, 1400);
+      } catch {}
+    });
+
+    renderSim();
+  </script>
+</body>
+</html>

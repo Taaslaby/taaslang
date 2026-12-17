@@ -51,14 +51,14 @@ export function checkIcon(svg, where) {
   return [head, ...body, '</svg>'].join('');
 }
 
-const SAFE_NEEDS = new Set(['дорҕоон', 'строка', 'тензор']);
+const SAFE_NEEDS = new Set(['дорҕоон', 'оонньуу', 'строка', 'тензор']);
 const PIANO_NAMES = ['до', 'до#', 'ре', 'ре#', 'ми', 'фа', 'фа#', 'соль', 'соль#', 'ля', 'ля#', 'си'];
 const PIANO_NOTES = new Set([3, 4, 5].flatMap(oct => PIANO_NAMES.map(n => oct === 4 ? n : n + oct)));
 
 function checkArg(arg, where) {
   only(arg, ['slot', 'type', 'default', 'options', 'min', 'max', 'step'], where);
   expect(/^[A-Z][A-Z_0-9]{0,15}$/.test(arg.slot), where, 'slot: A–Z, цифры и _');
-  if (['slider', 'colour', 'melody', 'pattern'].includes(arg.type)) {
+  if (['slider', 'colour', 'melody', 'chord', 'pattern', 'samples', 'wav'].includes(arg.type)) {
     expect(arg.type === 'slider' || !('min' in arg || 'max' in arg || 'step' in arg), where, 'min, max и step только у slider');
     expect(arg.type === 'pattern' || !('options' in arg), where, 'options только у choice и pattern');
     try {
@@ -68,7 +68,10 @@ function checkArg(arg, where) {
         slider: 'slider: числа min < max, step > 0 и default в этих границах',
         colour: 'colour: default — цвет #rrggbb строчными',
         melody: 'melody: default — 1–32 ноты или «-» через пробел (до, ре#, ля5)',
+        chord: 'chord: default — 1–8 нот аккорда через пробел (до ми соль)',
         pattern: 'pattern: 1–8 строк options (value без пробелов и «-», подписи sah/ru) и default из них',
+        samples: 'samples: default — пустая строка или wav_id:x..|...',
+        wav: 'wav: default — пустая строка или wav_<16 hex>',
       }[arg.type]);
     }
   }

@@ -79,6 +79,7 @@ export async function verifyActorFrames(browser, url, native = false) {
   const expected = (await readFile(new URL('../../examples/game/two-foxes.taas', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
   await chooseExample(p, 'actors');
   await checkPlan(expected);
+  await click('btn-file');
   assert.equal((await download('btn-download')).toString(), expected);
   await click('btn-file');
   const buffer = await download('btn-save-project');

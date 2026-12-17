@@ -1,4 +1,4 @@
-// One active ticket for a console run, module preparation, story or game.
+// One active ticket for a console run, module preparation or game.
 // The ticket owns its controller, frame timer and in-flight guard. No DOM,
 // Blockly, worker messages or HTTP paths cross this boundary.
 export function createRunSession({ runtime, input, stage, output, status, t, debugView, mediaAudio, clock = globalThis }) {
@@ -11,6 +11,7 @@ export function createRunSession({ runtime, input, stage, output, status, t, deb
     previous?.controller.abort();
     if (previous?.program) debugView?.clear();
     mediaAudio?.stop();
+    stage.clearAsk?.();
     input.enable(false);
     status(mode);
     return previous;
@@ -20,16 +21,13 @@ export function createRunSession({ runtime, input, stage, output, status, t, deb
     const previous = finish();
     stage.silence?.();
     if (!previous) return;
-    if (previous.story) stage.story.stop();
     if (runtime.cancel) runtime.cancel();
-    else if (previous.story) runtime.request('storyStop').catch(() => {});
     else if (previous.game) runtime.request('stop').catch(() => {});
   }
 
   function fail(message) {
     const previous = finish('error');
     stage.silence?.();
-    if (previous?.story) stage.story.stop();
     if (previous?.timer != null) runtime.request('stop').catch(() => {});
     output.error(message);
   }
@@ -66,8 +64,12 @@ export function createRunSession({ runtime, input, stage, output, status, t, deb
       lastTick = now;
       try {
         const id = input.takeClick?.();
+        const ans = input.takeAnswer?.();
         const point = input.pointer?.() ?? '';
-        const payload = input.mask() + ' ' + dt.toFixed(4) + (id == null ? '' : ' ' + id) + (point ? ' ' + point : '');
+        const payload = input.mask() + ' ' + dt.toFixed(4)
+          + (id == null ? '' : ' ' + id)
+          + (ans == null ? '' : ' a=' + encodeURIComponent(ans))
+          + (point ? ' ' + point : '');
         const frame = await runtime.request('step', payload, signal);
         if (ticket !== active) return;
         print(frame);
@@ -78,6 +80,10 @@ export function createRunSession({ runtime, input, stage, output, status, t, deb
         if (debug) {
           index++;
           snapshot = frame;
+        }
+        if (frame.stopped) {
+          finish();
+          return;
         }
       } catch (error) {
         if (ticket === active) fail(t('stepError') + ': ' + error);
@@ -105,43 +111,15 @@ export function createRunSession({ runtime, input, stage, output, status, t, deb
     if (initial.has_loop) ticket.timer = clock.setInterval(() => tick(), 40);
   }
 
-  // A page is input-driven. No interval, interpreter, or second worker.
-  // Both the run and its individual buttons are single-use identities.
-  function showPage(ticket, page) {
-    if (page.done) {
-      stage.story.present(page);
-      finish();
-      return;
-    }
-    status('running', true);
-    let consumed = false;
-    stage.story.present(page, async action => {
-      if (ticket !== active || consumed) return;
-      consumed = true;
-      try {
-        const next = await runtime.request('storyNext', page.turn + ' ' + action, ticket.controller.signal);
-        if (ticket !== active) return;
-        print(next);
-        if (!next.ok) return fail(next.error || t('stepError'));
-        stage.tones?.(next);
-        showPage(ticket, next);
-      } catch (error) {
-        if (ticket === active) fail(t('runtimeError') + ': ' + error);
-      }
-    });
-  }
-
   async function run(program, prepare, debug = false) {
-    const { code, usesGame, usesStory } = program;
+    const { code, usesGame } = program;
     stop();
     output.clear();
     if (!code.trim()) return output.error(t('emptyWorkspaceErr'));
 
-    if (debug && (!usesGame || usesStory)) return output.error(t('debugGameOnly'));
+    if (debug && !usesGame) return output.error(t('debugGameOnly'));
     if (usesGame && code.includes('wav_')) mediaAudio?.unlock();
-    if (usesStory && usesGame) return output.error(t('storyMixed'));
-    if (!usesStory) stage.leaveStory?.();
-    const ticket = { game: usesGame, story: usesStory, controller: new AbortController(),
+    const ticket = { game: usesGame, controller: new AbortController(),
       program: debug ? program : undefined };
     const { signal } = ticket.controller;
     active = ticket;
@@ -159,13 +137,12 @@ export function createRunSession({ runtime, input, stage, output, status, t, deb
     }
 
     try {
-      const op = debug ? 'debugStart' : usesStory ? 'storyStart' : usesGame ? 'start' : 'run';
+      const op = debug ? 'debugStart' : usesGame ? 'start' : 'run';
       const result = await runtime.request(op, code, signal);
       if (ticket !== active) return;
       print(result);
       if (!result.ok) return fail(result.error || t('startError'));
       if (!usesGame) stage.tones?.(result);
-      if (usesStory) return showPage(ticket, result);
       if (usesGame) {
         // A debugging session starts at frame zero. Audition its one-shot
         // effects, but hold repeating music until the learner presses Resume.

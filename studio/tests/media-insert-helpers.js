@@ -205,7 +205,7 @@ export async function verifyMediaInsertion(browser, url) {
   assert.equal(await event(mobile).locator('option').last().textContent(), 'Саҕаланнаҕына');
   assert.equal(await apply(mobile).textContent(), 'Ук');
   await event(mobile).selectOption('start');
-  assert.equal(await modal(mobile).locator('[role=status]').textContent(), 'Новый скрипт');
+  assert.equal(await modal(mobile).locator('[role=status]').textContent(), 'Саҥа скрипт');
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.TAAS_MEDIA_INSERT_SHOTS) {
     await mobile.screenshot({path: process.env.TAAS_MEDIA_INSERT_SHOTS + '/media-route-390.png', animations: 'disabled'});

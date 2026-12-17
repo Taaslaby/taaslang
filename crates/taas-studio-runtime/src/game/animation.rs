@@ -1,8 +1,10 @@
 //! An animation changes the displayed costume only. PNG bytes live in
 //! the project, never on disk in the VM. All players use the game's dt.
-use super::{objects::Object, setup_only, text_arg, Scene};
+use super::{number, objects::Object, setup_only, text_arg, Scene};
 use std::collections::BTreeMap;
 use taas_bytecode::value::Value;
+
+const MAX_CLIPS: usize = 32;
 
 pub(super) type Clips = BTreeMap<String, Clip>;
 
@@ -47,9 +49,11 @@ impl Scene {
             return;
         }
         for object in self.objects.iter_mut().filter(|o| !o.template) {
+            let speed = object.anim_speed.clamp(10.0, 500.0) / 100.0;
+            let scaled = ((us as f64) * speed).round().max(1.0) as u32;
             if let Some(player) = &mut object.animation {
                 if let Some(clip) = self.clips.get(&player.id) {
-                    player.advance(clip, us);
+                    player.advance(clip, scaled);
                 }
             }
         }
@@ -74,8 +78,8 @@ pub(super) fn frame(scene: &mut Scene, args: &[Value]) -> Result<Value, String> 
     let (Value::Int(ms @ 30..=5000), Value::Int(repeat @ 0..=1)) = (&args[2], &args[3]) else {
         return Err("Кадр: 30–5000 мс, повтор: 0 или 1.".into());
     };
-    if scene.clips.len() >= 16 && !scene.clips.contains_key(id) {
-        return Err("В проекте не более 16 анимаций.".into());
+    if scene.clips.len() >= MAX_CLIPS && !scene.clips.contains_key(id) {
+        return Err(format!("В проекте не более {MAX_CLIPS} анимаций."));
     }
     let repeat = *repeat == 1;
     let clip = scene.clips.entry(id.to_owned()).or_insert_with(|| Clip {
@@ -113,4 +117,85 @@ pub(super) fn play(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
 pub(super) fn stop(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
     scene.me_mut()?.animation = None;
     Ok(Value::Nil)
+}
+
+pub(super) fn restart(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let owner = scene.me()?;
+    let id = text_arg(&args[0], "Анимация")?;
+    let clip = scene
+        .clips
+        .get(id)
+        .ok_or("Сначала выберите анимацию проекта.")?;
+    let object = scene.objects.require_mut(owner)?;
+    if object.platform {
+        return Err("Для анимации нужен спрайт.".into());
+    }
+    let (image, duration) = &clip.frames[0];
+    object.animation = Some(Playback {
+        id: id.to_owned(),
+        index: 0,
+        image: image.clone(),
+        remaining_us: *duration,
+    });
+    Ok(Value::Nil)
+}
+
+pub(super) fn set_speed(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let speed = number(&args[0])?;
+    if !(10.0..=500.0).contains(&speed) {
+        return Err("Скорость анимации: от 10 до 500%.".into());
+    }
+    scene.me_mut()?.anim_speed = speed;
+    Ok(Value::Nil)
+}
+
+pub(super) fn set_frame(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let owner = scene.me()?;
+    let n = number(&args[0])?.round() as i64;
+    let object = scene.objects.require_mut(owner)?;
+    let Some(player) = &mut object.animation else {
+        return Ok(Value::Nil);
+    };
+    let Some(clip) = scene.clips.get(&player.id) else {
+        return Ok(Value::Nil);
+    };
+    if n < 1 || (n as usize) > clip.frames.len() {
+        return Err(format!("Кадр анимации: от 1 до {}.", clip.frames.len()));
+    }
+    let idx = (n - 1) as usize;
+    let (image, duration) = &clip.frames[idx];
+    player.index = idx;
+    player.image.clone_from(image);
+    player.remaining_us = *duration;
+    Ok(Value::Nil)
+}
+
+pub(super) fn is_playing(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    let active = scene
+        .objects
+        .require(scene.me()?)?
+        .animation
+        .as_ref()
+        .is_some_and(Playback::playing);
+    Ok(Value::Bool(active))
+}
+
+pub(super) fn frame_index(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    let idx = scene
+        .objects
+        .require(scene.me()?)?
+        .animation
+        .as_ref()
+        .map_or(0, |p| (p.index + 1) as i64);
+    Ok(Value::Int(idx))
+}
+
+pub(super) fn current_id(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    let id = scene
+        .objects
+        .require(scene.me()?)?
+        .animation
+        .as_ref()
+        .map_or_else(String::new, |p| p.id.clone());
+    Ok(Value::Str(id.into()))
 }

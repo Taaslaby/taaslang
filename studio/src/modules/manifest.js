@@ -2,6 +2,7 @@
 // /modules (library.js) and user-loaded TAASMOD2 .taasm files (registry.js).
 import { isPianoNote, PIANO_OPTIONS } from './piano-field.js';
 import { COLOUR, stepTokens } from './picker-fields.js';
+import { normalizeSamplePattern, WAV_PATTERN_ID } from './sample-pattern.js';
 
 const IDENT = /^[\p{Alphabetic}_][\p{Alphabetic}0-9_]*$/u;
 const SHAPES = 'rect|circle|ellipse|line|polyline|polygon|path';
@@ -53,10 +54,10 @@ export function checkPickerArg(arg) {
     if (typeof arg.default !== 'string' || !COLOUR.test(arg.default)) fail();
     return { slot: arg.slot, type: 'colour', default: arg.default };
   }
-  if (arg.type === 'melody') {
+  if (arg.type === 'melody' || arg.type === 'chord') {
     const tokens = stepTokens(arg.default);
-    if (!tokens) fail();
-    return { slot: arg.slot, type: 'melody', default: tokens.join(' ') };
+    if (!tokens || (arg.type === 'chord' && (tokens.length > 8 || tokens.includes('-')))) fail();
+    return { slot: arg.slot, type: arg.type, default: tokens.join(' ') };
   }
   if (arg.type === 'pattern') {
     if (!Array.isArray(arg.options) || arg.options.length < 1 || arg.options.length > 8) fail();
@@ -71,10 +72,19 @@ export function checkPickerArg(arg) {
     if (!tokens) fail();
     return { slot: arg.slot, type: 'pattern', default: tokens.join(' '), options };
   }
+  if (arg.type === 'samples') {
+    const normalized = normalizeSamplePattern(arg.default);
+    if (normalized === null) fail();
+    return { slot: arg.slot, type: 'samples', default: normalized };
+  }
+  if (arg.type === 'wav') {
+    if (typeof arg.default !== 'string' || (arg.default !== '' && !WAV_PATTERN_ID.test(arg.default))) fail();
+    return { slot: arg.slot, type: 'wav', default: arg.default };
+  }
   return undefined;
 }
 
-const PICKERS = new Set(['slider', 'colour', 'melody', 'pattern']);
+const PICKERS = new Set(['slider', 'colour', 'melody', 'chord', 'pattern', 'samples', 'wav']);
 const isPicker = arg => PICKERS.has(arg.type);
 export const shadowType = (type, arg) => type + '__' + arg.slot.toLowerCase();
 
@@ -207,6 +217,9 @@ function pickerField(arg) {
     return { type: 'field_taas_slider', name: 'NUM', value: arg.default, min: arg.min, max: arg.max, precision: arg.step };
   }
   if (arg.type === 'colour') return { type: 'field_taas_colour', name: 'TEXT', text: arg.default };
+  if (arg.type === 'chord') return { type: 'field_taas_chord', name: 'TEXT', text: arg.default };
+  if (arg.type === 'samples') return { type: 'field_taas_samples', name: 'TEXT', text: arg.default };
+  if (arg.type === 'wav') return { type: 'field_taas_wav', name: 'TEXT', text: arg.default };
   return { type: 'field_taas_steps', name: 'TEXT', text: arg.default, rows: arg.type === 'pattern' ? arg.options : 'notes' };
 }
 
@@ -279,6 +292,23 @@ export function buildExample(module, makeType) {
     return block.kind === 'statement' ? node : { type: 'taas_print', inputs: { VAL: { block: node } } };
   });
   const body = nodes.reduceRight((next, node) => ({ ...node, ...(next && { next: { block: next } }) }), undefined);
+  if (module.needs?.includes('оонньуу')) {
+    return {
+      scene: {
+        version: 1,
+        world: { width: 420, height: 300 },
+        camera: { width: 420, height: 300, follow: 0 },
+        background: 'default',
+        nodes: [{ id: 1, x: 165, y: 140, costume: 'fox' }],
+      },
+      blocks: {
+        languageVersion: 0,
+        blocks: [
+          { type: 'taas_sprite_start', x: 24, y: 24, fields: { OWNER: '1' }, inputs: { BODY: { block: body } } },
+        ],
+      },
+    };
+  }
   return { blocks: { languageVersion: 0, blocks: [
     { type: 'taas_on_start', x: 24, y: 24, inputs: { BODY: { block: body } } },
   ] } };

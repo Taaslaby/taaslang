@@ -1,9 +1,9 @@
 import { assetsFor, refreshPictureFields } from '../blockly/asset-fields.js';
 import { syncBookmarks } from '../blockly/bookmarks.js';
 import { sceneOf, setScene } from '../game/scene-store.js';
-import { STORY_BLOCKS } from '../story/blocks.js';
 import { mountAssetShelf } from './asset-shelf.js';
 import { drawAsset } from './pixel-editor.js';
+import { mountVectorEditor } from '../vector/editor.js';
 import { mountMediaShelf } from '../ui/media-shelf.js';
 import { chooseMediaScript } from '../ui/media-use.js';
 import { connectMedia, mediaScripts } from '../blockly/sprite-events.js';
@@ -13,14 +13,12 @@ import { connectMedia, mediaScripts } from '../blockly/sprite-events.js';
 export function applyBackground(B, workspace, id, selected) {
   if (!assetsFor(workspace)?.get(id)) throw new Error('assetMissing');
   const enabled = b => b.isEnabled() && !b.getInheritedDisabled();
-  const story = workspace.getAllBlocks(false).some(b => STORY_BLOCKS.includes(b.type) && enabled(b));
-  const type = story ? 'taas_story_place' : 'taas_game_background';
-  const slot = story ? 'PLACE' : 'ASSET';
+  const type = 'taas_game_background';
+  const slot = 'ASSET';
   let start = workspace.getBlocksByType('taas_on_start', true).find(enabled);
   let target = selected?.workspace === workspace && selected.type === type && enabled(selected) ? selected : null;
   for (let b = start?.getInputTargetBlock('BODY'); b && !target; b = b.getNextBlock()) {
     if (b.type === type && enabled(b)) target = b;
-    if (story && b.type === 'taas_story_line') break;
   }
   function create(type) {
     const b = workspace.newBlock(type);
@@ -84,10 +82,9 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
       cancelOpen();
       try {
         const enabled = b => b.isEnabled() && !b.getInheritedDisabled();
-        const story = workspace.getAllBlocks(false).some(b => STORY_BLOCKS.includes(b.type) && enabled(b));
         const hasBgBlock = workspace.getBlocksByType('taas_game_background', false).some(enabled);
         const scene = sceneOf(workspace);
-        if (!story && !hasBgBlock && scene.nodes.length) {
+        if (!hasBgBlock && scene.nodes.length) {
           setScene(B, workspace, { ...scene, background: record.id });
           sprites.refresh(true);
           shelf.refresh();
@@ -191,7 +188,8 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
     const current = () => pending === task && assetsFor(workspace) === project && !isBusy();
     try {
       const result = await drawAsset({
-        t, signal: pending.signal, opener, source, uses,
+        t, signal: pending.signal, opener, source, uses, assets: project,
+        mountVector: mountVectorEditor,
         async save(file, mode) {
           if (!current()) throw new Error('assetObjectLocked');
           if (mode === 'replace') {
@@ -211,9 +209,35 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
           });
           return { record, id };
         },
+        async saveAnimation({ name, frames, loop }, previous) {
+          if (!current()) throw new Error('assetObjectLocked');
+          const refs = [];
+          let firstRecord = null;
+          for (const item of frames) {
+            const rec = await project.importFile(item.file, pending.signal);
+            if (!firstRecord) firstRecord = rec;
+            refs.push({ asset: rec.id, ms: item.ms });
+          }
+          let clipName = name;
+          const taken = new Set(project.media.filter(m => m !== previous).map(m => m.name.toLowerCase()));
+          if (taken.has(clipName.toLowerCase())) {
+            let n = 2;
+            while (taken.has((clipName + ' ' + n).toLowerCase())) n++;
+            clipName = (clipName + ' ' + n).slice(0, 32).trim();
+          }
+          const clip = project.putAnimation({ name: clipName, frames: refs, loop }, previous || undefined);
+          let id;
+          if (!source && firstRecord && sprites.canPlaceAsset()) {
+            id = sprites.placeAsset(firstRecord, undefined, clip.name);
+          }
+          refresh(firstRecord?.id);
+          onAssets();
+          onChange();
+          return { record: firstRecord, clip, id, closeAfter: false };
+        },
       });
       if (!current() || !result) return;
-      refresh(result.record.id);
+      if (result.record) refresh(result.record.id);
       if (result.id) sprites.revealAssetObject(result.id);
       else if (result.replaced) {
         syncBookmarks(workspace, workspace.getAllBlocks(false));

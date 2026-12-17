@@ -1,6 +1,6 @@
 // Interactive mini-piano Blockly field for musical note arguments.
 // Subclasses FieldDropdown so headless Node tests, Undo and bundles work identically.
-import { previewTone } from '../game/sound.js';
+import { nearestSynthContext, previewSynthNote } from './synth-preview.js';
 
 const NAMES = ['до', 'до#', 'ре', 'ре#', 'ми', 'фа', 'фа#', 'соль', 'соль#', 'ля', 'ля#', 'си'];
 const BLACK = new Set([1, 3, 6, 8, 10]);
@@ -63,7 +63,8 @@ function buildKeyboard(B, field) {
   }
 
   function pick(note) {
-    previewTone({ freq: note.freq, dur: 0.28, wave: 'triangle', volume: 0.48, attack: 0.005, release: 0.16 });
+    const patch = nearestSynthContext(field.getSourceBlock());
+    previewSynthNote(note.freq, { ...patch, dur: 0.3, volume: 0.48 });
     showInfo(note);
     if (field.getValue() !== note.value) field.setValue(note.value);
     octave = note.oct;
@@ -87,20 +88,27 @@ function buildKeyboard(B, field) {
     if (!e.repeat || shift) pick(note);
   });
 
+  const octButtons = OCTAVES.map(oct => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'taas-piano-oct';
+    btn.textContent = oct === 3 ? '↓ 3' : oct === 4 ? '4' : '↑ 5';
+    btn.dataset.octave = String(oct);
+    btn.tabIndex = -1;
+    btn.addEventListener('pointerdown', e => e.preventDefault());
+    btn.addEventListener('click', () => { octave = oct; render(); root.focus({ preventScroll: true }); });
+    return btn;
+  });
+  octaves.append(...octButtons);
+
   function render() {
     const selected = field.getValue();
     showInfo(BY_VALUE.get(selected));
-    octaves.replaceChildren(...OCTAVES.map(oct => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'taas-piano-oct' + (oct === octave ? ' is-active' : '');
-      btn.textContent = oct === 3 ? '↓ 3' : oct === 4 ? '4' : '↑ 5';
-      btn.dataset.octave = String(oct);
-      btn.tabIndex = -1;
-      btn.setAttribute('aria-pressed', String(oct === octave));
-      btn.addEventListener('click', () => { octave = oct; render(); });
-      return btn;
-    }));
+    for (const btn of octButtons) {
+      const active = Number(btn.dataset.octave) === octave;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
 
     const octNotes = PIANO_NOTES.filter(n => n.oct === octave);
     const whiteRow = document.createElement('div');

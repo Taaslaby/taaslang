@@ -1,21 +1,30 @@
 import { mountFinder } from '../ui/palette-finder.js';
+import { toggleVariableWatcher, watchedVariables } from './variables.js';
 
 // Keep Blockly responsible for focus, selection, dragging and flyout closing.
 // The catalogue itself stays data-only: labels exist only in the rendered copy.
 export function labelledToolbox(toolbox) {
   return {
     ...toolbox,
-    contents: toolbox.contents.map(category => ({
-      ...category,
-      cssconfig: category.cssconfig ?? { icon: 'taas-icon-module' },
-      contents: [{ kind: 'label', text: category.name }, ...category.contents],
-    })),
+    contents: toolbox.contents.map(category => {
+      const base = {
+        ...category,
+        cssconfig: category.cssconfig ?? { icon: 'taas-icon-module' },
+      };
+      if (category.custom) {
+        delete base.contents;
+        return base;
+      }
+      base.contents = [{ kind: 'label', text: category.name }, ...category.contents];
+      return base;
+    }),
   };
 }
 
 const CATEGORY_KEYS = {
   'taas-icon-events': 'catEvents',
   'taas-icon-motion': 'catMotion',
+  'taas-icon-looks': 'catLooks',
   'taas-icon-control': 'catControl',
   'taas-icon-sensing': 'catSensing',
   'taas-icon-operators': 'catOperators',
@@ -29,15 +38,19 @@ const SECTION_RU = {
   'Объект түбэлтэлэрэ': 'События объекта',
   'Хамсааһын': 'Движение',
   'Физика уонна платформа': 'Физика и платформы',
+  'Көстүү': 'Внешность',
+  'Фон уонна медиа': 'Фон и медиа',
   'Көстүү уонна медиа': 'Внешность и медиа',
   'Эйгэ уонна тутул': 'Мир и иерархия',
   'Усулуобуйа': 'Условия',
   'Эргиир': 'Циклы',
   'Кэм, сигнал уонна копия': 'Пауза, сигналы и копии',
   'Клавиатура уонна мышка': 'Клавиши и мышь',
+  'Ыйытыы уонна таймер': 'Вопрос и таймер',
   'Координата уонна турук': 'Координаты и состояние',
   'Объектар уонна таарыйыы': 'Объекты и касания',
   'Тиэкис': 'Текст',
+  'Биллэрии': 'Объявление',
   'Тиһиктэр': 'Списки',
   'Экран (HUD)': 'Экран (HUD)',
   'Консоль': 'Консоль',
@@ -104,6 +117,57 @@ export function mountPalette(root, workspace, t) {
     if (event.matches) cancelReveal();
   });
 
+  function decorateVariableWatchers() {
+    const canvas = flyout.querySelector('.blocklyBlockCanvas');
+    if (!canvas) return;
+    canvas.querySelector('.taas-var-watch-layer')?.remove();
+    if (!selection || categoryKey(selection) !== 'catVariables') return;
+    const flyWs = workspace.getFlyout()?.getWorkspace?.();
+    if (!flyWs) return;
+    const watched = watchedVariables(workspace);
+    const SVG = 'http://www.w3.org/2000/svg';
+    const layer = document.createElementNS(SVG, 'g');
+    layer.setAttribute('class', 'taas-var-watch-layer');
+    for (const blk of flyWs.getTopBlocks(true)) {
+      if (blk.type !== 'taas_var_get') continue;
+      const name = (blk.getFieldValue('NAME') || '').trim();
+      if (!name) continue;
+      if (!blk.taasVarShifted_) {
+        blk.moveBy(26, 0);
+        blk.taasVarShifted_ = true;
+      }
+      const xy = blk.getRelativeToSurfaceXY();
+      const hw = blk.getHeightWidth();
+      const checked = watched.has(name);
+      const box = document.createElementNS(SVG, 'g');
+      box.setAttribute('class', 'taas-var-watch-box' + (checked ? ' is-checked' : ''));
+      box.setAttribute('role', 'checkbox');
+      box.setAttribute('aria-checked', String(checked));
+      const tipText = String(t('varWatchTip')).replace('{name}', name);
+      box.setAttribute('aria-label', tipText);
+      box.dataset.varWatch = name;
+      box.setAttribute('transform', `translate(${Math.round(xy.x - 26)},${Math.round(xy.y + (hw.height - 18) / 2)})`);
+      const tip = document.createElementNS(SVG, 'title');
+      tip.textContent = tipText;
+      const rect = document.createElementNS(SVG, 'rect');
+      rect.setAttribute('width', '18');
+      rect.setAttribute('height', '18');
+      rect.setAttribute('rx', '4');
+      const mark = document.createElementNS(SVG, 'path');
+      mark.setAttribute('d', 'M4 9.5 L7.5 13 L14 5.5');
+      box.append(tip, rect, mark);
+      box.addEventListener('pointerdown', e => {
+        e.stopPropagation();
+        e.preventDefault();
+        const now = toggleVariableWatcher(window.Blockly, workspace, name);
+        box.classList.toggle('is-checked', now);
+        box.setAttribute('aria-checked', String(now));
+      });
+      layer.append(box);
+    }
+    if (layer.childNodes.length) canvas.append(layer);
+  }
+
   function centerTitle() {
     // Adjust only the native label, never a block or the workspace scroll.
     const title = flyout.querySelector('.blocklyFlyoutLabel text');
@@ -113,6 +177,7 @@ export function mountPalette(root, workspace, t) {
       if (text && text !== key && title.textContent !== text) title.textContent = text;
     }
     translateFlyoutSections(flyout);
+    decorateVariableWatchers();
     finder.position();
     if (!title || !flyout.getBoundingClientRect().width) return;
     const matrix = title.parentNode.getScreenCTM();
@@ -151,6 +216,14 @@ export function mountPalette(root, workspace, t) {
     attributes: true, attributeFilter: ['aria-selected'], childList: true, subtree: true,
   });
   new ResizeObserver(centerTitle).observe(flyout);
+  const flyCanvas = flyout.querySelector('.blocklyBlockCanvas');
+  if (flyCanvas) {
+    new MutationObserver(records => {
+      if (records.some(r => [...r.addedNodes, ...r.removedNodes].some(n => !n.classList?.contains('taas-var-watch-layer')))) {
+        requestAnimationFrame(centerTitle);
+      }
+    }).observe(flyCanvas, { childList: true });
+  }
   root.addEventListener('keydown', event => {
     if (finder.key(event)) return;
     if (event.key !== 'Escape' || !workspace.getToolbox().getSelectedItem()) return;

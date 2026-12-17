@@ -8,6 +8,7 @@ import { createServer } from 'node:net';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
+import { wavFixture } from './media-fixture.js';
 import { holdNextReply } from './restart-helpers.js';
 
 const file = path => fileURLToPath(new URL(path, import.meta.url));
@@ -441,6 +442,202 @@ test('TAASMOD2: компилируемый модуль из папки — ик
   assert.deepEqual(await standalone.evaluate(() => [...new Set(window.v2Tones.map(tone => tone.hz))]), [660, 700]);
   assert.equal(await standalone.locator('#console.is-error').count(), 0);
   assert.deepEqual(exportErrors, []);
+  assert.deepEqual(rejected, []);
+  assert.deepEqual(errors, []);
+});
+
+test('Сэмпл-секвенсор: загрузка нескольких WAV, многодорожечный бит, цикл, осциллограф и HTML-экспорт', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'taas-seq-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { fresh, rejected, errors } = await staticStudio(t);
+  const page = await fresh();
+  await page.addInitScript(() => {
+    window.seqBuffers = 0;
+    const create = AudioContext.prototype.createBufferSource;
+    AudioContext.prototype.createBufferSource = function () {
+      const src = create.call(this);
+      const start = src.start.bind(src);
+      src.start = (...args) => { window.seqBuffers++; return start(...args); };
+      return src;
+    };
+  });
+  await page.reload();
+  await page.waitForFunction(() => !!document.querySelector('#code-view .hl-keyword'));
+
+  await page.locator('#btn-file').click();
+  await page.locator('#btn-new-project').click();
+  await page.evaluate(() => {
+    const ws = Blockly.getMainWorkspace();
+    Blockly.serialization.workspaces.load({ blocks: { languageVersion: 0, blocks: [{
+      type: 'taas_synth_sample_seq_loop', x: 30, y: 30,
+      inputs: { PATTERN: { shadow: { type: 'taas_synth_sample_seq_loop__pattern', fields: { TEXT: '' } } } },
+    }] } }, ws);
+  });
+
+  await page.locator('.blocklyEditableField').first().click();
+  await page.locator('#sample-seq-title').waitFor({ state: 'visible' });
+
+  const kick = Buffer.from(wavFixture({ count: 320, channels: 1 }));
+  const snare = Buffer.from(wavFixture({ count: 240, channels: 2 }));
+  await page.locator('#sample-seq-file').setInputFiles([
+    { name: 'Kick.wav', mimeType: 'audio/wav', buffer: kick },
+    { name: 'Snare.wav', mimeType: 'audio/wav', buffer: snare },
+  ]);
+  await page.locator('.sample-seq-track').nth(1).waitFor({ state: 'visible' });
+
+  // Switch to 8 steps and paint Kick (accent on 0, hit on 4) + Snare (hit on 2, 6).
+  await page.locator('.sample-seq-lengths [data-steps="8"]').click();
+  const cells = page.locator('.sample-seq-cell');
+  await cells.nth(0).click({ modifiers: ['Shift'] });
+  await cells.nth(4).click();
+  await cells.nth(8 + 2).click();
+  await cells.nth(8 + 6).click();
+  await page.locator('#sample-seq-apply').click();
+  await page.locator('#sample-seq-title').waitFor({ state: 'hidden' });
+
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('синт.секвенсор_эргит("wav_'));
+  const code = await page.locator('#code-view').textContent();
+  assert.match(code, /синт\.секвенсор_эргит\("wav_[0-9a-f]{16}:X\.\.\.x\.\.\.\|wav_[0-9a-f]{16}:\.\.x\.\.\.x\."\)/);
+  assert.match(await page.locator('.blocklyEditableField').first().textContent(), /♫\s+Kick\s+\+1\s+·\s+8/);
+
+  // Run loop and confirm real Web Audio BufferSources play + oscilloscope opens + Stop works.
+  await page.evaluate(() => { window.seqBuffers = 0; });
+  await page.locator('#btn-run').click();
+  await page.waitForFunction(() => window.seqBuffers >= 4);
+  assert.equal(await page.locator('#btn-stop').isEnabled(), true);
+  assert.equal((await page.evaluate(() => window.taasScope())).open, true);
+  await page.locator('#btn-stop').click();
+  assert.deepEqual(await page.locator('#output-view .output-err').allTextContents(), []);
+
+  // Export standalone HTML and verify the looped WAV beat runs offline from file://.
+  await page.locator('#btn-file').click();
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.locator('#btn-export-html').click()]);
+  const html = join(root, 'beat.html');
+  await saved.saveAs(html);
+  await page.evaluate(() => { window.seqBuffers = 0; });
+  await page.goto(pathToFileURL(html).href);
+  await page.waitForFunction(() => window.seqBuffers >= 4);
+  assert.equal(await page.locator('#console.is-error').count(), 0);
+  assert.deepEqual(rejected, []);
+  assert.deepEqual(errors, []);
+});
+
+test('Живой Синт-пульт, вставка патча в блоки, аккорд-пикер и свинг/питч в сэмпл-секвенсоре', async t => {
+  const { fresh, rejected, errors } = await staticStudio(t);
+  const page = await fresh();
+  await page.locator('#btn-file').click();
+  await page.locator('#btn-new-project').click();
+
+  // Open oscilloscope & Live Synth Rack, configure pad + filter + unison + echo + reverb.
+  await page.locator('#btn-scope').click();
+  await page.locator('#btn-synth-rack').click();
+  await page.locator('#synth-rack').waitFor({ state: 'visible' });
+  await page.locator('[data-synth-inst="пэд"]').click();
+  await page.locator('#synth-rack-filter').selectOption('нч');
+  await page.locator('#synth-rack-cutoff').fill('1600');
+  await page.locator('#synth-rack-cutoff').dispatchEvent('input');
+  await page.locator('#synth-rack-detune').fill('18');
+  await page.locator('#synth-rack-detune').dispatchEvent('input');
+  await page.locator('#synth-rack-echo').fill('35');
+  await page.locator('#synth-rack-echo').dispatchEvent('input');
+  await page.locator('#synth-rack-reverb').fill('25');
+  await page.locator('#synth-rack-reverb').dispatchEvent('input');
+  await page.locator('.synth-key[data-step="0"]').dispatchEvent('pointerdown');
+
+  // Insert the configured patch onto the workspace in one click.
+  await page.locator('#synth-rack-insert').click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('синт.инструмент("пэд")'));
+  const code = await page.locator('#code-view').textContent();
+  assert.match(code, /синт\.инструмент\("пэд"\)/);
+  assert.match(code, /синт\.фильтр\("нч", 1600,/);
+  assert.match(code, /синт\.унисон\(18\)/);
+  assert.match(code, /синт\.эхо\(35, 40\)/);
+  assert.match(code, /синт\.реверб\(25\)/);
+
+  // Add an arpeggio block and test the Chord Picker popup.
+  await page.evaluate(() => {
+    const ws = Blockly.getMainWorkspace();
+    const top = ws.getTopBlocks(false)[0];
+    const last = (() => { let c = top; while (c.getNextBlock()) c = c.getNextBlock(); return c; })();
+    const arp = Blockly.serialization.blocks.append({
+      type: 'taas_synth_arp',
+      fields: { MODE: 'төттөрү' },
+      inputs: { TEXT: { shadow: { type: 'taas_synth_arp__text', fields: { TEXT: 'до ми соль' } } } },
+    }, ws);
+    last.nextConnection.connect(arp.previousConnection);
+  });
+  await page.locator('.blocklyEditableField').filter({ hasText: 'до' }).first().click();
+  await page.locator('.taas-chord-popup').waitFor({ state: 'visible' });
+  await page.locator('.taas-chord-popup .taas-steps-tool', { hasText: 'O3' }).click();
+  await page.waitForTimeout(350);
+  assert.equal(await page.locator('.taas-chord-popup').isVisible(), true);
+  await page.locator('.taas-chord-popup .taas-steps-tool', { hasText: 'O4' }).click();
+  await page.locator('.taas-chord-btn[data-root="ля"]').click();
+  await page.locator('.taas-chord-qual[data-quality="min"]').click();
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('синт.арпеджио("ля до5 ми5", "төттөрү")'));
+  await page.keyboard.press('Escape');
+
+  // Melody step sequencer: minus/plus octave and sharps must keep the popup open.
+  await page.evaluate(() => {
+    const ws = Blockly.getMainWorkspace();
+    const mel = Blockly.serialization.blocks.append({
+      type: 'taas_synth_melody',
+      inputs: { TEXT: { shadow: { type: 'taas_synth_melody__text', fields: { TEXT: 'до ми соль до5' } } } },
+    }, ws);
+    mel.moveBy(380, 60);
+  });
+  await page.locator('.blocklyEditableField').filter({ hasText: 'до ми' }).first().click();
+  await page.locator('.taas-steps-popup').waitFor({ state: 'visible' });
+  await page.locator('.taas-steps-tool', { hasText: '↓' }).click();
+  await page.waitForTimeout(350);
+  assert.equal(await page.locator('.taas-steps-popup').isVisible(), true);
+  assert.equal(await page.locator('.taas-steps-tool', { hasText: 'O3' }).count(), 1);
+  assert.equal(await page.locator('.taas-steps-label', { hasText: 'до3' }).count(), 1);
+  await page.locator('.taas-steps-tool', { hasText: '#' }).click();
+  await page.waitForTimeout(350);
+  assert.equal(await page.locator('.taas-steps-popup').isVisible(), true);
+  await page.keyboard.press('Escape');
+
+  // Run the full patch + arpeggio through the real WASM runtime with zero errors!
+  await page.locator('#btn-run').click();
+  await page.waitForTimeout(250);
+  assert.deepEqual(await page.locator('#output-view .output-err').allTextContents(), []);
+  assert.deepEqual(rejected, []);
+  assert.deepEqual(errors, []);
+});
+
+test('Переменные как в Scratch: создать, динамические пилюли в палитре и чекбокс показа на сцене', async t => {
+  const { fresh, rejected, errors } = await staticStudio(t);
+  const page = await fresh();
+  await page.locator('#btn-file').click();
+  await page.locator('#btn-new-project').click();
+
+  // Open the Variables category (`Баардар`).
+  await page.locator('.blocklyToolboxCategory:has(.taas-icon-variables)').click();
+  await page.locator('.taas-var-create-btn').first().waitFor({ state: 'visible' });
+
+  // Create two variables through the Scratch-style modal.
+  for (const [name, init] of [['очко', '0'], ['күүс', '5']]) {
+    await page.locator('.taas-var-create-btn').first().click();
+    await page.locator('.ui-popup-field input').first().waitFor({ state: 'visible' });
+    await page.locator('.ui-popup-field input').nth(0).fill(name);
+    await page.locator('.ui-popup-field input').nth(1).fill(init);
+    await page.locator('[data-popup-action="accept"]').click();
+  }
+
+  // Both variables appear in the flyout with real names AND Scratch-style watcher checkboxes!
+  await page.locator('.taas-var-watch-box[data-var-watch="очко"]').waitFor({ state: 'visible' });
+  await page.locator('.taas-var-watch-box[data-var-watch="күүс"]').waitFor({ state: 'visible' });
+  const flyoutText = await page.locator('.blocklyToolboxFlyout').textContent();
+  assert.ok(flyoutText.includes('очко'), flyoutText);
+  assert.ok(flyoutText.includes('күүс'), flyoutText);
+  await page.locator('.taas-var-watch-box[data-var-watch="очко"]').dispatchEvent('pointerdown');
+  await page.waitForFunction(() => document.getElementById('code-view').textContent.includes('о.худ_суруй("var_очко"'));
+  const code = await page.locator('#code-view').textContent();
+  assert.match(code, /баар очко = 0/);
+  assert.match(code, /баар күүс = 5/);
+  assert.match(code, /о\.худ_суруй\("var_очко", т"очко: \{очко\}", 16, 16\)/);
+  assert.equal(await page.locator('.taas-var-watch-box[data-var-watch="очко"].is-checked').count(), 1);
   assert.deepEqual(rejected, []);
   assert.deepEqual(errors, []);
 });

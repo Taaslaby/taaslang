@@ -610,6 +610,76 @@ fn media_frames_follow_game_time_and_sound_is_a_one_frame_event() {
 }
 
 #[test]
+fn hud_panel_and_style_persist_across_button_updates() {
+    let mut rt = StudioRuntime::default();
+    let src = format!(
+        r##"{GAME}о.худ_панель("box", 20, 180, 380, 100, "#141419")
+о.худ_стиль("box", "#141419", "#efebe1", 12, 14, 2, 85, "glass")
+үлэ к() {{ о.суруй("ok") }}
+о.худ_кнопка("go", "Вперёд", 40, 220, 140, 44, к)
+о.худ_стиль("go", "#eab64d", "#111116", 14, 15, 2, 100, "pixel")"##
+    );
+    let first = rt.start(&src);
+    ok(&first);
+    assert!(first.contains(r#""kind":"panel""#), "{first}");
+    assert!(first.contains(r#""style":"glass""#), "{first}");
+    assert!(first.contains(r#""style":"pixel""#), "{first}");
+    assert!(first.contains(r##""bg":"#eab64d""##), "{first}");
+    assert!(first.contains(r##""fg":"#111116""##), "{first}");
+    assert!(first.contains(r#""radius":14"#), "{first}");
+    assert!(first.contains(r#""font":15"#), "{first}");
+    let clicked = rt.step("0 0.016 h=go");
+    ok(&clicked);
+    assert!(clicked.contains(r#""text":"ok""#), "{clicked}");
+    bad(&rt.start(&format!(
+        r##"{GAME}о.худ_стиль("go", "#ffffff", "#000000", 8, 12, 1, 100, "nope")"##
+    )));
+}
+
+#[test]
+fn animation_controls_restart_speed_frame_and_queries() {
+    let mut rt = StudioRuntime::default();
+    let src = format!(
+        r#"{GAME}о.кадр_анимации("anim_1122334455667788", "png_0000111122223333", 100, 0)
+о.кадр_анимации("anim_1122334455667788", "png_aaaabbbbccccdddd", 100, 0)
+о.спрайт(1, "fox", 80, 80)
+үлэ старт() {{
+    о.анимация_түргэнэ(200)
+    о.анимация("anim_1122334455667788")
+    о.суруй(о.билиҥҥи_анимация())
+}}
+о.саҕалаа(1, старт)
+үлэ кадр(dt) {{
+    өскөтүн о.баттаммыт("Space") буоллаҕына {{
+        о.анимация_саҥаттан("anim_1122334455667788")
+    }}
+    өскөтүн о.баттаммыт("Right") буоллаҕына {{
+        о.анимация_кадр(2)
+    }}
+    өскөтүн о.анимация_барар() буоллаҕына {{
+        о.суруй(т"{{о.анимация_нүөмэрэ()}}")
+    }}
+}}
+о.кадр(1, кадр)"#
+    );
+    let first = rt.start(&src);
+    ok(&first);
+    assert!(first.contains(r#""text":"anim_1122334455667788""#), "{first}");
+    // At 200% speed, 0.05s advances 100ms → moves to frame 2 (index 1).
+    let f1 = rt.step("0 0.05");
+    assert!(f1.contains(r#""index":1,"playing":true"#), "{f1}");
+    // Another 0.05s finishes the non-looping clip.
+    let f2 = rt.step("0 0.05");
+    assert!(f2.contains(r#""index":1,"playing":false"#), "{f2}");
+    // Press Space (bit 16) → restart from frame 1!
+    let f3 = rt.step("16 0.01");
+    assert!(f3.contains(r#""index":0,"playing":true"#), "{f3}");
+    // Press Right (bit 2) → jump directly to frame 2!
+    let f4 = rt.step("2 0.01");
+    assert!(f4.contains(r#""index":1,"playing":true"#), "{f4}");
+}
+
+#[test]
 fn media_rejects_bad_ids_limits_duration_and_wrong_scope() {
     let mut rt = StudioRuntime::default();
     let valid = r#"о.кадр_анимации("anim_1122334455667788", "png_0000111122223333", 80, 0)"#;
@@ -773,4 +843,87 @@ fn background_themes_hex_colors_and_png_work_and_validate() {
     bad(&rt.start(&format!("{GAME}о.фон(\"unknown_theme\")\n")));
     bad(&rt.start(&format!("{GAME}о.фон(\"#123\")\n")));
     bad(&rt.start(&format!("{GAME}о.фон_өҥ(\"түүн\")\n")));
+}
+
+#[test]
+fn scratch_extensions_timer_ask_keys_glide_aim_bounce_looks_stop_and_pen_module() {
+    let mut rt = StudioRuntime::default();
+    let src = format!(
+        r##"{GAME}киллэр "бөрүө" б курдук
+баар аат = ""
+баар баттанна = 0
+баар дистанция = 0
+
+о.спрайт(1, "fox", 50, 50)
+о.спрайт(2, "coin", 150, 50)
+
+үлэ старт() {{
+    о.тунуй(40)
+    о.үөһэ_таһаар()
+    б.өҥ("#ff3366")
+    б.халыҥ(4)
+    б.түһэр()
+    дистанция = о.ырааҕа(2)
+    о.эргий_диэки(2)
+    о.хардыы(20)
+    о.ыйыт("Аатыҥ кимий?")
+    аат = о.хоруй()
+    о.эт("Дорообо, " + аат)
+    о.сыҕарый(200, 100, 0.2)
+}}
+
+үлэ кл_e() {{
+    баттанна += 1
+}}
+
+о.саҕалаа(1, старт)
+о.клавиша_баттанна(1, "E", кл_e)
+"##
+    );
+    let f0 = rt.start(&src);
+    ok(&f0);
+    // Hero walked 20 px from x=50 toward coin at (150,50), drew a pen stroke, set ghost=40, and paused on ask.
+    assert!(f0.contains(r#""ghost":40"#), "{f0}");
+    assert!(f0.contains(r#""layer":1"#), "{f0}");
+    assert!(f0.contains(r#""ask":"Аатыҥ кимий?""#), "{f0}");
+    assert!(f0.contains(r##""pen":[[50.00,50.00,70.00,50.00,"#ff3366",4.00]]"##), "{f0}");
+
+    // Submit answer and press KeyE (bit 9 = 512).
+    let f1 = rt.step("512 0.1 a=%D0%90%D0%B9%D1%82%D0%B0%D0%BB");
+    ok(&f1);
+    assert!(!f1.contains(r#""ask":"#), "{f1}");
+    assert!(f1.contains(r#""speech":"Дорообо, Айтал""#), "{f1}");
+    // Glide started (0.1s out of 0.2s) and drew additional pen segment.
+    let f2 = rt.step("512 0.12");
+    ok(&f2);
+    let (x, y, _) = state(&rt, 1).unwrap();
+    assert!((x - 200.0).abs() < 1.0 && (y - 100.0).abs() < 1.0, "glided to ({x}, {y})");
+
+    // Verify timer + reset, edge bounce, and stop-all.
+    let src2 = format!(
+        r#"{GAME}баар т1 = 0
+баар т2 = 0
+о.спрайт(1, "fox", 400, 100)
+үлэ шаг(dt) {{
+    о.хамсат(10, 0)
+    о.кытыыттан_тэй()
+    т1 = о.таймер()
+    өскөтүн т1 >= 0.1 буоллаҕына {{
+        о.таймер_ыраастаа()
+        т2 = о.таймер()
+        о.тохтот()
+    }}
+}}
+о.кадр(1, шаг)
+"#
+    );
+    ok(&rt.start(&src2));
+    let s1 = rt.step("0 0.06");
+    ok(&s1);
+    assert!(!s1.contains(r#""stopped":true"#), "{s1}");
+    // Angle should have bounced from 0 to 180 on the right wall.
+    assert!(s1.contains(r#""angle":180"#), "{s1}");
+    let s2 = rt.step("0 0.06");
+    ok(&s2);
+    assert!(s2.contains(r#""stopped":true"#), "{s2}");
 }

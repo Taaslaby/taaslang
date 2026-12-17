@@ -240,7 +240,6 @@ fn every_repository_example_checks_including_nested_training_and_prediction_sour
                     .components()
                     .find_map(|part| match part.as_os_str().to_str() {
                         Some("game") => Some("--game"),
-                        Some("story") => Some("--story"),
                         _ => None,
                     });
                 if let Some(mode) = mode {
@@ -261,27 +260,6 @@ fn every_repository_example_checks_including_nested_training_and_prediction_sour
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples"),
         &fixture,
     );
-}
-
-#[test]
-fn check_story_is_explicit_and_checks_arity_without_running_callbacks() {
-    let fixture = Fixture::new();
-    let program = r#"киллэр "кэпсээн" к курдук
-үлэ choose() { к.эт("конец") }
-к.эт("вопрос")
-к.талыы("а", choose, "б", choose)
-суруй(1 / 0)"#;
-    let check = |text| {
-        Command::new(env!("CARGO_BIN_EXE_taas"))
-            .args(["check", "--story"])
-            .arg(fixture.write("main.taas", text))
-            .output()
-            .unwrap()
-    };
-    success(check(program));
-    assert!(failure(fixture.source(program)).contains("не найден"));
-    assert!(failure(check("киллэр \"кэпсээн\" к курдук\nк.талыы(1)")).contains("число аргументов"));
-    assert!(failure(check("киллэр \"кэпсээн\" к курдук\nк.typo()")).contains("В модуле нет имени"));
 }
 
 #[test]

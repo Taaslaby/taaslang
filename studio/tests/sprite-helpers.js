@@ -161,8 +161,7 @@ export async function verifySprites(browser, url, native = false) {
   assert.equal(await reopened.locator('#camera-position').textContent(), '316, 57');
   await click(reopened, '#btn-expand');
   await reopened.waitForFunction(() => !document.body.classList.contains('stage-expanded'));
-  await chooseExample(reopened, 'story');
-  await codeHas(reopened, 'к.талыы');
+  await chooseExample(reopened, 'sakha_loop');
   assert.ok(await reopened.locator('#sprite-inspector').isHidden());
   await reopened.close();
   assert.deepEqual(errors, []);

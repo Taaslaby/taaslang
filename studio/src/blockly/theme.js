@@ -11,6 +11,6 @@ export function themeValue(name) {
 }
 
 export const COLORS = Object.fromEntries(
-  ['events', 'motion', 'control', 'sensing', 'operators', 'variables', 'functions', 'output']
+  ['events', 'motion', 'looks', 'control', 'sensing', 'operators', 'variables', 'functions', 'output']
     .map(name => [name, themeValue('category-' + name + '-block')]),
 );

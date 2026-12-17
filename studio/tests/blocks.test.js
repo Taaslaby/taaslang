@@ -28,12 +28,11 @@ for (const [name, preset] of Object.entries(PRESETS)) {
     const before = read(workspace);
     const saved = Blockly.serialization.workspaces.save(workspace);
     assert.deepEqual(read(load(t, saved)), before);
-    assert.equal(before.usesGame, !['sakha_loop', 'lists', 'story', 'empty', 'music'].includes(name));
+    assert.equal(before.usesGame, !['sakha_loop', 'lists', 'empty', 'music'].includes(name));
     if (name === 'empty') {
       assert.equal(before.code, '');
       assert.equal(workspace.getAllBlocks(false).length, 0);
     }
-    assert.equal(before.usesStory, name === 'story');
   });
 }
 
@@ -82,11 +81,18 @@ test('Палитра и генератор совпадают с описани�
   t.after(() => ws.dispose());
   const generator = createTaasGenerator();
   const palette = TOOLBOX.contents.flatMap(category => category.contents.map(c => c.type));
-  assert.equal(api.exports.length, 67);
+  assert.equal(api.exports.length, 96);
   const registrations = api.exports.filter(cmd => !cmd.block);
-  assert.deepEqual(registrations.map(cmd => [cmd.name, cmd.arity]), [['кадр_анимации', 4]]);
+  assert.deepEqual(registrations.map(cmd => [cmd.name, cmd.arity]), [
+    ['кадр_анимации', 4],
+    ['бөрүө_түһэр', 0],
+    ['бөрүө_көтөх', 0],
+    ['бөрүө_өҥ', 1],
+    ['бөрүө_халыҥ', 1],
+    ['бөрүө_ыраастаа', 0],
+  ]);
   const visible = api.exports.filter(cmd => cmd.block);
-  assert.equal(visible.length, 66);
+  assert.equal(visible.length, 90);
   assert.ok(visible.some(c => c.block.id === 'taas_sprite_animation' && c.args[0].slot === 'ANIMATION'));
   assert.ok(visible.some(c => c.block.id === 'taas_sprite_animation_stop' && !c.arity));
   assert.ok(visible.some(c => c.block.id === 'taas_game_physics' && c.args[0].slot === 'OWNER'

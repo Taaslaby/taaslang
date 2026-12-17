@@ -27,15 +27,29 @@ use taas_bytecode::value::{ModuleObj, Value};
 use taas_vm::Vm;
 use world::{Rect, Terrain};
 
-// Bit order is the input protocol: arrows, then Space, then W A S D.
-// Letters are physical keys: two players can share one keyboard.
-const KEYS: [&str; 9] = ["Left", "Right", "Up", "Down", "Space", "W", "A", "S", "D"];
-pub(crate) const MAX_KEY_MASK: u16 = (1 << KEYS.len()) - 1;
+// Bit order is the input protocol: arrows, Space, W A S D, extra keys, digits 0-9.
+// Existing bits 0..8 keep their exact positions for backwards compatibility.
+pub(crate) const KEYS: [&str; 28] = [
+    "Left", "Right", "Up", "Down", "Space", "W", "A", "S", "D", "E", "Q", "R", "F", "Z", "X", "C",
+    "Enter", "Shift", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+];
+pub(crate) const MAX_KEY_MASK: u32 = (1u32 << KEYS.len()) - 1;
 const MAX_SOUNDS_PER_FRAME: usize = 8;
+const MAX_PEN_STROKES: usize = 4096;
 const MIN_VIEW: f64 = 96.0;
 const MAX_VIEW: f64 = 1024.0;
 const LOCK: &str = "Сцена недоступна";
 type Handler = fn(&mut Scene, &[Value]) -> Result<Value, String>;
+
+#[derive(Clone)]
+pub(crate) struct PenStroke {
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    color: String,
+    width: f64,
+}
 
 pub(crate) struct Scene {
     pub(crate) objects: Store,
@@ -44,8 +58,15 @@ pub(crate) struct Scene {
     view: (f64, f64),
     follow: Option<u32>,
     camera: (f64, f64),
-    keys: u16,
+    keys: u32,
+    prev_keys: u32,
     pointer: (f64, f64, bool),
+    timer: f64,
+    answer: String,
+    pub(crate) stopped: bool,
+    pen_strokes: Vec<PenStroke>,
+    next_layer_top: i32,
+    next_layer_bottom: i32,
     text: String,
     background: Option<String>,
     sounds: Vec<String>,
@@ -66,7 +87,14 @@ impl Scene {
             follow: None,
             camera: (0.0, 0.0),
             keys: 0,
+            prev_keys: 0,
             pointer: (0.0, 0.0, false),
+            timer: 0.0,
+            answer: String::new(),
+            stopped: false,
+            pen_strokes: Vec::new(),
+            next_layer_top: 1,
+            next_layer_bottom: -1,
             text: String::new(),
             background: None,
             sounds: Vec::new(),
@@ -85,6 +113,9 @@ impl Scene {
         self.view = (world::DEFAULT_WIDTH, world::DEFAULT_HEIGHT);
         self.follow = None;
         self.camera = (0.0, 0.0);
+        self.pen_strokes.clear();
+        self.next_layer_top = 1;
+        self.next_layer_bottom = -1;
         self.text.clear();
         self.background = None;
         self.hud.clear();
@@ -120,6 +151,26 @@ impl Scene {
         self.objects.require_mut(id)
     }
 
+    fn record_pen(&mut self, id: u32, old_x: f64, old_y: f64, new_x: f64, new_y: f64) {
+        let Some(object) = self.objects.get(id) else {
+            return;
+        };
+        if !object.pen_down || object.template || (new_x - old_x).hypot(new_y - old_y) < 0.01 {
+            return;
+        }
+        if self.pen_strokes.len() >= MAX_PEN_STROKES {
+            self.pen_strokes.remove(0);
+        }
+        self.pen_strokes.push(PenStroke {
+            x0: old_x,
+            y0: old_y,
+            x1: new_x,
+            y1: new_y,
+            color: object.pen_color.clone(),
+            width: object.pen_size,
+        });
+    }
+
     /// Run `f` on one object's body with the platforms of every other object.
     fn with_body<R>(
         &mut self,
@@ -128,18 +179,60 @@ impl Scene {
     ) -> Result<R, String> {
         let terrain = self.terrain_for(id);
         let object = self.objects.require_mut(id)?;
+        let (old_x, old_y) = (object.body.x, object.body.y);
         let result = f(&mut object.body, &terrain);
+        let (new_x, new_y) = (object.body.x, object.body.y);
+        if result.is_ok() {
+            self.record_pen(id, old_x, old_y, new_x, new_y);
+        }
         self.objects.relocalize(id);
         result
     }
 
+    pub(crate) fn advance_glides(&mut self, dt: f64) {
+        let gliders: Vec<u32> = self
+            .objects
+            .iter()
+            .filter(|o| !o.template && o.glide.is_some())
+            .map(|o| o.id)
+            .collect();
+        for id in gliders {
+            let Some(object) = self.objects.get_mut(id) else {
+                continue;
+            };
+            let (old_x, old_y) = (object.body.x, object.body.y);
+            let mut done = false;
+            if let Some(glide) = object.glide.as_mut() {
+                glide.elapsed += dt;
+                let t = (glide.elapsed / glide.duration).clamp(0.0, 1.0);
+                object.body.x = glide.start_x + (glide.target_x - glide.start_x) * t;
+                object.body.y = glide.start_y + (glide.target_y - glide.start_y) * t;
+                if t >= 1.0 {
+                    done = true;
+                }
+            }
+            let (new_x, new_y) = (object.body.x, object.body.y);
+            if done {
+                object.glide = None;
+            }
+            self.record_pen(id, old_x, old_y, new_x, new_y);
+            self.objects.relocalize(id);
+        }
+    }
+
     pub(crate) fn has_loop(&self) -> bool {
-        self.events.stage.frame.is_some()
+        if self.stopped {
+            return false;
+        }
+        self.events.stage.needs_frames()
             || self.hud.has_buttons()
             || self.sounds.iter().any(|name| name.starts_with("wav_"))
             || self.events.tasks.has_pending()
             || self.objects.iter().any(|o| {
-                o.handlers.needs_frames() || o.blink_us > 0 || (!o.platform && o.body.physical())
+                o.handlers.needs_frames()
+                    || o.blink_us > 0
+                    || o.glide.is_some()
+                    || (!o.platform && o.body.physical())
                     || (!o.template && o.animation.as_ref().is_some_and(|p| p.playing()))
             })
     }
@@ -209,7 +302,13 @@ impl Scene {
             let _ = write!(out, r#""background":{},"#, crate::json_str(id));
         }
         out.push_str(r#""objects":["#);
-        for (i, o) in self.objects.iter().enumerate() {
+        let mut draw_order: Vec<u32> = self.objects.iter().map(|o| o.id).collect();
+        draw_order.sort_by_key(|id| {
+            let o = &self.objects.get(*id).expect("id from iter");
+            (o.layer, o.id)
+        });
+        for (i, id) in draw_order.into_iter().enumerate() {
+            let o = self.objects.get(id).expect("id from iter");
             if i > 0 {
                 out.push(',');
             }
@@ -251,6 +350,12 @@ impl Scene {
             if scale != 1.0 {
                 let _ = write!(out, r#","scale":{scale}"#);
             }
+            if o.ghost > 0.0 {
+                let _ = write!(out, r#","ghost":{}"#, o.ghost);
+            }
+            if o.layer != 0 {
+                let _ = write!(out, r#","layer":{}"#, o.layer);
+            }
             if let Some(name) = &o.name {
                 let _ = write!(out, r#","name":{}"#, crate::json_str(name));
             }
@@ -278,6 +383,31 @@ impl Scene {
         }
         out.push_str("],");
         self.hud.write_json(&mut out);
+        if !self.pen_strokes.is_empty() {
+            out.push_str(r#""pen":["#);
+            for (i, s) in self.pen_strokes.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                let _ = write!(
+                    out,
+                    "[{:.2},{:.2},{:.2},{:.2},{},{:.2}]",
+                    s.x0,
+                    s.y0,
+                    s.x1,
+                    s.y1,
+                    crate::json_str(&s.color),
+                    s.width
+                );
+            }
+            out.push_str("],");
+        }
+        if let Some(prompt) = self.events.tasks.active_ask() {
+            let _ = write!(out, r#""ask":{},"#, crate::json_str(prompt));
+        }
+        if self.stopped {
+            out.push_str(r#""stopped":true,"#);
+        }
         if !self.levels.current.is_empty() {
             let _ = write!(out, r#""scene":{},"#, crate::json_str(&self.levels.current));
         }
@@ -652,7 +782,195 @@ fn move_me(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
 fn goto(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     let (x, y) = (number(&args[0])?, number(&args[1])?);
     let id = scene.me()?;
+    if let Some(o) = scene.objects.get_mut(id) {
+        o.glide = None;
+    }
     scene.with_body(id, |body, terrain| body.teleport(terrain, x, y))?;
+    Ok(Value::Nil)
+}
+
+fn step_forward(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let steps = number(&args[0])?;
+    let id = scene.me()?;
+    let angle = scene.objects.require(id)?.angle.to_radians();
+    let (dy, dx) = angle.sin_cos();
+    scene.with_body(id, |body, terrain| {
+        body.step(terrain, dx * steps, dy * steps);
+        Ok(())
+    })?;
+    Ok(Value::Nil)
+}
+
+fn glide(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let (x, y, sec) = (number(&args[0])?, number(&args[1])?, number(&args[2])?);
+    if !(0.0..=60.0).contains(&sec) {
+        return Err("Плавное движение: время от 0 до 60 секунд.".into());
+    }
+    let id = scene.me()?;
+    let (w, h) = (scene.width, scene.height);
+    if sec < 0.001 {
+        let clamped_x;
+        let clamped_y;
+        {
+            let o = scene.objects.require_mut(id)?;
+            o.glide = None;
+            clamped_x = x.clamp(o.body.hw, (w - o.body.hw).max(o.body.hw));
+            clamped_y = y.clamp(o.body.hh, (h - o.body.hh).max(o.body.hh));
+        }
+        scene.with_body(id, |body, terrain| body.teleport(terrain, clamped_x, clamped_y))?;
+        return Ok(Value::Nil);
+    }
+    let o = scene.objects.require_mut(id)?;
+    let tx = x.clamp(o.body.hw, (w - o.body.hw).max(o.body.hw));
+    let ty = y.clamp(o.body.hh, (h - o.body.hh).max(o.body.hh));
+    o.glide = Some(objects::Glide {
+        start_x: o.body.x,
+        start_y: o.body.y,
+        target_x: tx,
+        target_y: ty,
+        elapsed: 0.0,
+        duration: sec,
+    });
+    if scene.events.active.is_some() {
+        scene.events.tasks.wait_us = Some((sec * 1_000_000.0).round() as u32);
+    }
+    Ok(Value::Nil)
+}
+
+fn resolve_target_point(scene: &Scene, me_id: u32, target: &Target) -> Result<Option<(f64, f64)>, String> {
+    let me = scene.objects.require(me_id)?;
+    match target {
+        Target::Object(other) => {
+            let o = scene.objects.require(*other)?;
+            Ok(Some((o.body.x, o.body.y)))
+        }
+        Target::Tag(tag) => {
+            let (x, y) = (me.body.x, me.body.y);
+            let best = scene
+                .objects
+                .iter()
+                .filter(|o| o.id != me_id && o.present() && o.tags.contains(tag))
+                .min_by(|a, b| {
+                    let d = |o: &Object| (o.body.x - x).powi(2) + (o.body.y - y).powi(2);
+                    d(a).total_cmp(&d(b)).then(a.id.cmp(&b.id))
+                });
+            Ok(best.map(|o| (o.body.x, o.body.y)))
+        }
+    }
+}
+
+fn point_to_coords(scene: &mut Scene, id: u32, tx: f64, ty: f64) -> Result<(), String> {
+    let o = scene.objects.require_mut(id)?;
+    let (dx, dy) = (tx - o.body.x, ty - o.body.y);
+    if dx.hypot(dy) > 1e-6 {
+        o.angle = dy.atan2(dx).to_degrees().rem_euclid(360.0);
+        scene.objects.sync(id);
+    }
+    Ok(())
+}
+
+fn point_to(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = scene.me()?;
+    let target = target(&args[0])?;
+    if let Some((tx, ty)) = resolve_target_point(scene, id, &target)? {
+        point_to_coords(scene, id, tx, ty)?;
+    }
+    Ok(Value::Nil)
+}
+
+fn point_pointer(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    let id = scene.me()?;
+    let (px, py, _) = scene.pointer;
+    point_to_coords(scene, id, px, py)?;
+    Ok(Value::Nil)
+}
+
+fn bounce_edge(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    let id = scene.me()?;
+    let (w, h) = (scene.width, scene.height);
+    let o = scene.objects.require_mut(id)?;
+    let hit_x = o.body.x <= o.body.hw + 0.5 || o.body.x >= w - o.body.hw - 0.5;
+    let hit_y = o.body.y <= o.body.hh + 0.5 || o.body.y >= h - o.body.hh - 0.5;
+    if !hit_x && !hit_y {
+        return Ok(Value::Nil);
+    }
+    let rad = o.angle.to_radians();
+    let (mut dy, mut dx) = rad.sin_cos();
+    if hit_x {
+        dx = -dx;
+        o.body.vx = -o.body.vx;
+        o.body.x = o.body.x.clamp(o.body.hw + 1.0, (w - o.body.hw - 1.0).max(o.body.hw));
+    }
+    if hit_y {
+        dy = -dy;
+        o.body.vy = -o.body.vy;
+        o.body.y = o.body.y.clamp(o.body.hh + 1.0, (h - o.body.hh - 1.0).max(o.body.hh));
+    }
+    o.angle = dy.atan2(dx).to_degrees().rem_euclid(360.0);
+    scene.objects.relocalize(id);
+    Ok(Value::Nil)
+}
+
+fn ghost(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let pct = number(&args[0])?;
+    if !(0.0..=100.0).contains(&pct) {
+        return Err("Прозрачность: от 0 до 100 процентов.".into());
+    }
+    scene.me_mut()?.ghost = pct;
+    Ok(Value::Nil)
+}
+
+fn bring_front(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    let layer = scene.next_layer_top;
+    scene.next_layer_top = scene.next_layer_top.saturating_add(1);
+    scene.me_mut()?.layer = layer;
+    Ok(Value::Nil)
+}
+
+fn send_back(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    let layer = scene.next_layer_bottom;
+    scene.next_layer_bottom = scene.next_layer_bottom.saturating_sub(1);
+    scene.me_mut()?.layer = layer;
+    Ok(Value::Nil)
+}
+
+fn stop_all(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    scene.stopped = true;
+    scene.events.stop = true;
+    scene.events.tasks.clear();
+    Ok(Value::Nil)
+}
+
+fn pen_down(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    scene.me_mut()?.pen_down = true;
+    Ok(Value::Nil)
+}
+
+fn pen_up(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    scene.me_mut()?.pen_down = false;
+    Ok(Value::Nil)
+}
+
+fn pen_color(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let s = text_arg(&args[0], "бөрүө_өҥ")?;
+    if !is_hex_color(s) {
+        return Err("Цвет пера: нужен цвет вида #2459b5".into());
+    }
+    scene.me_mut()?.pen_color = s.to_ascii_lowercase();
+    Ok(Value::Nil)
+}
+
+fn pen_size(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let size = number(&args[0])?;
+    if !(1.0..=40.0).contains(&size) {
+        return Err("Толщина пера: от 1 до 40 пикселей.".into());
+    }
+    scene.me_mut()?.pen_size = size;
+    Ok(Value::Nil)
+}
+
+fn pen_clear(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    scene.pen_strokes.clear();
     Ok(Value::Nil)
 }
 
@@ -750,13 +1068,49 @@ fn nearest(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
     Ok(best.map_or(Value::Nil, |o| handle(o.id)))
 }
 
+pub(crate) fn key_name(value: &Value) -> Result<&'static str, String> {
+    let name = text_arg(value, "клавиша")?;
+    KEYS.iter()
+        .copied()
+        .find(|key| *key == name)
+        .ok_or_else(|| {
+            "Клавиши: Left, Right, Up, Down, Space, W, A, S, D, E, Q, R, F, Z, X, C, Enter, Shift, 0–9".into()
+        })
+}
+
 fn key_pressed(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
-    let name = text_arg(&args[0], "баттаммыт")?;
-    let index = KEYS
-        .iter()
-        .position(|key| *key == name)
-        .ok_or("Клавиши: Left, Right, Up, Down, Space, W, A, S, D")?;
-    Ok(Value::Bool(scene.keys & (1 << index) != 0))
+    let name = key_name(&args[0])?;
+    let index = KEYS.iter().position(|key| *key == name).expect("validated");
+    Ok(Value::Bool(scene.keys & (1u32 << index) != 0))
+}
+
+fn timer(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float((scene.timer * 1000.0).round() / 1000.0))
+}
+
+fn timer_reset(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    scene.timer = 0.0;
+    Ok(Value::Nil)
+}
+
+fn answer(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    Ok(Value::Str(Arc::new(scene.answer.clone())))
+}
+
+fn distance_to(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let id = scene.me()?;
+    let target = target(&args[0])?;
+    let Some((tx, ty)) = resolve_target_point(scene, id, &target)? else {
+        return Ok(Value::Float(-1.0));
+    };
+    let me = scene.objects.require(id)?;
+    Ok(Value::Float((tx - me.body.x).hypot(ty - me.body.y)))
+}
+
+fn pointer_distance(scene: &mut Scene, _: &[Value]) -> Result<Value, String> {
+    let me = scene.objects.require(scene.me()?)?;
+    let (px, py, _) = scene.pointer;
+    Ok(Value::Float((px - me.body.x).hypot(py - me.body.y)))
 }
 
 fn my_body(scene: &Scene) -> Result<&world::Body, String> {
@@ -839,6 +1193,7 @@ fn read_field(scene: &mut Scene, id: u32, name: &str) -> Result<Value, String> {
         ))),
         "эргиир" | "угол" => Value::Float(object.angle),
         "кээмэй" | "масштаб" => Value::Float(object.scale * 100.0),
+        "дьэҥкир" | "прозрачность" => Value::Float(object.ghost),
         _ => object.props.get(name).cloned().ok_or_else(|| {
             format!("У объекта №{id} нет свойства «{name}». Сначала присвойте его.")
         })?,
@@ -901,6 +1256,14 @@ fn write_field(scene: &mut Scene, id: u32, name: &str, value: Value) -> Result<(
             }
             scene.objects.require_mut(id)?.scale = n / 100.0;
             scene.objects.sync(id);
+            Ok(())
+        }
+        "дьэҥкир" | "прозрачность" => {
+            let n = number(&value)?;
+            if !(0.0..=100.0).contains(&n) {
+                return Err("Прозрачность: от 0 до 100 процентов.".into());
+            }
+            scene.objects.require_mut(id)?.ghost = n;
             Ok(())
         }
         "ийэтэ" | "родитель" => {
@@ -1010,29 +1373,52 @@ pub(crate) fn install(vm: &mut Vm, scene: &Arc<Mutex<Scene>>) {
 pub(crate) fn tick(
     vm: &mut Vm,
     scene: &Arc<Mutex<Scene>>,
-    keys: u16,
+    keys: u32,
     dt: f64,
     click: Option<u32>,
     hud_click: Option<&str>,
+    answer_in: Option<&str>,
 ) -> Result<(), String> {
-    let hud_handler = {
+    let (hud_handler, pressed_keys, has_answer, stopped) = {
         let mut guard = scene.lock().map_err(|_| LOCK)?;
+        if guard.stopped {
+            return Ok(());
+        }
+        let pressed = keys & !guard.prev_keys;
+        guard.prev_keys = keys;
         guard.keys = keys;
-        hud_click.and_then(|id| guard.hud.button_handler(id))
+        guard.timer += dt;
+        let has_answer = if let Some(ans) = answer_in {
+            guard.answer = ans.chars().take(200).collect();
+            true
+        } else {
+            false
+        };
+        let handler = hud_click.and_then(|id| guard.hud.button_handler(id));
+        (handler, pressed, has_answer, guard.stopped)
     };
-    if let Some(handler) = hud_handler {
-        events::invoke(vm, scene, 0, None, handler)?;
-        if levels::flush(vm, scene)? {
+    if stopped {
+        return Ok(());
+    }
+    if has_answer {
+        tasks::resume_ask(vm, scene)?;
+        if levels::flush(vm, scene)? || scene.lock().map_err(|_| LOCK)?.stopped {
             return Ok(());
         }
     }
-    events::advance(vm, scene, dt, click)?;
-    if levels::flush(vm, scene)? {
+    if let Some(handler) = hud_handler {
+        events::invoke(vm, scene, 0, None, handler)?;
+        if levels::flush(vm, scene)? || scene.lock().map_err(|_| LOCK)?.stopped {
+            return Ok(());
+        }
+    }
+    events::advance(vm, scene, dt, click, pressed_keys)?;
+    if levels::flush(vm, scene)? || scene.lock().map_err(|_| LOCK)?.stopped {
         return Ok(());
     }
     let mut budget = events::Budget::default();
     events::drain(vm, scene, &mut budget)?;
-    if levels::flush(vm, scene)? {
+    if levels::flush(vm, scene)? || scene.lock().map_err(|_| LOCK)?.stopped {
         return Ok(());
     }
     let entered = {
@@ -1042,7 +1428,7 @@ pub(crate) fn tick(
     };
     if !entered.is_empty() {
         events::react(vm, scene, entered)?;
-        if levels::flush(vm, scene)? {
+        if levels::flush(vm, scene)? || scene.lock().map_err(|_| LOCK)?.stopped {
             return Ok(());
         }
         events::drain(vm, scene, &mut budget)?;
@@ -1110,11 +1496,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let keys = line
             .map_err(|e| e.to_string())?
             .trim()
-            .parse::<u16>()
+            .parse::<u32>()
             .ok()
             .filter(|n| *n <= MAX_KEY_MASK)
-            .ok_or("Ожидалась маска клавиш от 0 до 511")?;
-        tick(&mut vm, &scene, keys, 0.08, None, None).map_err(|error| diagnostic(&vm, error))?;
+            .ok_or("Ожидалась маска клавиш")?;
+        tick(&mut vm, &scene, keys, 0.08, None, None, None)
+            .map_err(|error| diagnostic(&vm, error))?;
         frame(&mut vm)?;
     }
     Ok(())

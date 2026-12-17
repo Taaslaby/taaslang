@@ -1,16 +1,18 @@
 import { registerScene } from '../game/scene-store.js';
+import { registerFolders } from './folders.js';
 import { registerMediaFields } from './asset-fields.js';
 import { registerActorFields } from './actor-names.js';
 import { registerValuePickerFields } from '../ui/value-picker.js';
 import { registerPianoField } from '../modules/piano-field.js';
 import { registerPickerFields } from '../modules/picker-fields.js';
 import { registerFunctionCalls } from './function-calls.js';
-import { STORY_BLOCKS, storyBlocks } from '../story/blocks.js';
 import { gameBlocks, gameToolbox } from '../modules/game.js';
 import { extractBlockStem, sakhaAblativeSuffix } from '../lang/morphology.js';
 import { blockTip } from '../lang/messages.js';
 import { registerDataBlocks } from './data-blocks.js';
 import { libraryBlocks } from '../modules/library.js';
+import { VARIABLES_CATEGORY, workspaceVariables } from './variables.js';
+import { FUNCTIONS_CATEGORY } from './functions.js';
 import { COLORS, themeValue } from './theme.js';
 
 export { COLORS };
@@ -21,23 +23,7 @@ const DEFAULT_VARS = ['түргэн', 'хаамыы', 'ахсаан', 'сумм�
 function collectWorkspaceVars(workspace, currentVal) {
   const names = new Set();
   if (currentVal && currentVal.trim()) names.add(currentVal.trim());
-  if (workspace && !workspace.isFlyout) {
-    for (const b of workspace.getAllBlocks(false)) {
-      if (b.type === 'taas_var_decl' || b.type === 'taas_const_decl') {
-        const n = (b.getFieldValue('NAME') || '').trim();
-        if (n) names.add(n);
-      } else if (b.type === 'taas_for_range' || b.type === 'taas_for_each') {
-        const n = (b.getFieldValue('VAR') || '').trim();
-        if (n) names.add(n);
-      } else if (b.type === 'taas_func_def') {
-        const raw = (b.getFieldValue('PARAMS') || '').trim();
-        for (const p of raw.split(',')) {
-          const clean = p.trim();
-          if (clean) names.add(clean);
-        }
-      }
-    }
-  }
+  for (const v of workspaceVariables(workspace)) names.add(v.name);
   if (names.size === 0) {
     for (const v of DEFAULT_VARS) names.add(v);
   }
@@ -47,13 +33,19 @@ function collectWorkspaceVars(workspace, currentVal) {
 function createDynamicVarDropdown(defaultName) {
   const field = new B.FieldDropdown(function () {
     const src = this.getSourceBlock();
-    const ws = src ? src.workspace : null;
+    const ws = src ? (src.workspace?.targetWorkspace ?? src.workspace) : null;
     return collectWorkspaceVars(ws, this.value_ || defaultName);
   });
-  // Разрешаем загрузку любого валидного имени из пресета до появления блока объявления
+  // Разрешаем загрузку любого валидного имени из пресета и динамического flyout
   field.doClassValidation_ = function (newValue) {
     if (typeof newValue !== 'string' || !newValue.trim()) return defaultName;
     return newValue.trim();
+  };
+  field.doValueUpdate_ = function (newValue) {
+    this.value_ = newValue;
+    this.selectedOption = [newValue, newValue];
+    this.isDirty_ = true;
+    if (this.isInitialized) this.recomputeAriaContext?.();
   };
   field.setValue(defaultName);
   return field;
@@ -92,6 +84,7 @@ export function syncSakhaMorphology(workspace, blocks = workspace?.getAllBlocks(
 
 export function registerTaasBlocks() {
   registerScene(B);
+  registerFolders(B);
   registerFunctionCalls(B, COLORS.functions);
   registerActorFields(B);
   registerMediaFields(B);
@@ -121,7 +114,6 @@ export function registerTaasBlocks() {
     },
 
     ...gameBlocks(COLORS),
-    ...storyBlocks(COLORS),
     ...libraryBlocks(),
 
     // ── Салайыы (Управление) ────────────────────────────────────────────
@@ -162,6 +154,18 @@ export function registerTaasBlocks() {
       tooltip: blockTip('ifElse'),
     },
     {
+      type: 'taas_repeat_times',
+      message0: '%1 төгүл хатылаа',
+      args0: [{ type: 'input_value', name: 'TIMES', check: 'Number' }],
+      inputsInline: true,
+      message1: '%1',
+      args1: [{ type: 'input_statement', name: 'BODY' }],
+      previousStatement: null,
+      nextStatement: null,
+      colour: COLORS.control,
+      tooltip: blockTip('repeatTimes'),
+    },
+    {
       type: 'taas_for_range',
       message0: 'хас биирдии %1 иһигэр %2 %3 %4 дылы',
       args0: [
@@ -188,6 +192,17 @@ export function registerTaasBlocks() {
       nextStatement: null,
       colour: COLORS.control,
       tooltip: blockTip('while'),
+    },
+    {
+      type: 'taas_repeat_until',
+      message0: '%1 буолуор диэри хатылаа',
+      args0: [{ type: 'input_value', name: 'COND', check: 'Boolean' }],
+      message1: '%1',
+      args1: [{ type: 'input_statement', name: 'BODY' }],
+      previousStatement: null,
+      nextStatement: null,
+      colour: COLORS.control,
+      tooltip: blockTip('repeatUntil'),
     },
     {
       type: 'taas_break',
@@ -526,7 +541,7 @@ export const TOOLBOX = {
           ['', ['taas_game_level', 'taas_game_level_goto']],
           ['Объект түбэлтэлэрэ', [
             'taas_sprite_start', 'taas_sprite_frame', 'taas_sprite_click',
-            'taas_sprite_contact', 'taas_sprite_receive', 'taas_sprite_clone',
+            'taas_sprite_key', 'taas_sprite_contact', 'taas_sprite_receive', 'taas_sprite_clone',
           ]],
         ]),
         { kind: 'block', type: 'taas_on_tick' },
@@ -540,21 +555,39 @@ export const TOOLBOX = {
       contents: [
         ...groupedGame('motion', [
           ['Хамсааһын', [
-            'taas_game_move', 'taas_game_goto', 'taas_game_jump',
-            'taas_game_face', 'taas_game_turn', 'taas_game_size',
+            'taas_game_move', 'taas_game_goto', 'taas_game_step', 'taas_game_glide',
+            'taas_game_jump', 'taas_game_face', 'taas_game_turn',
+            'taas_game_point_to', 'taas_game_point_pointer', 'taas_game_bounce_edge',
           ]],
           ['Физика уонна платформа', [
             'taas_game_physics', 'taas_game_solid', 'taas_game_platform', 'taas_game_hitbox',
           ]],
-          ['Көстүү уонна медиа', [
-            'taas_game_sprite', 'taas_sprite_wear', 'taas_sprite_next_costume', 'taas_game_costume',
-            'taas_sprite_show', 'taas_sprite_hide', 'taas_sprite_blink', 'taas_sprite_say',
-            'taas_sprite_animation', 'taas_sprite_animation_stop', 'taas_game_sound',
-          ]],
           ['Эйгэ уонна тутул', [
             'taas_game_world', 'taas_game_camera', 'taas_game_follow',
-            'taas_game_background', 'taas_game_background_color',
             'taas_game_name', 'taas_game_tag', 'taas_game_parent', 'taas_game_template',
+          ]],
+        ]),
+      ],
+    },
+    {
+      kind: 'category',
+      name: 'Көстүү',
+      colour: COLORS.looks,
+      cssconfig: { icon: 'taas-icon-looks' },
+      contents: [
+        ...groupedGame('looks', [
+          ['Көстүү', [
+            'taas_game_sprite', 'taas_sprite_wear', 'taas_sprite_next_costume', 'taas_game_costume',
+            'taas_game_size', 'taas_sprite_show', 'taas_sprite_hide', 'taas_sprite_ghost',
+            'taas_sprite_blink', 'taas_sprite_front', 'taas_sprite_back', 'taas_sprite_say',
+          ]],
+          ['Фон уонна медиа', [
+            'taas_game_background', 'taas_game_background_color',
+            'taas_sprite_animation', 'taas_sprite_animation_restart',
+            'taas_sprite_animation_speed', 'taas_sprite_animation_frame',
+            'taas_sprite_animation_stop', 'taas_sprite_animation_playing',
+            'taas_sprite_animation_index', 'taas_sprite_animation_current',
+            'taas_game_sound',
           ]],
         ]),
       ],
@@ -572,16 +605,22 @@ export const TOOLBOX = {
         { kind: 'label', text: 'Эргиир' },
         {
           kind: 'block',
+          type: 'taas_repeat_times',
+          inputs: { TIMES: numShadow(10) },
+        },
+        {
+          kind: 'block',
           type: 'taas_for_range',
           inputs: { FROM: numShadow(1), TO: numShadow(5) },
         },
         { kind: 'block', type: 'taas_while' },
+        { kind: 'block', type: 'taas_repeat_until' },
         { kind: 'block', type: 'taas_for_each', inputs: { LIST: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } } } },
         { kind: 'block', type: 'taas_break' },
         { kind: 'block', type: 'taas_continue' },
         ...groupedGame('control', [
           ['Кэм, сигнал уонна копия', [
-            'taas_sprite_wait', 'taas_game_send', 'taas_game_clone', 'taas_game_delete',
+            'taas_sprite_wait', 'taas_game_send', 'taas_game_clone', 'taas_game_delete', 'taas_game_stop_all',
           ]],
         ]),
       ],
@@ -596,8 +635,12 @@ export const TOOLBOX = {
           ['Клавиатура уонна мышка', [
             'taas_key_pressed', 'taas_game_pointer_x', 'taas_game_pointer_y', 'taas_game_pointer_down',
           ]],
+          ['Ыйытыы уонна таймер', [
+            'taas_game_ask', 'taas_game_answer', 'taas_game_timer', 'taas_game_timer_reset',
+          ]],
           ['Координата уонна турук', [
-            'taas_game_x', 'taas_game_y', 'taas_game_vy', 'taas_game_grounded', 'taas_game_level_current',
+            'taas_game_x', 'taas_game_y', 'taas_game_vy', 'taas_game_grounded',
+            'taas_game_distance', 'taas_game_pointer_distance', 'taas_game_level_current',
           ]],
           ['Объектар уонна таарыйыы', [
             'taas_game_this', 'taas_game_other', 'taas_game_object',
@@ -644,6 +687,7 @@ export const TOOLBOX = {
     {
       kind: 'category',
       name: 'Баардар',
+      custom: VARIABLES_CATEGORY,
       colour: COLORS.variables,
       cssconfig: { icon: 'taas-icon-variables' },
       contents: [
@@ -655,8 +699,12 @@ export const TOOLBOX = {
         { kind: 'block', type: 'taas_list_empty' },
         { kind: 'block', type: 'taas_list_new', inputs: { ITEM0: numShadow(1), ITEM1: numShadow(2), ITEM2: numShadow(3) } },
         { kind: 'block', type: 'taas_list_add', inputs: { LIST: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } }, VAL: numShadow(4) } },
+        { kind: 'block', type: 'taas_list_insert', inputs: { LIST: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } }, INDEX: numShadow(0), VAL: numShadow(4) } },
+        { kind: 'block', type: 'taas_list_remove', inputs: { LIST: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } }, INDEX: numShadow(0) } },
+        { kind: 'block', type: 'taas_list_clear', inputs: { LIST: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } } } },
         { kind: 'block', type: 'taas_list_get', inputs: { LIST: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } }, INDEX: numShadow(0) } },
         { kind: 'block', type: 'taas_list_set', inputs: { INDEX: numShadow(0), VAL: numShadow(10) } },
+        { kind: 'block', type: 'taas_list_index', inputs: { LIST: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } }, ITEM: numShadow(2) } },
         { kind: 'block', type: 'taas_length', inputs: { VAL: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } } } },
         { kind: 'block', type: 'taas_contains', inputs: { ITEM: numShadow(2), LIST: { block: { type: 'taas_var_get', fields: { NAME: 'тиһик' } } } } },
       ],
@@ -664,6 +712,7 @@ export const TOOLBOX = {
     {
       kind: 'category',
       name: 'Үлэ',
+      custom: FUNCTIONS_CATEGORY,
       colour: COLORS.functions,
       cssconfig: { icon: 'taas-icon-functions' },
       contents: [
@@ -682,14 +731,13 @@ export const TOOLBOX = {
         ...groupedGame('output', [
           ['Экран (HUD)', [
             'taas_game_hud_text', 'taas_game_hud_bar', 'taas_game_hud_button',
+            'taas_game_hud_panel', 'taas_game_hud_style',
             'taas_game_hud_remove', 'taas_game_hud_clear', 'taas_game_say',
           ]],
         ]),
         { kind: 'label', text: 'Консоль' },
         { kind: 'block', type: 'taas_print', inputs: { VAL: txtShadow('Дорообо, Дойду!') } },
         { kind: 'block', type: 'taas_err_print', inputs: { VAL: txtShadow('Сэрэтии') } },
-        { kind: 'label', text: 'Кэпсээн' },
-        ...STORY_BLOCKS.map(type => ({ kind: 'block', type })),
       ],
     },
   ],

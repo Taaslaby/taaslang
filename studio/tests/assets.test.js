@@ -108,10 +108,10 @@ test('Фон: общий cover по центру без искажения пр�
   assert.deepEqual(calls, [[wide, -90, 0, 600, 300], [tall, 0, -75, 210, 300]]);
 });
 
-test('v2: один PNG в «Сир» и о.фон; в каждой сборке сохраняются ID и остальные блоки', async t => {
+test('v2: один PNG в о.фон; в каждой сборке сохраняются ID и остальные блоки', async t => {
   const assets = new ProjectAssets(decode);
   const { id } = await assets.importFile(file(first));
-  for (const name of ['story', 'coins', 'jump', 'world', 'empty']) {
+  for (const name of ['coins', 'jump', 'world', 'empty']) {
     const ws = workspace(t, PRESETS[name], assets);
     const before = ws.getAllBlocks(false).map(b => b.id);
     const target = applyBackground(B, ws, id);
@@ -123,10 +123,8 @@ test('v2: один PNG в «Сир» и о.фон; в каждой сборке 
     for (const old of before) assert.ok(copy.getBlockById(old));
     assert.equal(saveBundle(B, copy), saved);
     const program = generateTaasProgram(copy, createTaasGenerator());
-    const cmd = name === 'story' ? 'к.сир' : 'о.фон';
-    assert.ok(program.code.includes(cmd + '("' + id + '")'));
-    assert.equal(program.usesStory, name === 'story');
-    assert.equal(program.usesGame, name !== 'story');
+    assert.ok(program.code.includes('о.фон("' + id + '")'));
+    assert.equal(program.usesGame, true);
     opened.assets.dispose();
   }
   assets.dispose();
@@ -135,7 +133,7 @@ test('v2: один PNG в «Сир» и о.фон; в каждой сборке 
 test('v2: отсутствующая ссылка, лишние поля, повтор ID и пустая библиотека не принимаются', async t => {
   const assets = new ProjectAssets(decode);
   const image = await assets.importFile(file(first));
-  const live = workspace(t, PRESETS.story, assets);
+  const live = workspace(t, PRESETS.coins, assets);
   applyBackground(B, live, image.id);
   const original = saveBundle(B, live);
   for (const change of [
@@ -146,7 +144,10 @@ test('v2: отсутствующая ссылка, лишние поля, пов
     f => { f.manifest.assets[0].id = 'bad'; },
     f => { f.manifest.assets.push({ ...image, name: 'Other', data: second }); },
     f => { f.manifest.assets = Array(5).fill(image); },
-    f => { f.workspace.blocks.blocks[0].inputs.BODY.block.fields.PLACE = 'png_0000000000000000'; },
+    f => {
+      const start = f.workspace.blocks.blocks.find(b => b.type === 'taas_on_start');
+      start.inputs.BODY.block.fields.ASSET = 'png_0000000000000000';
+    },
     f => { f.manifest.version = 1; },
   ]) {
     const next = JSON.parse(original);
@@ -154,10 +155,5 @@ test('v2: отсутствующая ссылка, лишние поля, пов
     await assert.rejects(readProject(B, JSON.stringify(next), decode), /asset|bundle/);
     assert.equal(saveBundle(B, live), original);
   }
-  const old = readFileSync(new URL('../../examples/story/alaas.taasbundle', import.meta.url), 'utf8');
-  assert.deepEqual((await readProject(B, old)).workspace, readBundle(B, old));
-  const upgraded = JSON.parse(old);
-  upgraded.manifest.builtins[0] = 'оонньуу@2';
-  assert.equal(saveBundle(B, workspace(t, readBundle(B, old))), JSON.stringify(upgraded));
   assets.dispose();
 });

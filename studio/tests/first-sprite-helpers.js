@@ -132,6 +132,7 @@ export async function verifyFirstSprite(browser, url, native = false) {
   const bundle = JSON.parse(bytes);
   assert.equal(bundle.manifest.version, 1);
   assert.deepEqual(bundle.manifest.assets, []);
+  await page.locator('#btn-file').click();
   const exported = await save('#btn-download');
   assert.equal(exported.toString(), source);
   if (out) {
