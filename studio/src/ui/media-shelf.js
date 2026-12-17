@@ -1,4 +1,4 @@
-import { WAV_ID } from '../project/media-registry.js';
+import { VECTOR_ID, WAV_ID } from '../project/media-registry.js';
 import { animateMedia, paintMediaPicture } from './media-preview.js';
 import { editMediaAnimation } from './media-animation.js';
 import { createRetroSound } from './media-sfx.js';
@@ -14,7 +14,7 @@ const caption = (button, label) => {
   button.setAttribute('aria-label', label);
 };
 
-export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, audio }) {
+export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, onEditVector, audio }) {
   const root = document.getElementById('media-shelf');
   if (!root) return { refresh() {}, cancel() {} };
   const toolbar = make('div', 'media-shelf-toolbar');
@@ -122,21 +122,51 @@ export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, audio 
     shownProject = project;
     cancel();
     const focused = list.contains(document.activeElement) ? document.activeElement.dataset.mediaAction : null;
-    list.replaceChildren(...(project?.media ?? []).map(record => {
+    const items = (project?.media ?? []).filter(record => {
+      // Vector sources attached to an animation are surfaced directly on that animation row.
+      if (VECTOR_ID.test(record.id) && record.animation && project.findMedia(record.animation)) return false;
+      return true;
+    });
+    list.replaceChildren(...items.map(record => {
       const isWave = WAV_ID.test(record.id);
+      const isVec = VECTOR_ID.test(record.id);
+      const linkedVec = !isWave && !isVec ? project.vectorForAnimation?.(record.id) : null;
       const row = make('li');
       row.dataset.mediaId = record.id;
-      const visual = isWave ? make('span', 'media-wave-icon', '♫') : make('canvas', 'media-mini-frame');
+      const visual = isWave ? make('span', 'media-wave-icon', '♫')
+        : isVec ? make('span', 'media-wave-icon media-vec-icon', '✦')
+          : make('canvas', 'media-mini-frame');
       visual.setAttribute('aria-hidden', 'true');
-      if (!isWave) {
+      if (!isWave && !isVec) {
         visual.width = visual.height = 40;
         paintMediaPicture(visual, project.get(record.frames[0].asset)?.image);
       }
       const info = make('span');
       const detail = isWave
         ? t('media.sound') + ' · ' + project.findMedia(record.id).wav.seconds.toFixed(2) + ' ' + t('unit.sec')
-        : t('editor.animation') + ' · ' + t('editor.frame') + ': ' + record.frames.length;
-      info.append(make('strong', '', record.name), make('small', '', detail));
+        : isVec
+          ? t('editorModeVector')
+          : t('editor.animation') + ' · ' + t('editor.frame') + ': ' + record.frames.length;
+      const title = make('strong', '', record.name);
+      if (isVec || linkedVec) {
+        const badge = make('span', 'vec-asset-badge', 'VEC');
+        badge.title = t('vecLiveSource');
+        title.append(' ', badge);
+      }
+      info.append(title, make('small', '', detail));
+      if (isVec) {
+        row.append(visual, info);
+        if (onEditVector) {
+          const editVec = button('✎', 'quiet', () => onEditVector(record, null, () =>
+            list.querySelector('[data-media-vec="' + record.id + '"]')));
+          editVec.dataset.mediaVec = record.id;
+          editVec.dataset.mediaAction = record.id + '-vec';
+          caption(editVec, t('vecEditSource') + ': ' + record.name);
+          editVec.disabled = !allowed;
+          row.append(editVec);
+        }
+        return row;
+      }
       const play = button('▶', 'quiet', () => preview(record, visual, play));
       caption(play, t('action.preview') + ': ' + record.name);
       play.dataset.mediaPreview = record.id;
@@ -144,6 +174,15 @@ export function mountMediaShelf({ t, assets, canEdit, transaction, onUse, audio 
       play.disabled = !allowed || (isWave && !audio);
       row.append(visual, info, play);
       if (!isWave) {
+        if (linkedVec && onEditVector) {
+          const editVec = button('✦', 'quiet', () => onEditVector(linkedVec, record, () =>
+            list.querySelector('[data-media-vec="' + record.id + '"]')));
+          editVec.dataset.mediaVec = record.id;
+          editVec.dataset.mediaAction = record.id + '-vec';
+          caption(editVec, t('vecEditSource') + ': ' + record.name);
+          editVec.disabled = !allowed;
+          row.append(editVec);
+        }
         const change = button('✎', 'quiet', () => edit(record, () =>
           list.querySelector('[data-media-edit="' + record.id + '"]')));
         change.dataset.mediaEdit = record.id;

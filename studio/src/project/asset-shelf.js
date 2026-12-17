@@ -75,6 +75,14 @@ export function mountAssetShelf({ workspace, t, canPlace, canEdit, place, setBac
       const info = document.createElement('span');
       const name = document.createElement('strong');
       name.textContent = record.name;
+      const vec = assets.vectorForAsset?.(record.id);
+      if (vec) {
+        const badge = document.createElement('span');
+        badge.className = 'vec-asset-badge';
+        badge.textContent = 'VEC';
+        badge.title = t('vecLiveSource');
+        name.append(' ', badge);
+      }
       const where = document.createElement('small');
       const entries = [
         ...uses.objects.map(o => o.name || '№' + o.id),
@@ -92,8 +100,8 @@ export function mountAssetShelf({ workspace, t, canPlace, canEdit, place, setBac
       edit.className = 'ui-btn ui-btn--panel ui-btn--compact';
       edit.dataset.assetEdit = record.id;
       edit.textContent = '✎';
-      const large = image.width > MAX_SIDE || image.height > MAX_SIDE;
-      edit.title = large ? t('pixelSizeError') : t('pixelEdit') + ': ' + record.name;
+      const large = !vec && (image.width > MAX_SIDE || image.height > MAX_SIDE);
+      edit.title = large ? t('pixelSizeError') : (vec ? t('vecEditLive') : t('pixelEdit')) + ': ' + record.name;
       edit.setAttribute('aria-label', edit.title);
       edit.disabled = large || !canEdit();
       edit.addEventListener('click', () => onEdit(record, uses,

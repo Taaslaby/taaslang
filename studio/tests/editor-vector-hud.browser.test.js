@@ -284,11 +284,71 @@ test('HUD custom styles/panels, Pixel Frame Animator, and Vector Cutout Rig Stud
   assert.match(finalCode, /о\.аат\(\d+, "БаатырХод"\)/);
   assert.match(finalCode, /о\.аат\(\d+, "Кадры"\)/);
 
-  // Open Library tab and verify both clips are saved in Media Shelf!
+  // Open Library tab and verify both clips are saved in Media Shelf, with VEC badge on vector-baked clip!
   await page.click('#sidebar-assets');
   const shelfText = await page.locator('#media-shelf').innerText();
   assert.match(shelfText, /Кадры/);
   assert.match(shelfText, /БаатырХод/);
+  assert.ok(await page.locator('#media-shelf .vec-asset-badge').count() >= 1, 'expected VEC badge on vector-backed clip');
+  assert.ok(await page.locator('#asset-shelf-list .vec-asset-badge').count() >= 1, 'expected VEC badge on vector-backed PNG');
+
+  // Reopen the baked vector animation's live editable rig via its Vector Edit button!
+  await page.locator('#media-shelf [data-media-vec]').first().click();
+  await page.locator('#vec-canvas').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#vec-part-list .vec-part-item').count(), 11, 'expected live 11-part Hero rig reopened from .taasvec');
+  await page.click('#px-close');
+  await page.locator('#vec-canvas').waitFor({ state: 'hidden' });
+
+  // ---------- 2D World Editor: world preset, parallax layers, tile brush/eraser, minimap & real WASM run ----------
+  await page.click('#btn-world-editor');
+  await page.locator('#world-editor').waitFor({ state: 'visible' });
+  await page.click('[data-we-tab="world"]');
+  await page.click('[data-world-preset="1260x300"]');
+  await page.locator('#world-info').waitFor({ state: 'visible' });
+
+  await page.click('[data-we-tab="parallax"]');
+  await page.click('[data-parallax-add="хайалар"]');
+  await page.click('[data-parallax-add="ойуур"]');
+  assert.equal(await page.locator('.we-parallax-row').count(), 2);
+  await shot(page, 'world_editor_parallax');
+
+  await page.click('[data-we-tab="tiles"]');
+  await page.click('[data-tile-kind="g"]');
+  const stageBox = await page.locator('#stage-canvas').boundingBox();
+  const sAt = (fx, fy) => [stageBox.x + stageBox.width * fx, stageBox.y + stageBox.height * fy];
+  await page.mouse.move(...sAt(0.12, 0.84));
+  await page.mouse.down();
+  await page.mouse.move(...sAt(0.75, 0.84), { steps: 10 });
+  await page.mouse.up();
+  // Paint a stone pillar and erase one cell to exercise both tools.
+  await page.click('[data-tile-kind="s"]');
+  await page.mouse.move(...sAt(0.75, 0.60));
+  await page.mouse.down();
+  await page.mouse.move(...sAt(0.75, 0.78), { steps: 5 });
+  await page.mouse.up();
+  await page.click('[data-tile-tool="erase"]');
+  await page.mouse.click(...sAt(0.45, 0.84));
+  const tileStats = await page.locator('[data-tile-stats]').innerText();
+  assert.match(tileStats, /[1-9]\d*\s+тайл/);
+  await shot(page, 'world_editor_tiles_minimap');
+
+  // Scrub the minimap to pan across the 1260×300 world.
+  const mapBox = await page.locator('#world-map').boundingBox();
+  await page.mouse.click(mapBox.x + mapBox.width * 0.7, mapBox.y + mapBox.height * 0.5);
+  const camText = await page.locator('#camera-position').innerText();
+  assert.ok(!camText.startsWith('0, 0'), `expected camera panned via minimap, got: ${camText}`);
+  assert.equal(await page.locator('#world-size').innerText(), '1260×300');
+
+  // Generated .taas code carries world size, parallax layers and tilemap, and runs cleanly in WASM!
+  const worldCode = await page.locator('#code-view').innerText();
+  assert.match(worldCode, /о\.эйгэ\(1260, 300\)/);
+  assert.match(worldCode, /о\.параллакс\("хайалар"/);
+  assert.match(worldCode, /о\.параллакс\("ойуур"/);
+  assert.match(worldCode, /о\.каарта\(24, "/);
+  await page.click('#btn-run');
+  await page.waitForTimeout(350);
+  assert.equal(await page.locator('#error-panel').isVisible(), false, 'expected tilemap + parallax game to run without errors');
+  await page.click('#btn-stop');
 
   assert.deepEqual(errors, []);
 });

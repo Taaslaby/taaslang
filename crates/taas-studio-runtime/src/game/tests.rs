@@ -927,3 +927,52 @@ fn scratch_extensions_timer_ask_keys_glide_aim_bounce_looks_stop_and_pen_module(
     ok(&s2);
     assert!(s2.contains(r#""stopped":true"#), "{s2}");
 }
+
+#[test]
+fn tilemap_auto_collisions_and_parallax_layers_work_end_to_end() {
+    let mut rt = StudioRuntime::default();
+    // Solid grass floor at row 8 (y = 192..216), solid stone wall at col 8 rows 5..7,
+    // decorative water (~) and foliage (f) that must NOT block movement.
+    let src = format!(
+        r##"{GAME}о.эйгэ(840, 300)
+о.камера(420, 300)
+о.каарта(24, "2,8:g*10;8,5:s;8,6:s;8,7:s;3,7:~*2;5,7:f")
+о.параллакс("хайалар", 0.2, "#4b7288", 62, 85)
+о.параллакс("ойуур", 0.5, "#2f6b58", 76, 100)
+о.спрайт(1, "fox", 120, 120)
+о.рамка(1, 24, 24)
+о.физика(1, 900)
+үлэ кадр(dt) {{
+    өскөтүн о.баттаммыт("Right") буоллаҕына {{ о.хамсат(120 * dt, 0) }}
+}}
+о.кадр(1, кадр)
+"##
+    );
+    let f0 = rt.start(&src);
+    ok(&f0);
+    assert!(f0.contains(r#""tiles":{"size":24,"data":""#), "{f0}");
+    assert!(f0.contains(r##""parallax":[{"kind":"хайалар","speed":0.2,"color":"#4b7288","y":62,"opacity":85}"##), "{f0}");
+
+    // Hero drops onto the grass tile row 8 (top = 192, hero hh = 12 => y = 180)
+    // passing right through decorative water/foliage at row 7.
+    for _ in 0..8 {
+        ok(&rt.step("0 0.1"));
+    }
+    let (x0, y0, _) = state(&rt, 1).unwrap();
+    assert!((y0 - 180.0).abs() < 0.01, "expected hero to land on grass tile top 180, got ({x0}, {y0})");
+
+    // Walk right (bit 1 = Right = 2) into the solid stone wall at col 8 (x = 192, hero hw = 12 => stops at 180).
+    for _ in 0..10 {
+        ok(&rt.step("2 0.1"));
+    }
+    let (x1, y1, _) = state(&rt, 1).unwrap();
+    assert!((x1 - 180.0).abs() < 0.01 && (y1 - 180.0).abs() < 0.01, "expected stop at stone wall x=180, got ({x1}, {y1})");
+
+    // Validation catches bad tile size, bad kind, out-of-bounds, and bad parallax.
+    bad(&rt.start(&format!("{GAME}о.каарта(20, \"0,0:g\")\n")));
+    bad(&rt.start(&format!("{GAME}о.каарта(24, \"0,0:z\")\n")));
+    bad(&rt.start(&format!("{GAME}о.каарта(24, \"99,0:g\")\n")));
+    bad(&rt.start(&format!("{GAME}о.параллакс(\"unknown\", 0.2, \"#112233\", 50, 100)\n")));
+    bad(&rt.start(&format!("{GAME}о.параллакс(\"хайалар\", 5.0, \"#112233\", 50, 100)\n")));
+    bad(&rt.start(&format!("{GAME}о.параллакс(\"хайалар\", 0.2, \"red\", 50, 100)\n")));
+}

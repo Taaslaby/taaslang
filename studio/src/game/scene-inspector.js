@@ -2,6 +2,7 @@ import { assetsFor } from '../blockly/asset-fields.js';
 import { isHexColor } from '../render/background.js';
 import { removeNode } from './scene.js';
 import { sceneOf, setScene } from './scene-store.js';
+import { clipTilemapToWorld } from './tilemap.js';
 
 const BG_OPTIONS = [
   ['default', 'bgDefault'],
@@ -110,8 +111,12 @@ export function mountSceneInspector({ B, workspace, t }) {
       const scene = sceneOf(workspace);
       const [ww, wh, cw, ch] = [sizes.ww, sizes.wh, sizes.cw, sizes.ch].map(i => i.valueAsNumber);
       if (![ww, wh, cw, ch].every(Number.isInteger)) return false;
-      return write({ ...scene, world: { width: ww, height: wh },
-        camera: { ...scene.camera, width: Math.min(cw, ww), height: Math.min(ch, wh) } });
+      const world = { width: ww, height: wh };
+      const clipped = clipTilemapToWorld(scene.tiles, world);
+      const next = { ...scene, world, camera: { ...scene.camera, width: Math.min(cw, ww), height: Math.min(ch, wh) } };
+      if (clipped) next.tiles = clipped;
+      else delete next.tiles;
+      return write(next);
     }));
   }
   follow.addEventListener('change', () => commit(follow, () => {

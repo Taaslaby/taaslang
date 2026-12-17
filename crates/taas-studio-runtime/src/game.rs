@@ -11,6 +11,7 @@ mod objects;
 mod tasks;
 #[cfg(test)]
 mod tests;
+mod tiles;
 pub mod touch_lint;
 mod world;
 pub use descriptor::exports;
@@ -69,6 +70,8 @@ pub(crate) struct Scene {
     next_layer_bottom: i32,
     text: String,
     background: Option<String>,
+    tiles: tiles::TileMap,
+    parallax: Vec<tiles::ParallaxLayer>,
     sounds: Vec<String>,
     clips: animation::Clips,
     pub(crate) hud: hud::HudStore,
@@ -97,6 +100,8 @@ impl Scene {
             next_layer_bottom: -1,
             text: String::new(),
             background: None,
+            tiles: tiles::TileMap::default(),
+            parallax: Vec::new(),
             sounds: Vec::new(),
             clips: animation::Clips::default(),
             hud: hud::HudStore::default(),
@@ -118,17 +123,23 @@ impl Scene {
         self.next_layer_bottom = -1;
         self.text.clear();
         self.background = None;
+        self.tiles.clear();
+        self.parallax.clear();
         self.hud.clear();
         self.events = events::Events::default();
         self.levels.current = name;
     }
 
     fn terrain(&self) -> Terrain {
-        self.objects.terrain(self.width, self.height, None)
+        let mut terrain = self.objects.terrain(self.width, self.height, None);
+        terrain.platforms.extend_from_slice(&self.tiles.solid_rects);
+        terrain
     }
 
     fn terrain_for(&self, id: u32) -> Terrain {
-        self.objects.terrain(self.width, self.height, Some(id))
+        let mut terrain = self.objects.terrain(self.width, self.height, Some(id));
+        terrain.platforms.extend_from_slice(&self.tiles.solid_rects);
+        terrain
     }
 
     /// The object whose event is running. The stage (№0) has no body.
@@ -301,6 +312,8 @@ impl Scene {
         if let Some(id) = &self.background {
             let _ = write!(out, r#""background":{},"#, crate::json_str(id));
         }
+        self.tiles.write_json(&mut out);
+        tiles::write_parallax_json(&self.parallax, &mut out);
         out.push_str(r#""objects":["#);
         let mut draw_order: Vec<u32> = self.objects.iter().map(|o| o.id).collect();
         draw_order.sort_by_key(|id| {
@@ -564,6 +577,37 @@ fn set_background_color(scene: &mut Scene, args: &[Value]) -> Result<Value, Stri
         return Err("фон_өҥ: нужен цвет вида #16213e".into());
     }
     scene.background = Some(s.to_ascii_lowercase());
+    Ok(Value::Nil)
+}
+
+fn set_tilemap(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let size = number(&args[0])?;
+    if size.fract() != 0.0 || size < 0.0 {
+        return Err("каарта: размер тайла должен быть 16, 24 или 32".into());
+    }
+    let data = text_arg(&args[1], "каарта")?;
+    scene
+        .tiles
+        .set(size as u32, data, scene.width, scene.height)?;
+    Ok(Value::Nil)
+}
+
+fn add_parallax(scene: &mut Scene, args: &[Value]) -> Result<Value, String> {
+    let kind = text_arg(&args[0], "параллакс")?;
+    if kind.is_empty() {
+        scene.parallax.clear();
+        return Ok(Value::Nil);
+    }
+    if scene.parallax.len() >= tiles::MAX_PARALLAX {
+        return Err(format!("параллакс: не более {} слоёв", tiles::MAX_PARALLAX));
+    }
+    let speed = number(&args[1])?;
+    let color = text_arg(&args[2], "параллакс")?;
+    let y = number(&args[3])?;
+    let opacity = number(&args[4])?;
+    scene
+        .parallax
+        .push(tiles::check_parallax(kind, speed, color, y, opacity)?);
     Ok(Value::Nil)
 }
 

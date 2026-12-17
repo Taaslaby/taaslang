@@ -94,9 +94,11 @@ function icon(name) {
   return svg;
 }
 
-export function mountVectorEditor(host, { t, stem, run, save, saveAnimation, sendToPixel, finish, onDirty }) {
+export function mountVectorEditor(host, { t, stem, run, save, saveAnimation, saveVector, sendToPixel, finish, onDirty,
+  initialVector = null, editingAnim = null, hasSource = false }) {
   const curLang = () => (typeof document !== 'undefined' && document.documentElement.lang === 'ru' ? 'ru' : 'sah');
-  let doc = presetRig('fox', curLang());
+  let doc = initialVector ? readVector(initialVector) : presetRig('fox', curLang());
+  let currentAnim = editingAnim ?? null;
   let history = [cloneDoc(doc)], histIdx = 0, dirty = false;
   let ws = 'draw', tool = 'shape';
   const lastTool = { draw: 'shape', anim: 'fk' };
@@ -878,7 +880,8 @@ export function mountVectorEditor(host, { t, stem, run, save, saveAnimation, sen
   });
   savePngBtn.onclick = () => exportAs(async () => {
     const blob = await renderSinglePng(doc, poses(), bakeSize, layerName());
-    const saved = await save(new File([blob], stem() + '.png', { type: 'image/png' }), 'create');
+    const saved = await save(new File([blob], stem() + '.png', { type: 'image/png' }),
+      hasSource ? 'replace' : 'create', { vectorData: encodeVector(doc) });
     if (saved) { setDirty(false); finish(saved); }
   });
   toPixelBtn.onclick = () => {
@@ -892,10 +895,22 @@ export function mountVectorEditor(host, { t, stem, run, save, saveAnimation, sen
       const name = stem();
       const baked = await bakeVectorFrames(doc, { size: bakeSize, frames: bakeFrames, layerName: layerName() });
       const frames = baked.map((f, i) => ({ file: new File([f.blob], name + '_v' + (i + 1) + '.png', { type: 'image/png' }), ms: f.ms }));
-      const saved = await saveAnimation({ name, frames, loop: doc.loop }, null);
+      const saved = await saveAnimation({ name, frames, loop: doc.loop, vectorData: encodeVector(doc) }, currentAnim);
       if (saved?.clip) {
+        currentAnim = saved.clip;
         setDirty(false);
         showStatus(t('animSaved') + ': «' + saved.clip.name + '» (' + saved.clip.frames.length + ')', false);
+      }
+    });
+  };
+  const saveProjectVector = () => {
+    if (!saveVector) { fileBtn.click(); return; }
+    stopPlay();
+    run(async () => {
+      const rec = await saveVector({ name: stem(), data: encodeVector(doc) });
+      if (rec) {
+        setDirty(false);
+        showStatus(t('vecSavedProject') + ': «' + rec.name + '»', false);
       }
     });
   };
@@ -1666,7 +1681,7 @@ export function mountVectorEditor(host, { t, stem, run, save, saveAnimation, sen
     const mod = e.ctrlKey || e.metaKey;
     const typing = e.target?.matches?.('input:not([type=range]):not([type=checkbox]):not([type=color]),select,textarea');
     if (mod && e.code === 'KeyS') {
-      if (!e.repeat) fileBtn.click();
+      if (!e.repeat) saveProjectVector();
       return true;
     }
     if (e.key === 'Escape') {

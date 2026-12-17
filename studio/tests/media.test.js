@@ -122,3 +122,42 @@ test('Retro SFX synth builds valid PCM16 WAV for every preset and imports into P
   }
   assert.equal(assets.media.length, Object.keys(SFX_PRESETS).length);
 });
+
+test('Non-destructive vector (.taasvec): stores in ProjectAssets, links PNG & animation, updates in place and round-trips in v3 bundle', async () => {
+  const { encodeVector, presetRig, readVector } = await import('../src/vector/model.js');
+  const { VECTOR_ID, VECTOR_MIME } = await import('../src/project/media-registry.js');
+
+  const assets = new ProjectAssets(decoder);
+  const png = await assets.importFile(image(PNG_GREEN, 'fox'));
+  const clip = assets.putAnimation({ name: 'FoxWalk', frames: [{ asset: png.id, ms: 120 }], loop: true });
+  const foxJson = encodeVector(presetRig('fox', 'sah'));
+  const vec = assets.putVector({ name: 'FoxRig', data: foxJson, asset: png.id, animation: clip.id });
+  assert.match(vec.id, VECTOR_ID);
+  assert.equal(vec.mime, VECTOR_MIME);
+  assert.equal(assets.vectorForAsset(png.id), vec);
+  assert.equal(assets.vectorForAnimation(clip.id), vec);
+
+  // Update in place keeps the same vec_ ID and updates live curves/rig.
+  const birdJson = encodeVector(presetRig('bird', 'ru'));
+  const updated = assets.putVector({ name: 'BirdRig', data: birdJson, asset: png.id, animation: clip.id }, vec);
+  assert.equal(updated.id, vec.id);
+  assert.equal(readVector(assets.vectorForAsset(png.id).data).parts.length, presetRig('bird', 'ru').parts.length);
+
+  // Validation rejects invalid JSON, broken asset refs, and broken animation refs.
+  assert.throws(() => assets.putVector({ name: 'Bad', data: '{not valid vector' }), /assetInvalid/);
+  assert.throws(() => assets.putVector({ name: 'BadRef', data: foxJson, asset: 'png_0000000000000000' }), /assetMissing/);
+  assert.throws(() => assets.putVector({ name: 'BadAnim', data: foxJson, animation: 'anim_0000000000000000' }), /mediaAnimationInvalid/);
+
+  // Round-trip through .taasbundle v3 keeps editable .taasvec intact.
+  const raw = encodeProject({ blocks: { languageVersion: 0, blocks: [] } }, { modules: [] }, assets.records, assets.media);
+  const parsed = parseProject(raw);
+  assert.equal(parsed.manifest.version, 3);
+  const reopened = await ProjectAssets.open(parsed.manifest.assets, decoder);
+  reopened.loadMedia(parsed.manifest.media);
+  const restoredVec = reopened.vectorForAsset(png.id);
+  assert.equal(restoredVec?.id, vec.id);
+  assert.equal(reopened.vectorForAnimation(clip.id)?.id, vec.id);
+  assert.equal(readVector(restoredVec.data).parts.length, presetRig('bird', 'ru').parts.length);
+  assets.dispose();
+  reopened.dispose();
+});

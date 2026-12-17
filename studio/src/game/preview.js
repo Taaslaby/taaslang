@@ -72,13 +72,15 @@ export function layout(state, activeScene) {
     }
   }
   const activeHat = chosenScene ? levelHats.find(b => String(b.fields.SCENE).trim() === chosenScene) : null;
-  let background, follow, world = SCREEN, view = SCREEN, autoId = 1000;
+  let background, follow, tiles = null, parallax = [], world = SCREEN, view = SCREEN, autoId = 1000;
   const objects = new Map(), extras = [], hudMap = new Map(), hudStyles = new Map();
   // Scene data comes first, exactly as its generated setup code does (unless viewing a named scene).
   if (scene && !activeHat) {
     world = scene.world;
     view = { width: scene.camera.width, height: scene.camera.height };
     if (scene.background !== 'default') background = scene.background;
+    if (scene.tiles?.data) tiles = scene.tiles;
+    if (scene.parallax?.length) parallax = scene.parallax;
     if (scene.camera.follow) follow = scene.camera.follow;
     for (const n of scene.nodes) {
       const costumes = n.costumes ?? [n.costume];
@@ -312,7 +314,7 @@ export function layout(state, activeScene) {
     hud,
     scenes: sceneNames,
     activeScene: chosenScene,
-    level: { world, camera, objects: drawn, background, hud, scene: chosenScene, scenes: sceneNames },
+    level: { world, camera, objects: drawn, background, tiles, parallax, hud, scene: chosenScene, scenes: sceneNames },
   };
 }
 

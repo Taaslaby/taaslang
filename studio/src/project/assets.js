@@ -40,6 +40,9 @@ export class ProjectAssets {
   loadMedia(records) { this.#media.load(records); }
   importSound(file, signal) { return this.#media.importSound(file, signal); }
   putAnimation(value, previous) { return this.#media.putAnimation(value, previous); }
+  putVector(value, previous) { return this.#media.putVector(value, previous); }
+  vectorForAsset(id) { return this.#media.vectorForAsset(id); }
+  vectorForAnimation(id) { return this.#media.vectorForAnimation(id); }
   get size() { return this.#entries.size; }
   get records() { return [...this.#entries.values()].map(item => item.record); }
   get(id) { return this.#entries.get(id); }

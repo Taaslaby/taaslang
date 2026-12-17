@@ -15,13 +15,24 @@ const knownErrors = new Set(['pixelSizeError', 'pixelEmpty', 'pixelFileError', '
 
 // All edits, imports and history are private to this surface. Only an
 // explicit final action crosses the async project/registry boundary.
-export async function drawAsset({ t, opener, signal, source, uses, assets, save, saveAnimation, mountVector }) {
+export async function drawAsset({ t, opener, signal, source, uses, assets, save, saveAnimation, saveVector, mountVector,
+  initialMode = 'pixel', initialVector = null, animationRecord = null, initialName = '' }) {
   const layer = t('pixelLayer') + ' 1';
-  const original = source ? await importPng(fromBase64(source.data), layer) : newArt(32, 32, null, layer);
+  let original;
+  if (source) {
+    try { original = await importPng(fromBase64(source.data), layer); }
+    catch (err) {
+      if (initialVector && err?.message === 'pixelSizeError') original = newArt(32, 32, null, layer);
+      else throw err;
+    }
+  } else {
+    original = newArt(32, 32, null, layer);
+  }
   const timeline = new FrameTimeline(new PixelDocument(original), 120);
   const getDoc = () => timeline.doc;
   return popupSurface({ opener, signal }, (panel, finish) => {
     const v = buildView(panel, t, source, uses);
+    if (initialName && !source) v.name.value = initialName;
     const geometry = mountWindow(panel, v, t);
     let disposed = false, busy = false, confirm, returnTo, editorMode = 'pixel', vectorCtrl = null;
     const locked = () => busy || !!confirm || disposed;
@@ -71,8 +82,11 @@ export async function drawAsset({ t, opener, signal, source, uses, assets, save,
       if (isVec) {
         if (!vectorCtrl) {
           vectorCtrl = mountVector(v.vectorHost, {
-            t, stem, run, error, save, saveAnimation, finish,
+            t, stem, run, error, save, saveAnimation, saveVector, finish,
             onDirty: updateTitle,
+            initialVector,
+            editingAnim: animationRecord,
+            hasSource: !!source,
             sendToPixel(artFrames, clipName) {
               if (!artFrames?.length) return;
               const items = artFrames.map(f => ({ doc: new PixelDocument(f.art), ms: f.ms }));
@@ -260,6 +274,7 @@ export async function drawAsset({ t, opener, signal, source, uses, assets, save,
         geometry.start();
         board.start();
         changed();
+        if (initialMode === 'vector' && mountVector) setMode('vector');
       },
       destroy() { disposed = true; animator.destroy(); vectorCtrl?.destroy?.(); board.destroy(); geometry.destroy(); },
       key(e) {

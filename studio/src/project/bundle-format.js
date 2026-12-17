@@ -39,8 +39,12 @@ const plainModules = modules => modules.map(({ name, fingerprint }) => ({ name, 
 
 function body(manifest, workspace) {
   const clean = { ...manifest, assets: [], modules: plainModules(manifest.modules) };
-  if (manifest.media) clean.media = manifest.media.map(asset => asset.mime === 'audio/wav'
-    ? { id: asset.id, name: asset.name, mime: asset.mime } : asset);
+  if (manifest.media) clean.media = manifest.media.map(asset =>
+    asset.mime === 'audio/wav' || asset.mime === 'application/vnd.taas.vector+json'
+      ? { id: asset.id, name: asset.name, mime: asset.mime,
+          ...(asset.asset && { asset: asset.asset }),
+          ...(asset.animation && { animation: asset.animation }) }
+      : asset);
   return checked(JSON.stringify({ manifest: clean, workspace }), MAX_BYTES);
 }
 

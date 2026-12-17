@@ -293,3 +293,45 @@ test('Сцена: фон поддерживает темы, #rrggbb цвет и 
     assert.throws(() => checkScene({ ...emptyScene(), background: bad }), /sceneInvalid/);
   }
 });
+
+test('2D-мир: тайлмапа (RLE, жадное слияние коллизий, обрезка), параллакс, код .taas и бандл', async () => {
+  const { clipTilemapToWorld, encodeTileCells, mergeSolidTileRects, parseTileData } = await import('../src/game/tilemap.js');
+  const world = { width: 840, height: 300 };
+  // 4×2 solid grass block + separate stone pillar + decorative water/foliage (non-solid).
+  const data = '0,10:g*4;0,11:g*4;6,9:s;6,10:s;4,11:~*2;2,9:f';
+  const cells = parseTileData(data, 24, world);
+  assert.equal(cells.size, 13);
+  assert.equal(encodeTileCells(cells), '2,9:f;6,9:s;0,10:g*4;6,10:s;0,11:g*4;4,11:~*2');
+
+  const rects = mergeSolidTileRects(cells, 24, world);
+  // Grass 4×2 merges into 1 rect (96×48), stone 1×2 merges into 1 rect (24×48); water & foliage produce 0 rects.
+  assert.equal(rects.length, 2);
+  assert.deepEqual(rects[0], { x: 144, y: 216, width: 24, height: 48 });
+  assert.deepEqual(rects[1], { x: 0, y: 240, width: 96, height: 48 });
+
+  // Clipping drops tiles outside a smaller world.
+  const clipped = clipTilemapToWorld({ size: 24, data: '0,10:g*2;30,10:s*2' }, { width: 420, height: 300 });
+  assert.equal(clipped.data, '0,10:g*2');
+
+  const scene = {
+    ...emptyScene(),
+    world,
+    parallax: [
+      { kind: 'хайалар', speed: 0.2, color: '#4b7288', y: 62, opacity: 88 },
+      { kind: 'ойуур', speed: 0.5, color: '#2b5e4c', y: 76, opacity: 100 },
+    ],
+    tiles: { size: 24, data },
+  };
+  const code = sceneToTaas(scene);
+  assert.ok(code.includes('о.эйгэ(840, 300)'), code);
+  assert.ok(code.includes('о.параллакс("хайалар", 0.2, "#4b7288", 62, 88)'), code);
+  assert.ok(code.includes('о.параллакс("ойуур", 0.5, "#2b5e4c", 76, 100)'), code);
+  assert.ok(code.includes(`о.каарта(24, "${data}")`), code);
+
+  // Strict validation rejects bad tile size, unknown tile char, OOB tile, and bad parallax.
+  assert.throws(() => checkScene({ ...scene, tiles: { size: 20, data: '0,0:g' } }), /sceneInvalid/);
+  assert.throws(() => checkScene({ ...scene, tiles: { size: 24, data: '0,0:z' } }), /sceneInvalid/);
+  assert.throws(() => checkScene({ ...scene, tiles: { size: 24, data: '50,0:g' } }), /sceneInvalid/);
+  assert.throws(() => checkScene({ ...scene, parallax: [{ kind: 'bad', speed: 0.2, color: '#112233', y: 50, opacity: 100 }] }), /sceneInvalid/);
+  assert.throws(() => checkScene({ ...scene, parallax: [{ kind: 'хайалар', speed: 5, color: '#112233', y: 50, opacity: 100 }] }), /sceneInvalid/);
+});

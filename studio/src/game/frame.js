@@ -57,6 +57,8 @@ export function gameFrame(frame) {
     sounds: Array.isArray(frame?.sounds) ? frame.sounds : [],
     text: frame?.text ?? '',
     background: frame?.background,
+    tiles: frame?.tiles?.size && typeof frame?.tiles?.data === 'string' ? frame.tiles : null,
+    parallax: Array.isArray(frame?.parallax) ? frame.parallax : [],
     hud: Array.isArray(frame?.hud) ? frame.hud : [],
     scene: typeof frame?.scene === 'string' ? frame.scene : '',
     scenes: Array.isArray(frame?.scenes) ? frame.scenes : [],

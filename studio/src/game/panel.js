@@ -14,6 +14,7 @@ export function mountStagePanel(t, picture, mediaAudio) {
   const stage = new StageView(canvas, t('stageIdle'), picture);
   const worldInfo = document.getElementById('world-info');
   const cameraPosition = document.getElementById('camera-position');
+  const worldSize = document.getElementById('world-size');
   const worldMap = document.getElementById('world-map');
   const sceneTabs = document.getElementById('stage-scenes');
   const hudStrip = document.getElementById('stage-hud-strip');
@@ -72,11 +73,13 @@ export function mountStagePanel(t, picture, mediaAudio) {
 
   function updateSceneLabels() {
     const { world, camera, objects } = stage.state;
-    const showMap = world.width !== camera.width || world.height !== camera.height;
+    const showMap = world.width !== camera.width || world.height !== camera.height || worldInfo?.dataset.forceOpen === '1';
     if (worldInfo.hidden === showMap) worldInfo.hidden = !showMap;
     if (showMap) {
       const origin = Math.round(camera.x) + ', ' + Math.round(camera.y);
       if (cameraPosition.textContent !== origin) cameraPosition.textContent = origin;
+      const dims = world.width + '×' + world.height;
+      if (worldSize && worldSize.textContent !== dims) worldSize.textContent = dims;
       drawOverview(worldMap, stage.state);
     }
     const label = t(objects.some(o => o.gravity > 0) ? 'jumpHint' : 'stageHint');
@@ -123,6 +126,9 @@ export function mountStagePanel(t, picture, mediaAudio) {
     state: () => stage.state,
     panned: () => !!stage.panned,
     grid: step => stage.setGrid(step),
+    tileOverlay: overlay => stage.setTileOverlay(overlay),
+    previewTiles(tiles) { stage.previewTiles(tiles); updateSceneLabels(); },
+    syncOverview: updateSceneLabels,
     pan(x, y) {
       if (stage.pan(x, y)) updateSceneLabels();
     },

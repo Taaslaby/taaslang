@@ -81,9 +81,11 @@ test('Палитра и генератор совпадают с описани�
   t.after(() => ws.dispose());
   const generator = createTaasGenerator();
   const palette = TOOLBOX.contents.flatMap(category => category.contents.map(c => c.type));
-  assert.equal(api.exports.length, 96);
+  assert.equal(api.exports.length, 98);
   const registrations = api.exports.filter(cmd => !cmd.block);
   assert.deepEqual(registrations.map(cmd => [cmd.name, cmd.arity]), [
+    ['каарта', 2],
+    ['параллакс', 5],
     ['кадр_анимации', 4],
     ['бөрүө_түһэр', 0],
     ['бөрүө_көтөх', 0],

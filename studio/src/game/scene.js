@@ -1,4 +1,5 @@
-import { isValidBackground } from '../render/background.js';
+import { isValidBackground, isValidParallaxLayer, MAX_PARALLAX } from '../render/background.js';
+import { parseTileData } from './tilemap.js';
 
 // The scene is project data: a tree of objects with components. Scripts
 // stay in Blockly. At Run, the tree becomes ordinary setup commands placed
@@ -27,6 +28,14 @@ export function checkScene(scene) {
       !num(camera.width, 96, Math.min(1024, world.width)) ||
       !num(camera.height, 96, Math.min(1024, world.height))) invalid();
   if (!isValidBackground(scene.background)) invalid();
+  if (scene.tiles != null) {
+    if (typeof scene.tiles !== 'object' || Array.isArray(scene.tiles)) invalid();
+    parseTileData(scene.tiles.data, scene.tiles.size, world);
+  }
+  if (scene.parallax != null) {
+    if (!Array.isArray(scene.parallax) || scene.parallax.length > MAX_PARALLAX ||
+        !scene.parallax.every(isValidParallaxLayer)) invalid();
+  }
   if (scene.nodes.length > MAX_NODES) invalid();
   const ids = new Set(), names = new Set();
   for (const n of scene.nodes) {
@@ -88,6 +97,12 @@ export function sceneToTaas(scene) {
   if (world.width !== 420 || world.height !== 300) lines.push(`о.эйгэ(${world.width}, ${world.height})`);
   if (camera.width !== 420 || camera.height !== 300) lines.push(`о.камера(${camera.width}, ${camera.height})`);
   if (scene.background !== 'default') lines.push(`о.фон(${q(scene.background)})`);
+  for (const layer of scene.parallax ?? []) {
+    lines.push(`о.параллакс(${q(layer.kind)}, ${layer.speed}, ${q(layer.color)}, ${layer.y}, ${layer.opacity})`);
+  }
+  if (scene.tiles?.data) {
+    lines.push(`о.каарта(${scene.tiles.size}, ${q(scene.tiles.data)})`);
+  }
   const order = treeOrder(scene);
   for (const n of order) {
     lines.push(`о.спрайт(${n.id}, ${q(n.costume)}, ${n.x}, ${n.y})`);

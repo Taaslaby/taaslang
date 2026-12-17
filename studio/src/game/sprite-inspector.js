@@ -1,4 +1,5 @@
 import { mountSceneInspector } from './scene-inspector.js';
+import { mountWorldEditor } from './world-editor.js';
 import { moveNode } from './scene.js';
 import { worldPoint } from '../render/viewport.js';
 import { SCREEN } from './frame.js';
@@ -23,6 +24,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   const element = id => document.getElementById(id);
   const panel = element('sprite-inspector'), list = element('sprite-list');
   const components = mountSceneInspector({ B, workspace, t });
+  const worldEditor = mountWorldEditor({ B, workspace, stage, canvas: element('stage-canvas'), t });
   const rename = element('sprite-rename'), physics = element('sprite-physics'), platformBtn = element('sprite-platform');
   const look = element('sprite-look'), add = element('btn-add-sprite');
   const strip = element('costume-strip'), costumes = element('costume-list');
@@ -111,6 +113,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
     selected: () => item,
     camera: () => stage.state().camera,
     snap: () => grid,
+    blocked: () => worldEditor.capturesPointer(),
     preview(ghost) {
       if (ghost?.hud) {
         selectedHudId = ghost.hud.block;
@@ -191,10 +194,13 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
   }
 
   // A project without world-size setup blocks keeps its world and camera in the scene.
-  const sceneFirst = () => !workspace.getBlocksByType('taas_world_size', false).length &&
-    (sceneOf(workspace).nodes.length > 0 || !workspace.getBlocksByType('taas_on_start', false).length);
+  const sceneFirst = () => !workspace.getBlocksByType('taas_game_world', false).length &&
+    (sceneOf(workspace).nodes.length > 0 || !!sceneOf(workspace).tiles?.data ||
+     !!sceneOf(workspace).parallax?.length || !workspace.getBlocksByType('taas_on_start', false).length);
   function showState() {
-    components.show(item && plan?.items.some(o => o.id === item.id) ? item : null, { scene: sceneFirst(), playing });
+    const isSceneFirst = sceneFirst();
+    components.show(item && plan?.items.some(o => o.id === item.id) ? item : null, { scene: isSceneFirst, playing });
+    worldEditor.refresh(isSceneFirst);
     if (playing) showHud(null);
     panel.disabled = playing || (!blank && !plan);
     panel.toggleAttribute('data-empty', blank || plan?.items.length === 0);
@@ -346,6 +352,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
 
   function choices() {
     components.translate();
+    worldEditor.translate();
     labelGrid();
     look.setAttribute('aria-label', t('spriteLook'));
     const records = assetsFor(workspace)?.records ?? [];
@@ -425,7 +432,9 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
 
   function renderScenes() {
     const scenes = plan?.scenes ?? [];
-    if (hudStrip) hudStrip.hidden = !plan || playing && !scenes.length;
+    if (hudStrip) hudStrip.hidden = (!plan && !blank) || (playing && !scenes.length);
+    const hudBar = element('hud-quick-bar');
+    if (hudBar) hudBar.hidden = !plan;
     if (!sceneTabs) return;
     sceneTabs.hidden = !scenes.length;
     const current = plan?.activeScene || scenes[0] || '';
@@ -831,6 +840,7 @@ export function mountSpriteInspector({ B, workspace, stage, t, showScene }) {
       if (playing === on) return;
       gesture.cancel();
       playing = on;
+      worldEditor.running(on);
       step.hidden = true;
       canvas.style.cursor = '';
       showState();

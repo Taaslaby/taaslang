@@ -99,6 +99,11 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
   });
   const media = mountMediaShelf({ t, canEdit,
     assets: () => assetsFor(workspace), audio: mediaAudio, onUse: useMedia,
+    onEditVector: (vec, clip, opener) => {
+      const src = vec?.asset ? assetsFor(workspace)?.get(vec.asset)?.record : undefined;
+      const uses = src ? { objects: [], references: 0, background: false, animations: clip ? [clip.name] : [] } : undefined;
+      return editDrawing(opener, src, uses, { initialMode: 'vector', vectorRecord: vec, animationRecord: clip });
+    },
     transaction: mediaTransaction,
   });
   let shelfQueued = false;
@@ -177,8 +182,8 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
   }
 
   button.addEventListener('click', () => input.click());
-  async function editDrawing(opener, source, uses) {
-    if (!canEdit() || (!source && !canPlace())) return;
+  async function editDrawing(opener, source, uses, opts = {}) {
+    if (!canEdit() || (!source && !opts.vectorRecord && !canPlace())) return;
     cancelOpen();
     const project = assetsFor(workspace);
     const pending = new AbortController();
@@ -186,14 +191,31 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
     button.disabled = true;
     shelf.refresh();
     const current = () => pending === task && assetsFor(workspace) === project && !isBusy();
+    let activeVec = opts.vectorRecord ?? (source ? project.vectorForAsset(source.id) : null);
+    let activeAnim = opts.animationRecord ?? (activeVec?.animation ? project.findMedia(activeVec.animation)?.record ?? null : null);
+    const openInVector = opts.initialMode === 'vector' || !!activeVec;
     try {
       const result = await drawAsset({
         t, signal: pending.signal, opener, source, uses, assets: project,
         mountVector: mountVectorEditor,
-        async save(file, mode) {
+        initialMode: openInVector ? 'vector' : 'pixel',
+        initialVector: activeVec?.data ?? null,
+        animationRecord: activeAnim,
+        initialName: activeAnim?.name || activeVec?.name || '',
+        async save(file, mode, meta) {
           if (!current()) throw new Error('assetObjectLocked');
           if (mode === 'replace') {
-            const record = await project.replaceFile(source, file, pending.signal);
+            let record = source;
+            try { record = await project.replaceFile(source, file, pending.signal); }
+            catch (err) {
+              if (err?.message !== 'pixelDuplicateImage' || !meta?.vectorData) throw err;
+            }
+            if (meta?.vectorData) {
+              activeVec = project.putVector({
+                name: record.name, data: meta.vectorData, asset: record.id,
+                ...(activeAnim ? { animation: activeAnim.id } : {}),
+              }, activeVec || undefined);
+            }
             return { record, replaced: true };
           }
           let id;
@@ -207,9 +229,24 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
               throw new Error('assetObjectLocked');
             }
           });
+          if (meta?.vectorData) {
+            activeVec = project.putVector({ name: record.name, data: meta.vectorData, asset: record.id }, activeVec || undefined);
+          }
           return { record, id };
         },
-        async saveAnimation({ name, frames, loop }, previous) {
+        async saveVector({ name, data }) {
+          if (!current()) throw new Error('assetObjectLocked');
+          activeVec = project.putVector({
+            name, data,
+            ...(source ? { asset: source.id } : activeVec?.asset ? { asset: activeVec.asset } : {}),
+            ...(activeAnim ? { animation: activeAnim.id } : {}),
+          }, activeVec || undefined);
+          refresh();
+          onAssets();
+          onChange();
+          return activeVec;
+        },
+        async saveAnimation({ name, frames, loop, vectorData }, previous) {
           if (!current()) throw new Error('assetObjectLocked');
           const refs = [];
           let firstRecord = null;
@@ -219,15 +256,23 @@ export function mountAssetPicker({ B, workspace, onError, t, cancelOpen, onChang
             refs.push({ asset: rec.id, ms: item.ms });
           }
           let clipName = name;
-          const taken = new Set(project.media.filter(m => m !== previous).map(m => m.name.toLowerCase()));
+          const prevAnim = previous || null;
+          const taken = new Set(project.media.filter(m => m !== prevAnim && Array.isArray(m.frames)).map(m => m.name.toLowerCase()));
           if (taken.has(clipName.toLowerCase())) {
             let n = 2;
             while (taken.has((clipName + ' ' + n).toLowerCase())) n++;
             clipName = (clipName + ' ' + n).slice(0, 32).trim();
           }
-          const clip = project.putAnimation({ name: clipName, frames: refs, loop }, previous || undefined);
+          const clip = project.putAnimation({ name: clipName, frames: refs, loop }, prevAnim || undefined);
+          if (vectorData) {
+            activeAnim = clip;
+            activeVec = project.putVector({
+              name: clip.name, data: vectorData, animation: clip.id,
+              ...(firstRecord ? { asset: firstRecord.id } : {}),
+            }, activeVec || undefined);
+          }
           let id;
-          if (!source && firstRecord && sprites.canPlaceAsset()) {
+          if (!source && !prevAnim && firstRecord && sprites.canPlaceAsset()) {
             id = sprites.placeAsset(firstRecord, undefined, clip.name);
           }
           refresh(firstRecord?.id);

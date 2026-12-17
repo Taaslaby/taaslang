@@ -48,6 +48,17 @@
   background: var(--panel-toolbar);
 }
 .media-wave-icon { display: grid; place-items: center; font-size: var(--type-title); }
+.vec-asset-badge {
+  display: inline-block;
+  margin-inline-start: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font: 700 9px/1.4 var(--font-mono);
+  letter-spacing: .04em;
+  color: var(--focus);
+  border: 1px solid var(--focus);
+  vertical-align: middle;
+}
 .media-animation-popup .media-name, .media-loop, .media-animation-toolbar {
   display: flex;
   align-items: center;
@@ -119,6 +130,9 @@
 .media-shelf-list:has([data-media-use]) > li {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+.media-shelf-list > li:has([data-media-vec]):has([data-media-use]) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
 }
 .media-shelf-list [data-media-use] {
   grid-column: 2 / -1;

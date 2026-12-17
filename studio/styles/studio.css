@@ -510,7 +510,7 @@ body {
 }
 #world-info b { display: block; min-width: 77px; font: var(--weight-strong) var(--type-caption) var(--font-mono); color: var(--ink); }
 #world-info > span:last-child { text-align: right; }
-#world-map { min-width: 60px; max-width: 42%; border-radius: var(--radius-small); outline: var(--stroke-thin) solid var(--preview-map-border); cursor: grab; touch-action: none; }
+#world-map { min-width: 116px; max-width: 58%; border-radius: var(--radius-small); outline: var(--stroke-thin) solid var(--preview-map-border); cursor: grab; touch-action: none; }
 #world-map:active { cursor: grabbing; }
 .project-actions {
   display: flex;

@@ -25,7 +25,11 @@ function checkWorkspace(state, assets, legacy = false) {
   only(state.blocks, ['languageVersion', 'blocks']);
   if ('scene' in state) {
     try { checkScene(state.scene); } catch { invalid(); }
-    const pictures = [state.scene.background, ...state.scene.nodes.flatMap(n => n.costumes ?? [n.costume])];
+    const pictures = [
+      state.scene.background,
+      ...(state.scene.parallax ?? []).map(l => l.kind),
+      ...state.scene.nodes.flatMap(n => n.costumes ?? [n.costume]),
+    ];
     for (const id of pictures) if (id.startsWith('png_') && !assets?.get(id)) invalid('assetMissing');
   }
   if (state.blocks.languageVersion !== 0 || !Array.isArray(state.blocks.blocks)) invalid();

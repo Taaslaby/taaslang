@@ -1,8 +1,17 @@
 export const BACKGROUND_THEMES = ['алаас', 'түүн', 'куйаар', 'хаар', 'хаспах'];
+export const PARALLAX_KINDS = ['хайалар', 'сыырдар', 'ойуур', 'былыттар', 'куорат', 'сулустар'];
+export const MAX_PARALLAX = 8;
 export const isHexColor = value => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
+export const isPictureRef = value => typeof value === 'string' && /^png_[0-9a-f]{16}$/.test(value);
 export const isValidBackground = value =>
-  value === 'default' || BACKGROUND_THEMES.includes(value) || isHexColor(value) ||
-  (typeof value === 'string' && /^png_[0-9a-f]{16}$/.test(value));
+  value === 'default' || BACKGROUND_THEMES.includes(value) || isHexColor(value) || isPictureRef(value);
+export const isValidParallaxLayer = layer =>
+  !!layer && typeof layer === 'object' &&
+  (PARALLAX_KINDS.includes(layer.kind) || isPictureRef(layer.kind)) &&
+  Number.isFinite(layer.speed) && layer.speed >= 0 && layer.speed <= 2 &&
+  isHexColor(layer.color) &&
+  Number.isFinite(layer.y) && layer.y >= 0 && layer.y <= 100 &&
+  Number.isFinite(layer.opacity) && layer.opacity >= 0 && layer.opacity <= 100;
 
 // Screen-local, behind all world objects. The viewport already clips this
 // pass to the camera. In large worlds, wide/tall PNGs pan smoothly with camera.
@@ -154,4 +163,106 @@ export function drawBackdropTheme(ctx, bg, view, world) {
     return true;
   }
   return false;
+}
+
+/** Screen-local parallax layers drawn over the base backdrop, behind world tiles & objects. */
+export function drawParallaxLayers(ctx, layers, view, world, picture = () => null) {
+  if (!Array.isArray(layers) || !layers.length) return;
+  const { width: w, height: h } = view;
+  for (const layer of layers) {
+    if (!isValidParallaxLayer(layer)) continue;
+    const alpha = Math.max(0, Math.min(1, layer.opacity / 100));
+    if (alpha <= 0) continue;
+    const baseY = Math.round(h * (layer.y / 100) - view.y * layer.speed * 0.14);
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    if (isPictureRef(layer.kind)) {
+      const img = picture(layer.kind)?.image;
+      if (img && img.width > 0 && img.height > 0) {
+        const targetH = Math.max(24, Math.min(h, Math.round(h * 0.55)));
+        const scale = targetH / img.height;
+        const tileW = Math.max(16, Math.round(img.width * scale));
+        const shift = ((Math.floor(view.x * layer.speed) % tileW) + tileW) % tileW;
+        ctx.imageSmoothingEnabled = scale < 1;
+        for (let x = -shift; x < w + tileW; x += tileW) {
+          ctx.drawImage(img, x, baseY - targetH / 2, tileW, targetH);
+        }
+      }
+      ctx.restore();
+      continue;
+    }
+    ctx.fillStyle = layer.color;
+    if (layer.kind === 'хайалар') {
+      const span = 120;
+      const shift = ((Math.floor(view.x * layer.speed) % span) + span) % span;
+      ctx.beginPath();
+      ctx.moveTo(-span, h + 40);
+      for (let x = -shift - span, i = Math.floor((view.x * layer.speed) / span) - 1; x <= w + span; x += span, i++) {
+        const peak = 48 + Math.abs((i * 37) % 38);
+        ctx.lineTo(x, baseY + 12);
+        ctx.lineTo(x + span * 0.48, baseY - peak);
+        ctx.lineTo(x + span, baseY + 12);
+      }
+      ctx.lineTo(w + span, h + 40);
+      ctx.closePath();
+      ctx.fill();
+      // Subtle snow caps on tall peaks
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+      for (let x = -shift - span, i = Math.floor((view.x * layer.speed) / span) - 1; x <= w + span; x += span, i++) {
+        const peak = 48 + Math.abs((i * 37) % 38);
+        const px = x + span * 0.48, py = baseY - peak;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px - 14, py + 16);
+        ctx.lineTo(px + 14, py + 16);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (layer.kind === 'сыырдар') {
+      for (let x = 0; x < w; x += 4) {
+        const u = x + view.x * layer.speed;
+        const y = baseY + Math.sin(u / 56) * 22 + Math.sin(u / 24) * 9;
+        ctx.fillRect(x, Math.round(y / 2) * 2, 4, h - y + 60);
+      }
+    } else if (layer.kind === 'ойуур') {
+      const span = 28;
+      const shift = ((Math.floor(view.x * layer.speed) % span) + span) % span;
+      ctx.fillRect(0, baseY + 8, w, h - baseY + 40);
+      for (let x = -shift - span, i = Math.floor((view.x * layer.speed) / span) - 1; x < w + span; x += span, i++) {
+        const th = 22 + Math.abs((i * 19) % 18);
+        const cx = x + span * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, baseY + 8 - th);
+        ctx.lineTo(cx - 12, baseY + 10);
+        ctx.lineTo(cx + 12, baseY + 10);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (layer.kind === 'былыттар') {
+      const span = 148;
+      const shift = ((Math.floor(view.x * layer.speed) % span) + span) % span;
+      for (let x = -shift - span, i = Math.floor((view.x * layer.speed) / span) - 1; x < w + span; x += span, i++) {
+        const cy = baseY + ((i & 1) ? -14 : 10);
+        ctx.fillRect(x + 12, cy, 56, 10);
+        ctx.fillRect(x + 22, cy - 8, 34, 8);
+        ctx.fillRect(x + 30, cy - 14, 18, 6);
+      }
+    } else if (layer.kind === 'куорат') {
+      const span = 44;
+      const shift = ((Math.floor(view.x * layer.speed) % span) + span) % span;
+      for (let x = -shift - span, i = Math.floor((view.x * layer.speed) / span) - 1; x < w + span; x += span, i++) {
+        const bh = 28 + Math.abs((i * 29) % 52);
+        const bw = 30 + Math.abs((i * 7) % 10);
+        ctx.fillStyle = layer.color;
+        ctx.fillRect(x, baseY + 24 - bh, bw, h - (baseY + 24 - bh) + 40);
+        ctx.fillStyle = 'rgba(255, 236, 168, 0.35)';
+        for (let wy = baseY + 30 - bh; wy < baseY + 18; wy += 9) {
+          for (let wx = x + 5; wx < x + bw - 6; wx += 8) ctx.fillRect(wx, wy, 4, 5);
+        }
+      }
+    } else if (layer.kind === 'сулустар') {
+      drawStars(ctx, w, Math.max(40, Math.round(h * (layer.y / 100))), view, 42, layer.speed, layer.color, 2);
+    }
+    ctx.restore();
+  }
 }

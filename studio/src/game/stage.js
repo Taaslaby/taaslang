@@ -1,6 +1,7 @@
 import { paintRect, paintSprite, spriteSize } from './sprites.js';
 import { paintHudItems, paintSpriteSpeech } from './hud.js';
-import { drawBackdropTheme, drawBackground } from '../render/background.js';
+import { drawBackdropTheme, drawBackground, drawParallaxLayers } from '../render/background.js';
+import { drawTilemap, drawTilemapOverview } from './tilemap.js';
 import { Viewport2D } from '../render/viewport.js';
 import { gameFrame, SCREEN } from './frame.js';
 
@@ -83,18 +84,26 @@ function panorama(ctx, view, world) {
   }
 }
 
-export function drawOverview(canvas, { world, camera, objects }) {
+export function drawOverview(canvas, { world, camera, objects, tiles, background }) {
   const { width, height } = canvas;
   const ctx = canvas.getContext('2d');
   const sx = width / world.width, sy = height / world.height;
-  ctx.fillStyle = '#c9e6e5';
+  ctx.fillStyle = background === 'түүн' ? '#17233f'
+    : background === 'куйаар' ? '#10142b'
+    : background === 'хаспах' ? '#241e30'
+    : background === 'хаар' ? '#d4e6f4'
+    : /^#[0-9a-f]{6}$/i.test(background || '') ? background
+    : '#c9e6e5';
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = '#fffef9';
+  // Subtle world grid divisions per screen
+  ctx.fillStyle = 'rgba(128, 148, 168, 0.22)';
+  for (let gx = SCREEN.width; gx < world.width; gx += SCREEN.width) ctx.fillRect(Math.round(gx * sx), 0, 1, height);
+  for (let gy = SCREEN.height; gy < world.height; gy += SCREEN.height) ctx.fillRect(0, Math.round(gy * sy), width, 1);
+  // Painted tiles
+  drawTilemapOverview(ctx, tiles, world, sx, sy);
+  // Camera viewport highlight
+  ctx.fillStyle = 'rgba(255, 254, 249, 0.28)';
   ctx.fillRect(camera.x * sx, camera.y * sy, camera.width * sx, camera.height * sy);
-  ctx.strokeStyle = '#235975';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(camera.x * sx + 1, camera.y * sy + 1,
-    Math.max(1, camera.width * sx - 2), Math.max(1, camera.height * sy - 2));
   for (const o of objects) {
     if (!o.visible) continue;
     if (o.shape === 'rect') {
@@ -102,10 +111,14 @@ export function drawOverview(canvas, { world, camera, objects }) {
       ctx.fillRect(Math.round((o.x - o.w / 2) * sx), Math.round((o.y - o.h / 2) * sy),
         Math.max(2, Math.round(o.w * sx)), Math.max(2, Math.round(o.h * sy)));
     } else {
-      ctx.fillStyle = o.costume === 'coin' ? '#ba6714' : '#2459b5';
+      ctx.fillStyle = o.costume === 'coin' ? '#e59a24' : '#3a78e0';
       ctx.fillRect(Math.round(o.x * sx) - 2, Math.round(o.y * sy) - 2, 4, 4);
     }
   }
+  ctx.strokeStyle = '#ff9f1c';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(camera.x * sx + 1, camera.y * sy + 1,
+    Math.max(2, camera.width * sx - 2), Math.max(2, camera.height * sy - 2));
 }
 
 function drawGrid(ctx, camera, world, step) {
@@ -117,8 +130,9 @@ function drawGrid(ctx, camera, world, step) {
   ctx.restore();
 }
 
-function drawWorld(ctx, { camera, world, objects, pen, selection }, picture, grid = 0) {
+function drawWorld(ctx, { camera, world, objects, tiles, pen, selection }, picture, grid = 0, tileOverlay = null) {
   if (grid) drawGrid(ctx, camera, world, grid);
+  if (tiles || tileOverlay) drawTilemap(ctx, tiles, camera, world, tileOverlay);
   if (objects.some(o => o.gravity > 0)) {
     ctx.fillStyle = '#295853';
     ctx.fillRect(camera.x, world.height - 4, camera.width, 4);
@@ -226,18 +240,20 @@ export class StageView {
   constructor(canvas, idleText = 'Саҕалыырга «Ыыт» диэни баттаа', picture = () => null) {
     const backdrop = makeBackdrop(SCREEN.width, SCREEN.height);
     this.viewport = new Viewport2D(canvas, SCREEN, {
-      background(ctx, { world, camera, background }) {
+      background(ctx, { world, camera, background, parallax }) {
         const image = background && picture(background)?.image;
-        if (image) return drawBackground(ctx, camera, image, world);
-        if (background && drawBackdropTheme(ctx, background, camera, world)) return;
-        if (world.width === SCREEN.width && world.height === SCREEN.height &&
-            camera.width === SCREEN.width && camera.height === SCREEN.height) {
-          ctx.drawImage(backdrop, 0, 0);
-        } else {
-          panorama(ctx, camera, world);
+        if (image) drawBackground(ctx, camera, image, world);
+        else if (!background || !drawBackdropTheme(ctx, background, camera, world)) {
+          if (world.width === SCREEN.width && world.height === SCREEN.height &&
+              camera.width === SCREEN.width && camera.height === SCREEN.height) {
+            ctx.drawImage(backdrop, 0, 0);
+          } else {
+            panorama(ctx, camera, world);
+          }
         }
+        if (parallax?.length) drawParallaxLayers(ctx, parallax, camera, world, picture);
       },
-      world: (ctx, frame) => drawWorld(ctx, frame, picture, this.editing ? this.grid : 0),
+      world: (ctx, frame) => drawWorld(ctx, frame, picture, this.editing ? this.grid : 0, this.editing ? this.tileOverlay : null),
       hud: drawSpeech,
     });
     this.reset(idleText);
@@ -245,6 +261,16 @@ export class StageView {
 
   setGrid(step) {
     this.grid = step;
+    this.viewport.present(this.state);
+  }
+
+  setTileOverlay(overlay) {
+    this.tileOverlay = overlay;
+    this.viewport.present(this.state);
+  }
+
+  previewTiles(tiles) {
+    this.state = { ...this.state, tiles: tiles ?? null };
     this.viewport.present(this.state);
   }
 

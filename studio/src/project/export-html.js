@@ -408,25 +408,100 @@ export function buildStandaloneHtml({ title, code, usesGame, wasmBase64, images 
     if (bg === 'хаспах') { sky('#191522', '#292235'); const sp = 84, sh = ((Math.floor(cam.x * 0.35) % sp) + sp) % sp; ctx.fillStyle = '#211c2d'; for (let x = -sh; x < w + sp; x += sp) ctx.fillRect(x, 0, 22, h); ctx.fillStyle = '#14101c'; ctx.fillRect(0, h - 18, w, 18); return true; }
     return false;
   }
-  function backgroundLayer(ctx, { world, camera: cam, background }) {
-    const bgImg = background && sprites.get(background);
-    if (bgImg) return drawBackground(ctx, cam, bgImg, world);
-    if (background && drawBgTheme(background, cam, world)) return;
-    if (world.width === SCREEN.width && world.height === SCREEN.height &&
-        cam.width === SCREEN.width && cam.height === SCREEN.height) {
-      ctx.drawImage(backdrop, 0, 0);
-      return;
-    }
+  function drawParallax(ctx, layers, cam) {
+    if (!Array.isArray(layers) || !layers.length) return;
     const { width: w, height: h } = cam;
-    ctx.fillStyle = '#d7eff3'; ctx.fillRect(0, 0, w, h);
-    const horizon = h * 0.59 - cam.y * 0.13;
-    for (const [sp, off, col] of [[0.19, 0, '#a5ceda'], [0.36, 37, '#7bb8bf'], [0.62, 78, '#509e9a']]) {
-      ctx.fillStyle = col;
-      for (let x = 0; x < w; x += 4) { const u = x + cam.x * sp + off; ctx.fillRect(x, Math.round((horizon + off + Math.sin(u / 51) * 23) / 4) * 4, 4, h + 150); }
+    for (const l of layers) {
+      const a = Math.max(0, Math.min(1, (l.opacity ?? 100) / 100));
+      if (a <= 0) continue;
+      const by = Math.round(h * ((l.y ?? 65) / 100) - cam.y * (l.speed ?? 0.2) * 0.14);
+      ctx.save(); ctx.globalAlpha *= a;
+      const img = typeof l.kind === 'string' && l.kind.startsWith('png_') && sprites.get(l.kind);
+      if (img) {
+        const th = Math.max(24, Math.min(h, Math.round(h * 0.55))), tw = Math.max(16, Math.round(img.width * (th / img.height)));
+        const sh = ((Math.floor(cam.x * l.speed) % tw) + tw) % tw;
+        for (let x = -sh; x < w + tw; x += tw) ctx.drawImage(img, x, by - th / 2, tw, th);
+        ctx.restore(); continue;
+      }
+      ctx.fillStyle = l.color || '#4b7288';
+      if (l.kind === 'хайалар') {
+        const sp = 120, sh = ((Math.floor(cam.x * l.speed) % sp) + sp) % sp;
+        ctx.beginPath(); ctx.moveTo(-sp, h + 40);
+        for (let x = -sh - sp, i = Math.floor((cam.x * l.speed) / sp) - 1; x <= w + sp; x += sp, i++) {
+          ctx.lineTo(x, by + 12); ctx.lineTo(x + sp * 0.48, by - (48 + Math.abs((i * 37) % 38))); ctx.lineTo(x + sp, by + 12);
+        }
+        ctx.lineTo(w + sp, h + 40); ctx.closePath(); ctx.fill();
+      } else if (l.kind === 'сыырдар') {
+        for (let x = 0; x < w; x += 4) { const u = x + cam.x * l.speed; ctx.fillRect(x, Math.round((by + Math.sin(u / 56) * 22) / 2) * 2, 4, h + 80); }
+      } else if (l.kind === 'ойуур') {
+        const sp = 28, sh = ((Math.floor(cam.x * l.speed) % sp) + sp) % sp;
+        ctx.fillRect(0, by + 8, w, h - by + 40);
+        for (let x = -sh - sp, i = Math.floor((cam.x * l.speed) / sp) - 1; x < w + sp; x += sp, i++) {
+          const th = 22 + Math.abs((i * 19) % 18), cx = x + sp * 0.5;
+          ctx.beginPath(); ctx.moveTo(cx, by + 8 - th); ctx.lineTo(cx - 12, by + 10); ctx.lineTo(cx + 12, by + 10); ctx.closePath(); ctx.fill();
+        }
+      } else if (l.kind === 'былыттар') {
+        const sp = 148, sh = ((Math.floor(cam.x * l.speed) % sp) + sp) % sp;
+        for (let x = -sh - sp, i = Math.floor((cam.x * l.speed) / sp) - 1; x < w + sp; x += sp, i++) {
+          const cy = by + ((i & 1) ? -14 : 10); ctx.fillRect(x + 12, cy, 56, 10); ctx.fillRect(x + 22, cy - 8, 34, 8);
+        }
+      } else if (l.kind === 'куорат') {
+        const sp = 44, sh = ((Math.floor(cam.x * l.speed) % sp) + sp) % sp;
+        for (let x = -sh - sp, i = Math.floor((cam.x * l.speed) / sp) - 1; x < w + sp; x += sp, i++) {
+          const bh = 28 + Math.abs((i * 29) % 52); ctx.fillRect(x, by + 24 - bh, 32, h + 60);
+        }
+      } else if (l.kind === 'сулустар') {
+        for (let i = 0; i < 42; i++) {
+          const sx = ((i * 73 + 19 - Math.floor(cam.x * l.speed)) % (w + 20) + w + 20) % (w + 20) - 10;
+          const sy = ((i * 41 + 13) % Math.max(40, Math.round(h * (l.y / 100)))); ctx.fillRect(sx, sy, 2, 2);
+        }
+      }
+      ctx.restore();
     }
+  }
+  function drawTiles(ctx, tiles, cam) {
+    if (!tiles || !tiles.size || !tiles.data) return;
+    const s = tiles.size;
+    const colors = { g: ['#8ad45e', '#7c5538'], d: ['#8b6242', '#734d31'], s: ['#94a2b3', '#6c7989'],
+      w: ['#c48d53', '#9f6a37'], i: ['#f0f8ff', '#9ec5e6'], b: ['#c9624c', '#a64734'], '~': ['#88e0ff', '#2c88c4'], f: ['#9ae072', '#3f8c54'] };
+    for (const seg of tiles.data.split(';')) {
+      const ci = seg.indexOf(':'); if (ci < 0) continue;
+      const [col, row] = seg.slice(0, ci).split(',').map(Number);
+      const spec = seg.slice(ci + 1), si = spec.indexOf('*');
+      const ch = si < 0 ? spec : spec.slice(0, si), count = si < 0 ? 1 : Number(spec.slice(si + 1));
+      const pal = colors[ch]; if (!pal) continue;
+      const y = row * s; if (y + s < cam.y || y > cam.y + cam.height) continue;
+      for (let dc = 0; dc < count; dc++) {
+        const x = (col + dc) * s; if (x + s < cam.x || x > cam.x + cam.width) continue;
+        ctx.save(); if (ch === '~') ctx.globalAlpha *= 0.78;
+        ctx.fillStyle = pal[1]; ctx.fillRect(x, y, s, s);
+        ctx.fillStyle = pal[0]; ctx.fillRect(x, y, s, Math.max(3, Math.round(s * 0.25)));
+        ctx.restore();
+      }
+    }
+  }
+  function backgroundLayer(ctx, { world, camera: cam, background, parallax }) {
+    const bgImg = background && sprites.get(background);
+    if (bgImg) drawBackground(ctx, cam, bgImg, world);
+    else if (!background || !drawBgTheme(background, cam, world)) {
+      if (world.width === SCREEN.width && world.height === SCREEN.height &&
+          cam.width === SCREEN.width && cam.height === SCREEN.height) {
+        ctx.drawImage(backdrop, 0, 0);
+      } else {
+        const { width: w, height: h } = cam;
+        ctx.fillStyle = '#d7eff3'; ctx.fillRect(0, 0, w, h);
+        const horizon = h * 0.59 - cam.y * 0.13;
+        for (const [sp, off, col] of [[0.19, 0, '#a5ceda'], [0.36, 37, '#7bb8bf'], [0.62, 78, '#509e9a']]) {
+          ctx.fillStyle = col;
+          for (let x = 0; x < w; x += 4) { const u = x + cam.x * sp + off; ctx.fillRect(x, Math.round((horizon + off + Math.sin(u / 51) * 23) / 4) * 4, 4, h + 150); }
+        }
+      }
+    }
+    drawParallax(ctx, parallax, cam);
   }
   function worldLayer(ctx, f) {
     const { world, camera: cam } = f;
+    drawTiles(ctx, f.tiles, cam);
     const objs = f.objects || [];
     if (objs.some(o => o.gravity > 0)) {
       ctx.fillStyle = '#295853'; ctx.fillRect(cam.x, world.height - 4, cam.width, 4);

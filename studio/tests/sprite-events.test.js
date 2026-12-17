@@ -212,7 +212,7 @@ test('Метка в настройке не опустошает дерево с
 
   const { PREVIEW_STATIC, PREVIEW_DYNAMIC } = await import('../src/game/preview.js');
   const { default: api } = await import('../src/modules/game.json', { with: { type: 'json' } });
-  const HIDDEN_HOST = new Set(['кадр_анимации', 'бөрүө_түһэр', 'бөрүө_көтөх', 'бөрүө_өҥ', 'бөрүө_халыҥ', 'бөрүө_ыраастаа']);
+  const HIDDEN_HOST = new Set(['каарта', 'параллакс', 'кадр_анимации', 'бөрүө_түһэр', 'бөрүө_көтөх', 'бөрүө_өҥ', 'бөрүө_халыҥ', 'бөрүө_ыраастаа']);
   for (const cmd of api.exports) {
     if (!cmd.block) { assert.ok(HIDDEN_HOST.has(cmd.name), cmd.name); continue; }
     if ((cmd.result !== 'void' && !cmd.block.statement) || cmd.args.some(a => a.type === 'callback')) continue;

@@ -211,11 +211,17 @@
           <div id="synth-rack" class="synth-rack" hidden></div>
         </section>
 
+        <div id="world-info" hidden>
+          <canvas id="world-map" width="180" height="38" aria-hidden="true"></canvas>
+          <span><span data-i18n="camera">Камера</span> <small id="world-size"></small><b id="camera-position"></b></span>
+        </div>
+
         <div id="stage-hud-strip" hidden>
           <div id="stage-scenes" role="tablist" aria-label="Сценалар" data-i18n-aria="stageScenes" hidden></div>
           <div id="stage-tools" role="group" aria-label="Сцена" data-i18n-aria="tabScene">
             <label id="world-bg-wrap" hidden><span data-i18n="game.background">Фон</span><select class="ui-input ui-input--compact" id="world-background"></select></label>
             <input class="world-bg-color" id="world-bg-color" type="color" value="#16213e" aria-label="Фон өҥө" data-i18n-aria="bgColor" hidden />
+            <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet ui-btn--toggle" id="btn-world-editor" aria-expanded="false" aria-pressed="false" aria-controls="world-editor" hidden></button>
             <button type="button" class="ui-btn ui-btn--compact ui-btn--quiet ui-btn--toggle" id="stage-grid" aria-pressed="false"></button>
           </div>
           <details id="hud-quick-bar">
@@ -228,6 +234,8 @@
             </div>
           </details>
         </div>
+
+        <section id="world-editor" class="world-editor" aria-label="Эйгэ эрэдээктэрэ" data-i18n-aria="worldEditorTitle" hidden></section>
 
         <div id="hud-inspector" role="group" aria-label="HUD" hidden>
           <div class="hud-row">
@@ -267,11 +275,6 @@
               <button type="button" class="hud-preset" data-hud-preset="ruby" style="--p:#d94f45" data-i18n="hudPresetRuby">Кыһыл</button>
             </div>
           </div>
-        </div>
-
-        <div id="world-info" hidden>
-          <canvas id="world-map" width="116" height="32" aria-hidden="true"></canvas>
-          <span><span data-i18n="camera">Камера</span> <b id="camera-position"></b></span>
         </div>
 
         <div class="stage-controls">
