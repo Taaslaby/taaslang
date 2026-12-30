@@ -1,0 +1,16 @@
+// English keywords, the same standard library and bytecode.
+fn sum(n) {
+    let i = 0
+    let total = 0
+    while i < n {
+        i += 1
+        total += i
+    }
+    return total
+}
+const answer = sum(6)
+if answer == 21 and not false {
+    суруй(answer)
+} else {
+    суруй("error")
+}

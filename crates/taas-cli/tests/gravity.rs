@@ -1,6 +1,6 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
-use taas_studio_runtime::StudioRuntime;
+use taas_runtime::HostRuntime;
 
 const JUMP: &str = include_str!("../../../examples/game/jump.taas");
 
@@ -24,7 +24,7 @@ fn replay(path: &str, source: &str, route: &[(u16, usize)]) -> Vec<String> {
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
-    let mut runtime = StudioRuntime::default();
+    let mut runtime = HostRuntime::default();
     let mut frames = vec![runtime.start(source)];
     for &(keys, count) in route {
         for _ in 0..count {
@@ -49,7 +49,7 @@ fn coins(frame: &str) -> usize {
 }
 
 #[test]
-fn cli_and_studio_replay_the_same_world_level() {
+fn cli_and_host_replay_the_same_world_level() {
     let source = include_str!("../../../examples/game/world.taas");
     let frames = replay(
         "../../examples/game/world.taas",
@@ -68,7 +68,7 @@ fn cli_and_studio_replay_the_same_world_level() {
 }
 
 #[test]
-fn cli_and_studio_replay_the_same_jump_level() {
+fn cli_and_host_replay_the_same_jump_level() {
     // Drop to the ground, jump once under each coin. Right moves 13.6 px/frame.
     let route = [
         (0, 8),
@@ -96,7 +96,7 @@ fn cli_and_studio_replay_the_same_jump_level() {
 
 #[test]
 fn module_aliases_share_one_core_and_arguments_are_validated() {
-    let mut runtime = StudioRuntime::default();
+    let mut runtime = HostRuntime::default();
     for (name, sprite, physics, jump, frame) in [
         ("оонньуу", "спрайт", "физика", "ыстан", "кадр"),
         ("ооньуу", "спрайт", "физика", "ыстан", "кадр"),

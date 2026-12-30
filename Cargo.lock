@@ -15,7 +15,7 @@ version = "0.2.0"
 dependencies = [
  "taas-bytecode",
  "taas-frontend",
- "taas-studio-runtime",
+ "taas-runtime",
  "taas-vm",
 ]
 
@@ -24,7 +24,7 @@ name = "taas-frontend"
 version = "0.2.0"
 
 [[package]]
-name = "taas-studio-runtime"
+name = "taas-runtime"
 version = "0.2.0"
 dependencies = [
  "taas-bytecode",

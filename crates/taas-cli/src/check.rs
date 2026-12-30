@@ -143,7 +143,7 @@ impl Loader {
             // Only the entry file has a known game context. Warnings are
             // advisory and never change the result of a successful check.
             if analyzer.loader.profile == Profile::Game && analyzer.loader.visiting.len() == 1 {
-                for warning in taas_studio_runtime::game::touch_lint::warnings(&statements) {
+                for warning in taas_runtime::game::touch_lint::warnings(&statements) {
                     eprintln!(
                         "{}:{}:{}: Предупреждение: {}",
                         analyzer.source.name, warning.at.line, warning.at.col, warning.message
@@ -988,10 +988,7 @@ fn suggest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<
         .map(|(_, candidate)| candidate)
 }
 
-pub fn check_module(
-    path: &Path,
-    module: &taas_studio_runtime::compiled::Module,
-) -> Result<usize, String> {
+pub fn check_module(path: &Path, module: &taas_runtime::compiled::Module) -> Result<usize, String> {
     let exports = module
         .exports
         .iter()
@@ -1016,7 +1013,7 @@ pub fn check(path: &Path, profile: Profile) -> Result<usize, String> {
 
 /// The module library (`/modules`) and its sound host are importable by name.
 fn library_module(spec: &str) -> Option<Info> {
-    use taas_studio_runtime::library;
+    use taas_runtime::library;
     if spec == library::SOUND {
         let exports = library::HOST_FUNCTIONS
             .into_iter()
@@ -1034,13 +1031,15 @@ fn library_module(spec: &str) -> Option<Info> {
     let statements = taas_frontend::parse_source(source).ok()?;
     let exports = statements
         .iter()
-        .filter_map(|statement| match bare(statement, Span { line: 1, col: 1 }).0 {
-            Stmt::FnDecl { name, params, .. } => {
-                Some((name.clone(), Info::Function(Arity::exact(params.len()))))
-            }
-            Stmt::Let { name, .. } => Some((name.clone(), Info::Unknown)),
-            _ => None,
-        })
+        .filter_map(
+            |statement| match bare(statement, Span { line: 1, col: 1 }).0 {
+                Stmt::FnDecl { name, params, .. } => {
+                    Some((name.clone(), Info::Function(Arity::exact(params.len()))))
+                }
+                Stmt::Let { name, .. } => Some((name.clone(), Info::Unknown)),
+                _ => None,
+            },
+        )
         .collect();
     Some(Info::Module(Arc::new(exports)))
 }

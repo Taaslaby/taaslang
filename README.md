@@ -1,67 +1,24 @@
-# TaasLang
+# TaasLang Native Performance
 
-**TaasLang** (`.taas`) — язык программирования на основе языка саха с собственным компилятором байткода, стековой виртуальной машиной, сборкой самостоятельных `.exe` для Windows и визуальным редактором блоков **Таас Блок** в браузере.
-
-```taas
-тыытыллабат аат = "Дойду"
-баар саас = 15
-
-өскөтүн саас 14-тэн улахан буоллаҕына {
-    суруй(т"Дорообо, {аат}!")
-} атыннык {
-    суруй("Эдэр")
-}
-```
+Нативная ветка TaasLang: один лексер/AST для саха и английских ключевых слов, проверяемый байткод, стековая VM со скалярной специализацией и CLI. Браузерный редактор и его сборка остаются в основной ветке.
 
 ## Быстрый старт
 
-### В браузере (блоки Blockly + Rust VM в WebAssembly)
-
-Откройте визуальную среду **[Таас Блок](studio/README.md)** — блоки на саха прямо в браузере генерируют настоящий код `.taas` и запускают его на виртуальной машине Taas без сервера:
-
 ```powershell
-rustup target add wasm32-unknown-unknown
-npm ci --prefix studio
-npm --prefix studio run build:wasm
-npm --prefix studio run serve:wasm
+cargo build --workspace --locked --release
+.\target\release\taas.exe examples\hello.taas
+.\target\release\taas.exe examples\english.taas
+.\target\release\taas.exe check examples\english.taas
+cargo test --workspace --locked --release
 ```
 
-После этого откройте `http://127.0.0.1:7430`.
+- [Синтаксис и измерения нативной VM](docs/native-performance.md)
+- [Операторы](docs/operators.md)
+- [Формат байткода](docs/bytecode-format.md)
+- [Модули .taasm](docs/modules.md)
+- [Нативный 2D-протокол](docs/game.md)
 
-### В командной строке (Rust CLI)
-
-```powershell
-cargo build --workspace --locked
-cargo run -p taas-cli -- examples/hello.taas
-cargo run -p taas-cli -- repl
-cargo run -p taas-cli -- check examples/hello.taas
-cargo run -p taas-cli -- disasm examples/hello.taas
-cargo test --workspace --locked
-```
-
-## Навигация по документации
-
-| Документ | О чём внутри |
-| --- | --- |
-| [Таас Блок (Studio)](studio/README.md) | Визуальный редактор блоков в браузере (WASM) и локальный режим |
-| [Игры и модуль `оонньуу`](docs/game.md) | Сцена, большой мир, камера, гравитация, прыжки и примеры игр |
-| [Проекты `.taasbundle`](docs/bundle.md) | Сохранение и перенос проектов Blockly между компьютерами |
-| [Модули `.taasm`](docs/modules.md) | Сборка переносимых библиотек и модулей со своими блоками, подключение в CLI и Blockly |
-| [Библиотека модулей](modules/README.md) | `синтез` (музыка и звуки), `өҥ` (цвета) и формат папки модуля |
-| [Операторы и синтаксис саха](docs/operators.md) | Падежные сравнения, отрицание `буолбатах`, диапазоны и матрицы |
-| [Формат байткода](docs/bytecode-format.md) | Устройство пакета `TAASBC12` и самостоятельного `.exe` (`TAASAPP1`) |
-| [XOR-нейросеть из блоков](examples/nn-blocks/README.md) | Обучение небольшой сети целиком из обычных блоков Studio |
-
-## Как устроен репозиторий
-
-- `crates/taas-frontend` — лексер, морфология саха, AST, парсер, подсветка и диагностика.
-- `crates/taas-bytecode` — компилятор в байткод, инструкции, значения и упаковка пакетов.
-- `crates/taas-vm` — стековая виртуальная машина и стандартная библиотека.
-- `crates/taas-studio-runtime` — игровой движок `оонньуу`, переносимые модули `.taasm` и общий рантайм для CLI и WebAssembly.
-- `crates/taas-cli` — запуск `.taas`, `check`, `build` (`.exe`), `repl`, `disasm`, `game`, `module` и `studio`.
-- `studio/` — веб-интерфейс **Таас Блок** на Blockly.
-
----
+Структура: `taas-frontend` — лексер, AST и парсер; `taas-bytecode` — компилятор и кодек; `taas-vm` — VM и стандартная библиотека; `taas-runtime` — библиотеки, переносимые модули и нативный 2D API; `taas-cli` — исполняемый файл.
 
 ## Обзор языка
 
@@ -249,5 +206,5 @@ taas check --module target/икки.taasm examples/modules/demo.taas
 
 - **Основы языка:** `hello.taas`, `operators.taas`, `scopes.taas`, `immutable.taas`, `for.taas`, `loops.taas`, `logical_symbols.taas`, `format_strings.taas`, `tal.taas`, `classes.taas`, `sov_demo.taas`, `v1_speech.taas`, `types.taas`, `float32.taas`.
 - **Коллекции и утилиты:** `dictionaries.taas`, `dictionary_iteration.taas`, `arguments.taas`, `word_count.taas` (с `word_count.txt`), `search.taas` (поиск текста по папкам, с модулем `search/core.taas`).
-- **Матрицы и ML:** `vector_color.taas`, `matrix_rotation.taas`, `xor.taas`, `xor_model/` (`train.taas` + `predict.taas` с сохранением весов в JSON), `nn-blocks/` (нейросеть XOR из блоков Studio).
+- **Матрицы и ML:** `vector_color.taas`, `matrix_rotation.taas`, `xor.taas`, `xor_model/` (`train.taas` + `predict.taas` с сохранением весов в JSON), `nn-blocks/` (нативный пример нейросети XOR).
 - **Игры и модули:** `game/coins.taas`, `game/jump.taas`, `game/world.taas`, `modules/икки.taas` + `modules/demo.taas`.

@@ -61,10 +61,7 @@ fn binary_is_portable_and_does_not_need_the_original_sources() {
         .status
         .success());
     let bytes = fs::read(dir.0.join("portable.taasm")).unwrap();
-    assert_eq!(
-        bytes,
-        include_bytes!("../../../studio/tests/fixtures/икки.taasm")
-    );
+    assert_eq!(bytes, include_bytes!("fixtures/икки.taasm"));
     fs::remove_file(dir.0.join("икки.taas")).unwrap();
     let json = dir.success(&["module", "inspect", "portable.taasm"]);
     assert!(json.contains("иккилээ"));
@@ -111,7 +108,9 @@ fn game_catalogue_validates_types_and_keeps_old_spellings_hidden() {
         ("ооньуу", "спрайт", "физика"),
         ("игра", "спрайт", "физика"),
     ] {
-        let valid = format!("киллэр \"{name}\" о курдук\nо.{sprite}(1, \"fox\", 50, 150)\nо.{physics}(1, 900)\n");
+        let valid = format!(
+            "киллэр \"{name}\" о курдук\nо.{sprite}(1, \"fox\", 50, 150)\nо.{physics}(1, 900)\n"
+        );
         dir.write("level.taas", &valid);
         dir.success(&["check", "--game", "level.taas"]);
         assert!(dir
@@ -132,11 +131,16 @@ fn checked_in_signal_example_is_the_current_build_of_its_folder_and_runs() {
     for name in ["сигнал.taas", "module.json", "icon.svg"] {
         // A Windows checkout may have CRLF; the build must not depend on it.
         let text = fs::read_to_string(examples.join("сигнал").join(name)).unwrap();
-        fs::write(folder.join(name), text.replace("\r\n", "\n").replace('\n', "\r\n")).unwrap();
+        fs::write(
+            folder.join(name),
+            text.replace("\r\n", "\n").replace('\n', "\r\n"),
+        )
+        .unwrap();
     }
     dir.success(&["module", "build", "сигнал", "-o", "сигнал.taasm"]);
     assert!(
-        fs::read(dir.0.join("сигнал.taasm")).unwrap() == fs::read(examples.join("сигнал.taasm")).unwrap(),
+        fs::read(dir.0.join("сигнал.taasm")).unwrap()
+            == fs::read(examples.join("сигнал.taasm")).unwrap(),
         "examples/modules/сигнал.taasm устарел: пересоберите его из папки examples/modules/сигнал"
     );
     dir.write(
@@ -148,7 +152,11 @@ fn checked_in_signal_example_is_the_current_build_of_its_folder_and_runs() {
 суруй(\"бэлэм\")
 ",
     );
-    assert_eq!(dir.success(&["module", "run", "сигнал.taasm", "demo.taas"]).trim(), "бэлэм");
+    assert_eq!(
+        dir.success(&["module", "run", "сигнал.taasm", "demo.taas"])
+            .trim(),
+        "бэлэм"
+    );
     let info = dir.success(&["module", "inspect", "сигнал.taasm"]);
     assert!(info.contains(r#""needs":["дорҕоон","строка"]"#), "{info}");
 }

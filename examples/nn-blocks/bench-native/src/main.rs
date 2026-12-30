@@ -1,6 +1,6 @@
 use std::{hint::black_box, time::Instant};
 use taas_bytecode::value::FunctionObj;
-use taas_studio_runtime::StudioRuntime;
+use taas_runtime::HostRuntime;
 use taas_vm::Vm;
 
 const SOURCE: &str = include_str!("../../xor-nn.taas");
@@ -37,13 +37,13 @@ fn summarize(label: &str, values: &mut [f64]) {
 }
 
 fn main() {
-    // Match the source filename used by Studio to compare the same path.
+    // Match the original fixture source filename.
     let f = taas_bytecode::compile_source_named(SOURCE, "блоктар.taas").unwrap();
     let mut sample_a = Vec::with_capacity(SAMPLES);
     let mut sample_b = Vec::with_capacity(SAMPLES);
     for i in 0..WARMUP + SAMPLES {
         let start = Instant::now();
-        let data = black_box(StudioRuntime::run(black_box(SOURCE)));
+        let data = black_box(HostRuntime::run(black_box(SOURCE)));
         let total = start.elapsed().as_secs_f64() * 1_000.0;
         assert!(data.contains(r#""ok":true"#), "{data}");
         assert!(data.contains("XOR 0 1 -> 1"), "{data}");

@@ -1,7 +1,6 @@
 # Модули TaasLang
 
-Каждая папка здесь — один модуль библиотеки. Он встроен в рантайм (Studio,
-экспорт в HTML, `taas файл.taas`, `taas check`) и подключается по имени:
+Каждая папка здесь — один модуль библиотеки. Он встроен в нативный рантайм (`taas файл.taas`, `taas check`) и подключается по имени:
 
 ```taas
 киллэр "синтез" с курдук
@@ -14,7 +13,7 @@
 | [`өҥ`](өҥ) | Цвета `#rrggbb`: собрать из RGB, взять с круга радуги, смешать, осветлить или затемнить. |
 
 Свой модуль в таком же формате собирается в один файл `.taasm` и подключается
-в Studio кнопкой **+ .taasm** — см. [`docs/modules.md`](../docs/modules.md#свой-модуль-с-иконкой-и-блоками-taasm-v2).
+через `taas module run` — см. [`docs/modules.md`](../docs/modules.md#свой-модуль-с-иконкой-и-блоками-taasm-v2).
 
 ## Состав папки `modules/<имя>/`
 
@@ -86,13 +85,10 @@
 ## После изменений
 
 ```sh
-npm --prefix studio run modules:build   # обновить studio/src/modules/library.json
-cargo test -p taas-studio-runtime --locked
-npm --prefix studio test
+cargo test -p taas-runtime --locked
 ```
 
 Проверить одну папку, в том числе свою вне `modules/`:
 
 ```sh
-node studio/scripts/modules.js --folder modules/синтез
 ```

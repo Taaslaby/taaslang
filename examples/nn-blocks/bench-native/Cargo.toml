@@ -8,5 +8,5 @@ publish = false
 
 [dependencies]
 taas-bytecode = { path = "../../../crates/taas-bytecode" }
-taas-studio-runtime = { path = "../../../crates/taas-studio-runtime" }
+taas-runtime = { path = "../../../crates/taas-runtime" }
 taas-vm = { path = "../../../crates/taas-vm" }

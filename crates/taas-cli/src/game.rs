@@ -1,1 +1,1 @@
-pub use taas_studio_runtime::game::{descriptor, run};
+pub use taas_runtime::game::{descriptor, run};

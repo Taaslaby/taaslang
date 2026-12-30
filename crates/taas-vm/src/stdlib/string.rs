@@ -92,10 +92,14 @@ pub fn build() -> Value {
             let value = text(args, 0, usage)?;
             let (Some(Value::Int(start)), Some(Value::Int(count))) = (args.get(1), args.get(2))
             else {
-                return Err(format!("{usage}: начало и длина должны быть целыми числами"));
+                return Err(format!(
+                    "{usage}: начало и длина должны быть целыми числами"
+                ));
             };
             if *start < 0 || *count < 0 {
-                return Err(format!("{usage}: начало и длина не могут быть отрицательными"));
+                return Err(format!(
+                    "{usage}: начало и длина не могут быть отрицательными"
+                ));
             }
             Ok(string(
                 value

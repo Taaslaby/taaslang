@@ -504,12 +504,16 @@ mod tests {
         let path = fixture.path();
         assert!(load(std::slice::from_ref(&path)).is_err());
         fs::write(fixture.0.join("модель.json"), [0xff]).unwrap();
-        assert!(load(std::slice::from_ref(&path)).unwrap_err().contains("UTF-8"));
+        assert!(load(std::slice::from_ref(&path))
+            .unwrap_err()
+            .contains("UTF-8"));
         File::create(fixture.0.join("модель.json"))
             .unwrap()
             .set_len(MAX_BYTES as u64 + 1)
             .unwrap();
-        assert!(load(std::slice::from_ref(&path)).unwrap_err().contains("64 МиБ"));
+        assert!(load(std::slice::from_ref(&path))
+            .unwrap_err()
+            .contains("64 МиБ"));
         assert!(save(&[Value::Int(1), model("w", vec![1.])]).is_err());
         assert!(save(std::slice::from_ref(&path)).is_err());
         assert!(load(&[]).is_err());

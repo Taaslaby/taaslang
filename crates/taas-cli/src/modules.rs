@@ -3,7 +3,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
-use taas_studio_runtime::{compiled, game::descriptor};
+use taas_runtime::{compiled, game::descriptor};
 use taas_vm::Vm;
 
 fn read_file(path: &Path) -> Result<Vec<u8>, String> {
@@ -37,7 +37,7 @@ fn embed_icon_in_manifest(manifest_raw: &str, icon_svg: &str) -> Result<String, 
         .collect();
     let needle = "\"icon\": \"icon.svg\"";
     let needle_tight = "\"icon\":\"icon.svg\"";
-    let replacement = format!("\"icon\": {}", taas_studio_runtime::json_str(&icon_compact));
+    let replacement = format!("\"icon\": {}", taas_runtime::json_str(&icon_compact));
     if manifest_raw.contains(needle) {
         Ok(manifest_raw.replacen(needle, &replacement, 1))
     } else if manifest_raw.contains(needle_tight) {
@@ -111,7 +111,7 @@ pub fn command(args: &[String]) -> Result<ExitCode, String> {
             let entry = taas_bytecode::compile_source_named(&source, program)?;
             let mut vm = Vm::new(false);
             vm.set_step_limit(Some(100_000));
-            let _ = taas_studio_runtime::library::install(&mut vm);
+            let _ = taas_runtime::library::install(&mut vm);
             module.install(&mut vm);
             return Ok(crate::run_program(&mut vm, entry));
         }

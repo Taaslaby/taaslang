@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" id="taas-category-operators" viewBox="0 0 16 16" shape-rendering="crispEdges">
-  <path fill="#15141c" d="M1 1h14v14H1V1z"/>
-  <path fill="#ffffff" d="M2 2h12v12H2V2z"/>
-  <path fill="#15141c" d="M5 3h1v2h2v1H6v2H5V6H3V5h2V3zm4 2h4v1H9V5zm0 4h4v1H9V9zm0 2h4v1H9v-1z"/>
-  <path fill="#d94442" d="M3 9h1v1h1V9h1v1H5v1h1v1H5v-1H4v1H3v-1h1v-1H3V9z"/>
-</svg>

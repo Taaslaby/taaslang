@@ -449,14 +449,18 @@ impl<'a> Lexer<'a> {
         ];
         for suffix in SUFFIXES {
             let len = suffix.chars().count();
-            if self.chars.get(self.pos..self.pos + len).is_some_and(|slice| {
-                slice.iter().copied().eq(suffix.chars())
-                    && !self
-                        .chars
-                        .get(self.pos + len)
-                        .copied()
-                        .is_some_and(is_ident_continue)
-            }) {
+            if self
+                .chars
+                .get(self.pos..self.pos + len)
+                .is_some_and(|slice| {
+                    slice.iter().copied().eq(suffix.chars())
+                        && !self
+                            .chars
+                            .get(self.pos + len)
+                            .copied()
+                            .is_some_and(is_ident_continue)
+                })
+            {
                 return Some(len);
             }
         }
@@ -503,6 +507,28 @@ impl<'a> Lexer<'a> {
             }
         }
 
+        // Exact whole-token English aliases; literals/comments and member names
+        // never pass through this keyword table. No source rewriting.
+        let english = match s.as_str() {
+            "fn" => Some(TokenKind::Ulete),
+            "let" => Some(TokenKind::Uur),
+            "const" => Some(TokenKind::Immutable),
+            "if" => Some(TokenKind::EnglishIf),
+            "else" => Some(TokenKind::Atynnyk),
+            "while" => Some(TokenKind::Tuhary),
+            "break" => Some(TokenKind::Break),
+            "continue" => Some(TokenKind::Continue),
+            "return" => Some(TokenKind::Tonnor),
+            "true" => Some(TokenKind::Kyrdyk),
+            "false" => Some(TokenKind::Symyia),
+            "and" => Some(TokenKind::Uonna),
+            "or" => Some(TokenKind::Ebeter),
+            "not" => Some(TokenKind::Buolbatah),
+            _ => None,
+        };
+        if let Some(kind) = english {
+            return kind;
+        }
         let norm = normalize_dialect(&s);
         match norm.as_str() {
             "тыытыллыбат" | "тыытыллабат" => TokenKind::Immutable,

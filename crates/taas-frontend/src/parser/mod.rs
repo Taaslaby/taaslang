@@ -411,11 +411,17 @@ impl Parser {
                     mutable,
                 })
             }
-            TokenKind::Arai | TokenKind::Oskotun => {
-                self.advance();
+            TokenKind::Arai | TokenKind::Oskotun | TokenKind::EnglishIf => {
+                let english = matches!(self.advance().kind, TokenKind::EnglishIf);
                 let cond = self.parse_expr()?;
-                let cond = self
-                    .parse_condition_marker(cond, "'буоллаҕына' эбэтэр 'буолбатаҕына' күүтүллэр")?;
+                let cond = if english && matches!(self.peek().kind, TokenKind::LBrace) {
+                    cond
+                } else {
+                    self.parse_condition_marker(
+                        cond,
+                        "'буоллаҕына' эбэтэр 'буолбатаҕына' күүтүллэр",
+                    )?
+                };
                 let then_branch = self.parse_block_or_stmt()?;
                 let else_branch = if matches!(self.peek().kind, TokenKind::Atynnyk) {
                     self.advance();
@@ -1089,7 +1095,7 @@ impl Parser {
     fn parse_primary_inner(&mut self) -> Result<Expr, String> {
         let tok = self.peek().clone();
         match tok.kind {
-            TokenKind::Arai | TokenKind::Oskotun => {
+            TokenKind::Arai | TokenKind::Oskotun | TokenKind::EnglishIf => {
                 self.advance();
                 let cond = self.parse_expr()?;
                 let cond = self.parse_condition_marker(

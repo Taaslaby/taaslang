@@ -1,9 +1,9 @@
 //! Dense 2D operations for explicit immutable matrices and legacy nested arrays.
 mod persistence;
 use super::ModuleBuilder;
+use crate::clock::unix_nanos;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use crate::clock::unix_nanos;
 use taas_bytecode::value::{MatrixData, Value};
 
 const MAX_CELLS: usize = 1_000_000;
@@ -147,8 +147,7 @@ fn random(args: &[Value]) -> NativeResult {
     let mut state = match args.get(2) {
         Some(Value::Int(seed)) => *seed as u64,
         Some(_) => return Err(format!("тензор.{name}: seed должен быть целым")),
-        None => unix_nanos()
-            .wrapping_add(SEED_COUNTER.fetch_add(1, Ordering::Relaxed)),
+        None => unix_nanos().wrapping_add(SEED_COUNTER.fetch_add(1, Ordering::Relaxed)),
     };
     let data = (0..count)
         .map(|_| {
@@ -527,7 +526,10 @@ mod tests {
                 .to_string(),
             "[[1, 4, 9], [16, 25, 36]]"
         );
-        assert_eq!(sum_rows(std::slice::from_ref(&a)).unwrap().to_string(), "[[5, 7, 9]]");
+        assert_eq!(
+            sum_rows(std::slice::from_ref(&a)).unwrap().to_string(),
+            "[[5, 7, 9]]"
+        );
         assert_eq!(a.to_string(), "[[1, 2, 3], [4, 5, 6]]");
         assert_eq!(
             mse(&[matrix(&[&[1., 3.]]), matrix(&[&[0., 1.]])])

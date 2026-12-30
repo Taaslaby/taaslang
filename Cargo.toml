@@ -5,7 +5,7 @@ members = [
     "crates/taas-bytecode",
     "crates/taas-vm",
     "crates/taas-cli",
-    "crates/taas-studio-runtime",
+    "crates/taas-runtime",
 ]
 
 [workspace.package]

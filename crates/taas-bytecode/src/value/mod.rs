@@ -349,8 +349,12 @@ impl Value {
             (Value::Float32(a), Value::Float32(b)) => a == b,
             (Value::Vector32(a), Value::Vector32(b)) => a == b,
             (Value::Matrix2(a), Value::Matrix2(b)) => a == b,
-            (Value::Int(a), Value::Float(b)) => Self::cmp_int_float(*a, *b) == Some(Ordering::Equal),
-            (Value::Float(a), Value::Int(b)) => Self::cmp_int_float(*b, *a) == Some(Ordering::Equal),
+            (Value::Int(a), Value::Float(b)) => {
+                Self::cmp_int_float(*a, *b) == Some(Ordering::Equal)
+            }
+            (Value::Float(a), Value::Int(b)) => {
+                Self::cmp_int_float(*b, *a) == Some(Ordering::Equal)
+            }
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Nil, Value::Nil) => true,
             (Value::Str(a), Value::Str(b)) => a == b,

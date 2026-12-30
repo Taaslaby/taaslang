@@ -842,31 +842,25 @@ mod tests {
             f.chunk.lines = vec![1; code.len()];
             f.chunk.columns = vec![1; code.len()];
             f.chunk.code = code;
-            assert!(
-                encode(&Package {
-                    entry: f.clone(),
-                    modules: BTreeMap::new()
-                })
-                .is_err()
-            );
+            assert!(encode(&Package {
+                entry: f.clone(),
+                modules: BTreeMap::new()
+            })
+            .is_err());
             assert!(decode(&unchecked(&f)).is_err());
         }
-        assert!(
-            Reader {
-                bytes: &[255],
-                pos: 0
-            }
-            .op()
-            .is_err()
-        );
-        assert!(
-            Reader {
-                bytes: &[255, 255, 255, 255],
-                pos: 0
-            }
-            .count()
-            .is_err()
-        );
+        assert!(Reader {
+            bytes: &[255],
+            pos: 0
+        }
+        .op()
+        .is_err());
+        assert!(Reader {
+            bytes: &[255, 255, 255, 255],
+            pos: 0
+        }
+        .count()
+        .is_err());
     }
 
     #[test]

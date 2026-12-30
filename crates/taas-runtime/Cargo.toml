@@ -1,0 +1,13 @@
+[package]
+name = "taas-runtime"
+version.workspace = true
+edition.workspace = true
+description = "Native embedding runtime for portable modules and headless 2D games"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+taas-frontend.workspace = true
+taas-bytecode.workspace = true
+taas-vm.workspace = true

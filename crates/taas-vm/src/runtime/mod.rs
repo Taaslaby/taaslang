@@ -1,4 +1,5 @@
 mod callback;
+mod numeric;
 mod vector;
 
 pub use callback::{Callback, Continuation};
@@ -18,7 +19,7 @@ use taas_bytecode::value::{
     NativeFn, UpvalueObj, UpvalueRef, Value,
 };
 
-use crate::builtins::{ARGUMENTS_FN, register_builtins};
+use crate::builtins::{register_builtins, ARGUMENTS_FN};
 use crate::stdlib::register_stdlib;
 use taas_frontend::diagnostic::{Diagnostic, DiagnosticFrame, SourceFile};
 
@@ -46,6 +47,7 @@ pub struct Vm {
     capture_output: bool,
     step_limit: Option<u64>,
     steps: u64,
+    numeric_fast_path: bool,
     /// строка -> (последнее значение, сколько раз записано)
     trace: Option<HashMap<usize, (Value, u64)>>,
     host_fns: Vec<HostCallback>,
@@ -83,6 +85,7 @@ impl Vm {
             capture_output,
             step_limit: None,
             steps: 0,
+            numeric_fast_path: true,
             trace: None,
             host_fns: Vec::new(),
             handle_access: None,
@@ -329,6 +332,12 @@ impl Vm {
     }
 
     /// Ограничивает число инструкций за один `run` (защита от бесконечных циклов).
+    /// Enable scalar superinstructions. Disabling them retains ordinary
+    /// stack dispatch for differential tests and embedding diagnostics.
+    pub fn set_numeric_fast_path(&mut self, enabled: bool) {
+        self.numeric_fast_path = enabled;
+    }
+
     pub fn set_step_limit(&mut self, limit: Option<u64>) {
         self.step_limit = limit;
     }
@@ -385,7 +394,9 @@ impl Vm {
     /// A packaged module with the same filename is not the same program.
     pub fn current_line_in(&self, source: &Arc<SourceFile>) -> Option<usize> {
         let active = self.frames.last()?.closure.func.source.as_ref()?;
-        Arc::ptr_eq(active, source).then(|| self.current_line()).filter(|n| *n > 0)
+        Arc::ptr_eq(active, source)
+            .then(|| self.current_line())
+            .filter(|n| *n > 0)
     }
 
     pub fn last_diagnostic(&self) -> Option<&Diagnostic> {
@@ -561,6 +572,24 @@ impl Vm {
                 }
                 OpCode::GetLocal(slot) => {
                     let base = frame.slot_base;
+                    // Fuse a local load, scalar operand load and arithmetic.
+                    // Failed guards, invalid arithmetic and an insufficient
+                    // instruction budget all fall back to the original path.
+                    if self.numeric_fast_path
+                        && self.step_limit.is_none_or(|limit| limit - self.steps >= 2)
+                    {
+                        let chunk = &frame.closure.func.chunk;
+                        if let Some(result) =
+                            numeric::fuse(&self.stack, base + slot, base, chunk, frame.ip)
+                        {
+                            frame.ip += 2;
+                            if self.step_limit.is_some() {
+                                self.steps += 2;
+                            }
+                            self.stack.push(result);
+                            continue;
+                        }
+                    }
                     let v = self.stack[base + slot].clone();
                     self.stack.push(v);
                 }
@@ -793,8 +822,12 @@ impl Vm {
                     };
                     self.stack.push(res);
                 }
-                OpCode::Sub => self.binary_num("-", i64::checked_sub, |a, b| a - b, |a, b| a - b)?,
-                OpCode::Mul => self.binary_num("*", i64::checked_mul, |a, b| a * b, |a, b| a * b)?,
+                OpCode::Sub => {
+                    self.binary_num("-", i64::checked_sub, |a, b| a - b, |a, b| a - b)?
+                }
+                OpCode::Mul => {
+                    self.binary_num("*", i64::checked_mul, |a, b| a * b, |a, b| a * b)?
+                }
                 OpCode::Div => {
                     let b = self.stack.pop().ok_or("Стек кураанах")?;
                     let a = self.stack.pop().ok_or("Стек кураанах")?;
@@ -895,7 +928,10 @@ impl Vm {
                             self.stack.push(Value::Range(x, y, inclusive));
                         }
                         _ => {
-                            return Err("Диапазон (.. эбэтэр тэн ... дылы) бүтүн чыыһылалары эрэйэр".to_string());
+                            return Err(
+                                "Диапазон (.. эбэтэр тэн ... дылы) бүтүн чыыһылалары эрэйэр"
+                                    .to_string(),
+                            );
                         }
                     }
                 }
@@ -1027,69 +1063,67 @@ impl Vm {
                 OpCode::GetIndex => {
                     let index = self.stack.pop().ok_or("Стек кураанах")?;
                     let target = self.stack.pop().ok_or("Стек кураанах")?;
-                    let value = match target {
-                        Value::Vector32(v) => {
-                            let Value::Int(index) = index else {
-                                return Err("Индекс вектора должен быть целым".into());
-                            };
-                            let index =
-                                usize::try_from(index).map_err(|_| "Индекс вектора вне границ")?;
-                            Value::Float32(
-                                *v.components()
-                                    .get(index)
-                                    .ok_or("Индекс вектора вне границ")?,
-                            )
-                        }
-                        Value::Matrix(matrix) => {
-                            let Value::Int(index) = index else {
-                                return Err("Индекс матрицы должен быть целым".into());
-                            };
-                            let row = usize::try_from(index)
-                                .ok()
-                                .filter(|row| *row < matrix.rows())
-                                .ok_or("Индекс строки матрицы вне границ")?;
-                            Value::MatrixRow { matrix, row }
-                        }
-                        Value::MatrixRow { matrix, row } => {
-                            let Value::Int(index) = index else {
-                                return Err("Индекс строки должен быть целым".into());
-                            };
-                            let col = usize::try_from(index)
-                                .ok()
-                                .filter(|col| *col < matrix.cols())
-                                .ok_or("Индекс столбца матрицы вне границ")?;
-                            let offset = row
-                                .checked_mul(matrix.cols())
-                                .and_then(|n| n.checked_add(col))
-                                .ok_or("Индекс вне границ")?;
-                            Value::Float(*matrix.data().get(offset).ok_or("Индекс вне границ")?)
-                        }
-                        Value::Array(array) => {
-                            let Value::Int(index) = index else {
-                                return Err("Индекс массива должен быть целым и >= 0".into());
-                            };
-                            let index = usize::try_from(index)
-                                .map_err(|_| "Индекс массива должен быть >= 0")?;
-                            array
-                                .lock()
-                                .unwrap()
-                                .get(index)
-                                .cloned()
-                                .ok_or_else(|| format!("Индекс {} кээмэй таһыгар таҕыста", index))?
-                        }
-                        Value::Dict(entries) => {
-                            let Value::Str(key) = index else {
-                                return Err("Ключ словаря должен быть строкой".into());
-                            };
-                            entries
-                                .lock()
-                                .unwrap()
-                                .get(key.as_str())
-                                .cloned()
-                                .ok_or_else(|| format!("В словаре нет ключа {:?}", key))?
-                        }
-                        _ => return Err("Индексация доступна для массива или словаря".into()),
-                    };
+                    let value =
+                        match target {
+                            Value::Vector32(v) => {
+                                let Value::Int(index) = index else {
+                                    return Err("Индекс вектора должен быть целым".into());
+                                };
+                                let index = usize::try_from(index)
+                                    .map_err(|_| "Индекс вектора вне границ")?;
+                                Value::Float32(
+                                    *v.components()
+                                        .get(index)
+                                        .ok_or("Индекс вектора вне границ")?,
+                                )
+                            }
+                            Value::Matrix(matrix) => {
+                                let Value::Int(index) = index else {
+                                    return Err("Индекс матрицы должен быть целым".into());
+                                };
+                                let row = usize::try_from(index)
+                                    .ok()
+                                    .filter(|row| *row < matrix.rows())
+                                    .ok_or("Индекс строки матрицы вне границ")?;
+                                Value::MatrixRow { matrix, row }
+                            }
+                            Value::MatrixRow { matrix, row } => {
+                                let Value::Int(index) = index else {
+                                    return Err("Индекс строки должен быть целым".into());
+                                };
+                                let col = usize::try_from(index)
+                                    .ok()
+                                    .filter(|col| *col < matrix.cols())
+                                    .ok_or("Индекс столбца матрицы вне границ")?;
+                                let offset = row
+                                    .checked_mul(matrix.cols())
+                                    .and_then(|n| n.checked_add(col))
+                                    .ok_or("Индекс вне границ")?;
+                                Value::Float(*matrix.data().get(offset).ok_or("Индекс вне границ")?)
+                            }
+                            Value::Array(array) => {
+                                let Value::Int(index) = index else {
+                                    return Err("Индекс массива должен быть целым и >= 0".into());
+                                };
+                                let index = usize::try_from(index)
+                                    .map_err(|_| "Индекс массива должен быть >= 0")?;
+                                array.lock().unwrap().get(index).cloned().ok_or_else(|| {
+                                    format!("Индекс {} кээмэй таһыгар таҕыста", index)
+                                })?
+                            }
+                            Value::Dict(entries) => {
+                                let Value::Str(key) = index else {
+                                    return Err("Ключ словаря должен быть строкой".into());
+                                };
+                                entries
+                                    .lock()
+                                    .unwrap()
+                                    .get(key.as_str())
+                                    .cloned()
+                                    .ok_or_else(|| format!("В словаре нет ключа {:?}", key))?
+                            }
+                            _ => return Err("Индексация доступна для массива или словаря".into()),
+                        };
                     self.stack.push(value);
                 }
                 OpCode::SetIndex => {
@@ -1427,6 +1461,7 @@ impl Vm {
                             let error_output = self.error_output.clone();
                             let capture_output = self.capture_output;
                             let step_limit = self.step_limit;
+                            let numeric_fast_path = self.numeric_fast_path;
                             thread::spawn(move || {
                                 let mut child_vm = Vm::new(capture_output);
                                 child_vm.globals = globals_clone;
@@ -1441,6 +1476,7 @@ impl Vm {
                                 child_vm.output = output;
                                 child_vm.error_output = error_output;
                                 child_vm.step_limit = step_limit;
+                                child_vm.numeric_fast_path = numeric_fast_path;
                                 child_vm.stack.push(Value::Closure(func.clone()));
                                 for a in args {
                                     child_vm.stack.push(a);

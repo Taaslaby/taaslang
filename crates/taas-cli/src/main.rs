@@ -2,7 +2,6 @@ mod build;
 mod check;
 mod game;
 mod modules;
-mod studio;
 use std::env;
 use std::fs;
 use std::io::{self, Write};
@@ -61,7 +60,6 @@ fn print_usage() {
     eprintln!("Туттуллуута:");
     eprintln!("  taas <файл.taas> [аргументы...] — программаны ыытыы");
     eprintln!("  taas game <файл.taas> — игровой протокол");
-    eprintln!("  taas studio [--port 7420] — блочный редактор на Blockly");
     eprintln!("  taas check --game <файл.taas> — проверить игровой скрипт");
     eprintln!("  taas check <файл.taas> — проверить без выполнения");
     eprintln!("  taas module describe оонньуу — описание команд и блоков");
@@ -139,12 +137,6 @@ fn main() -> process::ExitCode {
         }
         "game" => {
             if let Err(error) = game::run(&args[2..]) {
-                eprintln!("{error}");
-                return process::ExitCode::FAILURE;
-            }
-        }
-        "studio" => {
-            if let Err(error) = studio::run(&args[2..]) {
                 eprintln!("{error}");
                 return process::ExitCode::FAILURE;
             }
@@ -238,7 +230,7 @@ fn main() -> process::ExitCode {
                 }
             }
             // The module library is importable by name; a terminal has no speaker.
-            if let Err(error) = taas_studio_runtime::library::install(&mut vm) {
+            if let Err(error) = taas_runtime::library::install(&mut vm) {
                 eprintln!("{error}");
                 process::exit(1);
             }

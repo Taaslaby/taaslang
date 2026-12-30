@@ -1,8 +1,8 @@
 //! Стандартная библиотека `таас`: запуск и разбор кода TaasLang из самого TaasLang.
 
-use std::sync::{Arc, Mutex};
 #[cfg(target_arch = "wasm32")]
 use crate::clock::unix_nanos;
+use std::sync::{Arc, Mutex};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 

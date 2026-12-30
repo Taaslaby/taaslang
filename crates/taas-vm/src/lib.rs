@@ -488,7 +488,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out, vec!["0 [сөп, сөп, сөп, сөп, сөп, сөп]", "7"]);
-        for bad in ["түбэһиэх(1)", "түбэһиэх(1, \"2\")", "түбэһиэх(1, 2, 3)"] {
+        for bad in ["түбэһиэх(1)", "түбэһиэх(1, \"2\")", "түбэһиэх(1, 2, 3)"]
+        {
             assert!(run_capture(bad).is_err(), "{bad}");
         }
     }
@@ -1666,11 +1667,10 @@ mod argument_tests {
         vm.set_arguments(&["second".into()]);
         vm.run(compile("суруй(аргуменнар())").unwrap()).unwrap();
         assert_eq!(vm.take_output(), vec!["[second]"]);
-        assert!(
-            vm.run(compile("аргуменнар(1)").unwrap())
-                .unwrap_err()
-                .contains("не принимает")
-        );
+        assert!(vm
+            .run(compile("аргуменнар(1)").unwrap())
+            .unwrap_err()
+            .contains("не принимает"));
     }
 
     #[test]
@@ -1773,11 +1773,9 @@ mod runtime_location_tests {
                     ("түп", Some(2), Some(10))
                 ]
             );
-            assert!(
-                diagnostic
-                    .render()
-                    .contains("    биэр 10 / 0\n   |             ^")
-            );
+            assert!(diagnostic
+                .render()
+                .contains("    биэр 10 / 0\n   |             ^"));
         }
     }
 
@@ -1817,10 +1815,9 @@ mod runtime_location_tests {
         let invoke = vm.add_host_fn("invoke", |vm, args| vm.call_value(args[0].clone(), vec![]));
         vm.set_global("invoke", invoke);
         let source = "invoke(үлэ() { биэр 1 / 0 })";
-        assert!(
-            vm.run(compile_source_named(source, "callback.taas").unwrap())
-                .is_err()
-        );
+        assert!(vm
+            .run(compile_source_named(source, "callback.taas").unwrap())
+            .is_err());
         let diagnostic = vm.last_diagnostic().unwrap();
         assert_eq!(diagnostic.column, Some(23));
         assert_eq!(diagnostic.frames.len(), 2);
@@ -1835,10 +1832,9 @@ mod runtime_location_tests {
             .unwrap();
         assert!(vm.last_diagnostic().is_none());
         assert_eq!(vm.take_output(), vec!["42"]);
-        assert!(
-            vm.run(compile_source_named("1 / 0", "last.taas").unwrap())
-                .is_err()
-        );
+        assert!(vm
+            .run(compile_source_named("1 / 0", "last.taas").unwrap())
+            .is_err());
         let diagnostic = vm.last_diagnostic().unwrap();
         assert_eq!(diagnostic.source.name, "last.taas");
         assert_eq!(diagnostic.frames.len(), 1);
@@ -2025,9 +2021,7 @@ mod dictionary_dot_and_enumeration_tests {
             }
         "#
             ),
-            vec![
-                "2 сөп", "[0, а]", "[1, б]", "0 а", "1 б", "0 0", "0 1", "1 0", "1 1"
-            ]
+            vec!["2 сөп", "[0, а]", "[1, б]", "0 а", "1 б", "0 0", "0 1", "1 0", "1 1"]
         );
     }
 
@@ -2713,16 +2707,14 @@ mod contextual_import_alias_tests {
 #[cfg(test)]
 mod removed_arithmetic_word_tests {
     use super::*;
-    use taas_frontend::lexer::{Lexer, token::TokenKind};
+    use taas_frontend::lexer::{token::TokenKind, Lexer};
 
     #[test]
     fn old_arithmetic_words_are_identifiers_and_comparisons_remain_supported() {
         let tokens = Lexer::new("эбии көҕүрэт төгүл түҥэт").tokenize().unwrap();
-        assert!(
-            tokens[..4]
-                .iter()
-                .all(|token| matches!(token.kind, TokenKind::Ident(_)))
-        );
+        assert!(tokens[..4]
+            .iter()
+            .all(|token| matches!(token.kind, TokenKind::Ident(_))));
         assert_eq!(run_capture("баар эбии = 7; суруй(эбии, 2 + 3, 5 - 2, 2 * 3, 6 / 2); арай 2 3-тан кыра буоллаҕына суруй(1)").unwrap(), vec!["7 5 3 6 3", "1"]);
         for name in ["эп", "көҕүрэт", "төгүллээ"] {
             assert!(run_source(&format!("киллэр \"тензор\" т; т.{name}([[1]], [[2]])")).is_err());
@@ -2914,7 +2906,9 @@ mod sakha_syntax_tests {
         .unwrap();
         assert_eq!(
             out,
-            vec!["ттон", "нэн", "тэн", "тан", "тон", "төн", "дэн", "дан", "8", "5 6 12 4"]
+            vec![
+                "ттон", "нэн", "тэн", "тан", "тон", "төн", "дэн", "дан", "8", "5 6 12 4"
+            ]
         );
     }
 
@@ -2944,7 +2938,10 @@ mod sakha_syntax_tests {
         "#,
         )
         .unwrap();
-        assert_eq!(out, vec!["сөп сыыһа", "сөп", "10", "обе", "обратно", "орто"]);
+        assert_eq!(
+            out,
+            vec!["сөп сыыһа", "сөп", "10", "обе", "обратно", "орто"]
+        );
     }
 
     #[test]
